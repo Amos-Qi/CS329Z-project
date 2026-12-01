@@ -528,6 +528,18 @@ button.vchip.you:not([aria-disabled="true"]):active {
 .now.waiting .ib:not([aria-pressed="true"]):not([aria-disabled="true"]):active {
 	background: var(--warn-press);
 }
+/* and so do its decision buttons, which base restyles there with selectors no plain press rule beats:
+   the plain one presses a step past base's amber hover, Redo and Stop a step past its red one. (A Space
+   press matches :active without :hover, so the red press also sets its own label colour) */
+.now.waiting .dc-acts > .btn:not(.warn):not(.danger):not(.dghost):not(:disabled):not([aria-disabled="true"]):active {
+	background: var(--warn-press);
+}
+.now.waiting .dc-acts > .btn.dghost:not(:disabled):not([aria-disabled="true"]):active,
+.now.waiting .dc-acts > .ctl > .btn.dghost:not(:disabled):not([aria-disabled="true"]):active {
+	background: var(--bad-solid-h);
+	border-color: var(--bad-solid-h);
+	color: var(--on-bad);
+}
 .btn.ghost:not(:disabled):not([aria-disabled="true"]):active,
 .btn.dghost:not(:disabled):not([aria-disabled="true"]):active {
 	box-shadow: none;
@@ -678,6 +690,24 @@ select.field option {
 	.hb[aria-pressed="true"],
 	.ib[aria-pressed="true"] {
 		forced-color-adjust: none;
+		background: SelectedItem;
+		color: SelectedItemText;
+	}
+	/* (opting out of forcing also keeps their own ring colour, which may vanish on Canvas) */
+	:is(
+		.tab[aria-selected="true"],
+		.fc[aria-pressed="true"],
+		.fc[aria-checked="true"],
+		.hb[aria-pressed="true"],
+		.ib[aria-pressed="true"]
+	):focus-visible {
+		outline-color: Highlight;
+	}
+	/* (and pressing them keeps the system's selected colours, not the skin's press fills) */
+	.tab[aria-selected="true"]:active,
+	.fc:is([aria-pressed="true"], [aria-checked="true"]):active,
+	.hb[aria-pressed="true"]:not([aria-disabled="true"]):active,
+	.ib[aria-pressed="true"]:not([aria-disabled="true"]):active {
 		background: SelectedItem;
 		color: SelectedItemText;
 	}
@@ -931,6 +961,10 @@ button.frow:not([aria-disabled="true"]):active,
 	.ovb {
 		padding-block: 4px;
 		row-gap: 0;
+	}
+	/* (the glyph spans both lines, so it stays centred, where the rail between glyphs expects it) */
+	.ovb > .ov-node {
+		grid-row: 1 / span 2;
 	}
 	.ov-t {
 		grid-column: 3 / 8;
