@@ -1,0 +1,1345 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: a skin layers over styles/base.css in its order; reordering changes the cascade */
+/* biome-ignore-all lint/complexity/noImportantStyles: reduced motion has to beat the skin's own press scale */
+/*
+ * Watercolor: three washes on warm cold-press paper; colour never outlines, it only spreads at its
+ * edges. Washes are large blurred circles that glaze where they overlap; cards fade from peach through
+ * white to teal on the diagonal, with a 1px blue hint of a paper edge and a teal bloom in one corner
+ * that spreads and deepens under the pointer, like water on wet paper. Headings are Cormorant
+ * Garamond italic, body Inter with generous leading. Layering comes from where colour spreads, not
+ * from shadows. Motion is slow and soft: 500 ms, 700 ms for a bloom.
+ * Loaded after styles/base.css, before styles/motion.css and styles/final.css.
+ */
+/* ---------- Tokens: dark (default) — "Payne's grey" ---------- */
+/*
+ * The brief is light only and the panel opens dark, so this is the same paper dyed with Payne's grey,
+ * the watercolourist's own dark: a blue-grey ground, the washes glowing faintly in it, text in the
+ * paper's white. Every text colour passes WCAG AA on --card and --bg.
+ */
+:root {
+	--bg: #1b2230;
+	--card: #232c3c;
+	--card-base: rgb(35 44 60 / 0.74);
+	--card-mid: rgb(44 54 72 / 0.3);
+	--well: #1e2635;
+	--edge: rgb(157 183 220 / 0.16);
+	--muted: #2a3446;
+	--control-border: #909fb7;
+	/* an edge under the pointer or in focus: a step brighter than the resting one */
+	--control-border-h: #a9c1e3;
+	--focus-glow: 0 10px 30px rgb(143 176 222 / 0.18);
+	--ctl-on-warn: #a9804c;
+	--hair: #283244;
+	--hair-2: #313c50;
+	--fg: #ebe6dd;
+	--fg-2: #b9c8de;
+	--heading: #a9c1e3;
+	--muted-fg: #adb8cb;
+	--accent-fg: #a9c1e3;
+	--placeholder: #adb8cb;
+	--now-bg: rgb(27 34 48 / 0.84);
+	/* --primary: ordinary buttons, paper; the main action is the wash (--btn-wash) */
+	--primary: rgb(39 49 66 / 0.8);
+	--primary-h: #2e384b;
+	--btn-bg: #4a6fa5;
+	--btn-bg-h: #42639a;
+	--btn-fg: #ffffff;
+	--btn-wash: linear-gradient(90deg, #4c6fa3, #3d7a85);
+	--btn-wash-h: linear-gradient(90deg, #42639a, #346f79);
+	--btn-wash-a: linear-gradient(90deg, #3a5788, #2d616a);
+	--btn-sh: 0 6px 18px rgb(0 0 0 / 0.34);
+	--btn-sh-h: 0 10px 28px rgb(0 0 0 / 0.44);
+	--btn-sh-a: 0 3px 10px rgb(0 0 0 / 0.3);
+	/* the selected tab or filter: a blue wash, its soft ring and its text */
+	--sel-bg: #2e3a50;
+	--sel-fg: #c9d8ee;
+	--sel-bg-h: #36445d;
+	--sel-bg-a: #3e4d68;
+	--sel-ring: #8fb0de;
+	/* pressed fills, a step deeper than hover: neutral, held (ochre) and stop (madder) */
+	--press-2: #3a465c;
+	--fill-h: #313c50;
+	--warn-press: rgb(224 169 107 / 0.26);
+	--warn-press-2: rgb(224 169 107 / 0.38);
+	--bad-press: rgb(236 143 150 / 0.26);
+	--ok: #7cc39b;
+	--ok-fg: #8fd0ab;
+	--ok-soft: rgb(124 195 155 / 0.14);
+	--on-ok: #1b2230;
+	--warn: #e0a96b;
+	--warn-fg: #ebbb85;
+	--warn-soft: rgb(224 169 107 / 0.14);
+	--warn-surface: #2d2619;
+	--warn-solid: #e0a96b;
+	--warn-solid-h: #ebbb85;
+	--warn-solid-a: #f3cd9f;
+	--on-warn: #1f1608;
+	--bad: #ec8f96;
+	--bad-fg: #f2a5aa;
+	--bad-soft: rgb(236 143 150 / 0.14);
+	--bad-solid: #e88690;
+	--bad-solid-h: #f0a0a7;
+	--bad-solid-a: #f5b7bc;
+	--on-bad: #24100f;
+	--act: #8fb0de;
+	--act-fg: #a9c1e3;
+	--act-soft: rgb(143 176 222 / 0.16);
+	--act-halo: rgb(143 176 222 / 0.28);
+	--pend: #8792a5;
+	--pend-line: #818da2;
+	--run: #c9b2e6;
+	--line-done: #b9c8de;
+	--add-bg: rgb(124 195 155 / 0.12);
+	--add-fg: #8fd0ab;
+	--del-bg: rgb(236 143 150 / 0.12);
+	--del-fg: #f2a5aa;
+	--focus: #9dbbe6;
+	--tip-bg: #2a3446;
+	--select: rgb(133 205 202 / 0.3);
+	/* the brief's card shadows, and the floating one for popovers, tooltip and toast */
+	--sh-card: 0 10px 30px rgb(0 0 0 / 0.26);
+	--sh-card-h: 0 12px 40px rgb(0 0 0 / 0.36);
+	--shadow: 0 12px 36px rgb(0 0 0 / 0.42), 0 2px 6px rgb(0 0 0 / 0.3);
+	--harness-bg: #2f3a4f;
+	--harness-fg: #ebe6dd;
+	--harness-sub: rgb(235 230 221 / 0.12);
+	/* the pigments (as rgb channels, so a wash can set its own strength) and how strongly they show */
+	--peach-rgb: 232 168 124;
+	--teal-rgb: 133 205 202;
+	--rose-rgb: 195 141 148;
+	--ochre-rgb: 212 163 115;
+	--wash-k: 0.4;
+	--bloom-k: 0.25;
+	--wash-1: 0.22;
+	--wash-2: 0.2;
+	--wash-3: 0.16;
+	--wash-blend: normal;
+	--paper: url(./paper-dark.svg);
+	--tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.5l2.3 2.3 4.7-5' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	/* slow and soft: ease-in-out, 500 ms for the skin's motion and 700 ms for a bloom */
+	--ease: cubic-bezier(0.45, 0, 0.55, 1);
+	--font-ui: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	--font-display: "Cormorant Garamond", Georgia, "Songti SC", serif;
+	--font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+	--focus-radius: 12px;
+	/* motion tokens (styles/motion.css): a station's ring, its glow, a failure's flash, and a wash of
+	   water across an arriving card */
+	--ring: var(--act);
+	--ring-glow: rgb(143 176 222 / 0.35);
+	--flash-glow: rgb(236 143 150 / 0.4);
+	--sweep: linear-gradient(
+		105deg,
+		transparent 22%,
+		rgb(133 205 202 / 0.12) 44%,
+		rgb(232 168 124 / 0.1) 58%,
+		transparent 78%
+	);
+	color-scheme: dark;
+}
+/* ---------- Tokens: light — the brief ---------- */
+/*
+ * The brief's blue (#4a6fa5) is the headings and the main action. Body text is the same pigment at
+ * full strength (#2f4a6e), so it keeps AA where a card's peach or teal corner sits under it.
+ */
+[data-theme="light"] {
+	--bg: #faf8f5;
+	--card: #fffdf9;
+	--card-base: rgb(255 255 255 / 0.6);
+	--card-mid: rgb(255 255 255 / 0.35);
+	--well: #f8f5f0;
+	--edge: rgb(74 111 165 / 0.14);
+	--muted: #eef1f5;
+	--control-border: #647da3;
+	--control-border-h: #4a6fa5;
+	--focus-glow: 0 10px 30px rgb(74 111 165 / 0.12);
+	--ctl-on-warn: #a8733a;
+	--hair: #efe6da;
+	--hair-2: #e7d9c8;
+	--fg: #2f4a6e;
+	--fg-2: #43649a;
+	--heading: #4a6fa5;
+	--muted-fg: #56637a;
+	--accent-fg: #43649a;
+	--placeholder: #5a6e90;
+	--now-bg: rgb(250 248 245 / 0.82);
+	--primary: rgb(255 255 255 / 0.7);
+	--primary-h: #eaeff6;
+	--btn-bg: #4a6fa5;
+	--btn-bg-h: #3f5f90;
+	--btn-fg: #ffffff;
+	--btn-wash: linear-gradient(90deg, #4c6fa3, #3d7a85);
+	--btn-wash-h: linear-gradient(90deg, #42639a, #346f79);
+	--btn-wash-a: linear-gradient(90deg, #3a5788, #2c636c);
+	--btn-sh: 0 6px 18px rgb(74 111 165 / 0.22);
+	--btn-sh-h: 0 10px 28px rgb(74 111 165 / 0.3);
+	--btn-sh-a: 0 3px 10px rgb(74 111 165 / 0.2);
+	--sel-bg: #e6ecf5;
+	--sel-fg: #34507a;
+	--sel-bg-h: #d9e2f0;
+	--sel-bg-a: #ccd8ea;
+	--sel-ring: #647da3;
+	--press-2: #d9e2ee;
+	--fill-h: #dde5f0;
+	--warn-press: #e9cba5;
+	--warn-press-2: #dfb685;
+	--bad-press: #f1d3d5;
+	--ok: #4a8b6a;
+	--ok-fg: #2f6e50;
+	--ok-soft: #e6efe8;
+	--on-ok: #ffffff;
+	--warn: #b0722c;
+	--warn-fg: #8f5617;
+	--warn-soft: #f7e9d6;
+	--warn-surface: #fbf0e2;
+	--warn-solid: #a85f20;
+	--warn-solid-h: #8f5019;
+	--warn-solid-a: #784315;
+	--on-warn: #ffffff;
+	--bad: #b4434f;
+	--bad-fg: #a33a46;
+	--bad-soft: #f8e6e6;
+	--bad-solid: #b03f4b;
+	--bad-solid-h: #983440;
+	--bad-solid-a: #812c36;
+	--on-bad: #ffffff;
+	--act: #4a6fa5;
+	--act-fg: #3d5d8f;
+	--act-soft: #e6ecf5;
+	--act-halo: rgb(74 111 165 / 0.24);
+	--pend: #7a818f;
+	--pend-line: #767d8b;
+	--run: #6b4f8c;
+	--line-done: #43649a;
+	--add-bg: #e3efe6;
+	--add-fg: #2f6e50;
+	--del-bg: #f8e4e4;
+	--del-fg: #a33a46;
+	--focus: #4a6fa5;
+	--tip-bg: #fffdf9;
+	--select: rgb(133 205 202 / 0.42);
+	--sh-card: 0 10px 30px rgb(74 111 165 / 0.1);
+	--sh-card-h: 0 12px 40px rgb(74 111 165 / 0.18);
+	--shadow: 0 12px 36px rgb(74 111 165 / 0.16), 0 2px 6px rgb(74 111 165 / 0.08);
+	--harness-bg: #2f4a6e;
+	--harness-fg: #faf8f5;
+	--harness-sub: rgb(250 248 245 / 0.14);
+	--wash-k: 1;
+	--bloom-k: 0.7;
+	--wash-1: 0.3;
+	--wash-2: 0.28;
+	--wash-3: 0.2;
+	--wash-blend: multiply;
+	--paper: url(./paper.svg);
+	--ring-glow: rgb(74 111 165 / 0.3);
+	--flash-glow: rgb(180 67 79 / 0.35);
+	--sweep: linear-gradient(
+		105deg,
+		transparent 22%,
+		rgb(133 205 202 / 0.26) 44%,
+		rgb(232 168 124 / 0.2) 58%,
+		transparent 78%
+	);
+	color-scheme: light;
+}
+
+/* a card's wash and its corner bloom, as animatable numbers and lengths */
+@property --wc-wash {
+	syntax: "<number>";
+	inherits: false;
+	initial-value: 0.2;
+}
+@property --wc-bloom {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 120px;
+}
+@property --wc-bloom-a {
+	syntax: "<number>";
+	inherits: false;
+	initial-value: 0.18;
+}
+
+/* ---------- Ground: cold-press paper and three washes behind everything ---------- */
+body {
+	background-image: var(--paper);
+	background-size: 260px 260px;
+	line-height: 1.6;
+	font-optical-sizing: auto;
+	scrollbar-color: var(--control-border) transparent;
+}
+::selection {
+	background: var(--select);
+}
+/* the washes: three discs (peach in a corner, teal across, rose lowest, deepening where they meet),
+   blurred 64px and glazed over each other; fixed, still, never over text (cards are paper over them).
+   Home paints its own three in the hero instead */
+body::before {
+	content: "";
+	position: fixed;
+	inset: -12vmax;
+	z-index: -1;
+	pointer-events: none;
+	background:
+		radial-gradient(
+			circle 160px at calc(12vmax + 6vw) calc(12vmax + 10vh),
+			rgb(var(--peach-rgb) / var(--wash-1)) 99%,
+			transparent
+		),
+		radial-gradient(
+			circle 192px at calc(100% - 12vmax - 4vw) calc(12vmax + 46vh),
+			rgb(var(--teal-rgb) / var(--wash-2)) 99%,
+			transparent
+		),
+		radial-gradient(
+			circle 140px at 58% calc(100% - 12vmax - 6vh),
+			rgb(var(--rose-rgb) / var(--wash-3)) 99%,
+			transparent
+		);
+	background-blend-mode: var(--wash-blend);
+	filter: blur(64px);
+}
+body:has(.home)::before {
+	display: none;
+}
+
+/* ---------- Type: Cormorant Garamond italic for headings, Inter for reading ---------- */
+.now-title,
+.dc-title,
+.ch h2,
+.home h1,
+.home h2,
+.pop h3,
+.redo-h h3 {
+	font-family: var(--font-display);
+	font-style: italic;
+	font-weight: 500;
+	letter-spacing: 0;
+	color: var(--heading);
+}
+/* Cormorant's figures are old-style by default; ids such as M4 read better on the line */
+.now-title,
+.dc-title,
+.ch h2,
+.home h1,
+.home h2,
+.pop h3,
+.redo-h h3,
+.btn,
+.field,
+.search input,
+.empty {
+	font-variant-numeric: lining-nums;
+}
+/* (at 21px a title is not large text, and the held bar's warm wash sits under it: the deeper blue) */
+.now-title,
+.dc-title {
+	font-size: 21px;
+	line-height: 1.3;
+	color: var(--fg-2);
+}
+.ch h2 {
+	font-size: 26px;
+	line-height: 1.3;
+}
+/* an italic title is clipped at its box (base truncates it): room for the last letter's overhang */
+.now-title,
+.ch h2 {
+	padding-inline-end: 0.15em;
+	margin-inline-end: -0.15em;
+}
+/* the module id sits on the title's baseline */
+.ch > .cid,
+.ch > h2 {
+	align-self: baseline;
+}
+.pop h3,
+.redo-h h3 {
+	font-size: 21px;
+	line-height: 1.3;
+}
+/* (the Redo panel sits on the card's wash, and 21px is not large text: the deeper blue) */
+.redo-h h3 {
+	color: var(--fg-2);
+}
+/* (the parts of a heading that are names, files and ids stay upright in the reading face) */
+.now-title .k,
+.now-title .mono,
+.dc-title .mono,
+.redo-h h3 .mono,
+.dc-what .mono {
+	font-style: normal;
+	color: var(--fg-2);
+}
+.now-title .k {
+	font-family: var(--font-ui);
+	font-size: 14px;
+	color: var(--muted-fg);
+}
+.redo-h h3 .mono,
+.dc-what .mono {
+	font-size: inherit;
+}
+.cid {
+	font-family: var(--font-ui);
+	font-variant-numeric: tabular-nums;
+	color: var(--accent-fg);
+	font-weight: 500;
+}
+.ov-t {
+	font-weight: 500;
+}
+/* labels: small capitals with air (the brief's 0.12em) */
+.lab,
+.rawt thead th {
+	font-size: 12px;
+	font-weight: 500;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	line-height: 1.5;
+}
+.lab .vchip {
+	text-transform: none;
+	letter-spacing: normal;
+}
+.ed .lab,
+.redo .lab {
+	flex-wrap: wrap;
+	row-gap: 6px;
+}
+/* ids, times, counts and badges set in Inter with even figures; code stays monospace */
+.mono:not(.fn):not(.lnk),
+.dn,
+.tn,
+.vchip,
+.tag,
+.step .tm,
+.lrb .tm,
+.rlb .tm,
+.hb .kb {
+	font-family: var(--font-ui);
+	font-variant-numeric: tabular-nums;
+}
+.now-state + .pill > .mono,
+.chip.mono.rst {
+	font-family: var(--font-mono);
+}
+/* empty states read as a gentle invitation */
+.empty {
+	font-family: var(--font-display);
+	font-style: italic;
+	font-size: 16px;
+}
+
+/* ---------- Surfaces: paper over the washes; cards carry the wash and a corner bloom ---------- */
+.card,
+.hcard,
+.ov,
+.ll {
+	background: var(--card-base);
+	border: 1px solid var(--edge);
+	border-radius: 24px;
+	box-shadow: var(--sh-card);
+}
+.ov,
+.ll {
+	border-radius: 20px;
+}
+/* the wash card: peach to white to teal on the diagonal, and a teal bloom in the top-right corner;
+   under the pointer the ends deepen to 30% and the bloom spreads half again and darkens (500 ms, the
+   bloom 700 ms). Nothing moves: only colour spreads */
+.card,
+.hcard {
+	background:
+		radial-gradient(
+			circle at calc(100% - 60px) 52px,
+			rgb(var(--teal-rgb) / calc(var(--wc-bloom-a) * var(--bloom-k))) 0,
+			rgb(var(--teal-rgb) / calc(var(--wc-bloom-a) * 0.55 * var(--bloom-k))) calc(var(--wc-bloom) * 0.42),
+			transparent var(--wc-bloom)
+		),
+		linear-gradient(
+			135deg,
+			rgb(var(--peach-rgb) / calc(var(--wc-wash) * var(--wash-k))),
+			var(--card-mid) 50%,
+			rgb(var(--teal-rgb) / calc(var(--wc-wash) * var(--wash-k)))
+		),
+		var(--card-base);
+	transition:
+		--wc-wash 500ms var(--ease),
+		--wc-bloom 700ms var(--ease),
+		--wc-bloom-a 700ms var(--ease),
+		box-shadow 500ms var(--ease);
+}
+@media (hover: hover) and (pointer: fine) {
+	.card:hover,
+	.hcard:hover {
+		--wc-wash: 0.3;
+		--wc-bloom: 180px;
+		--wc-bloom-a: 0.34;
+		box-shadow: var(--sh-card-h);
+	}
+}
+.hcard {
+	padding: 32px;
+	gap: 20px;
+}
+.card .cm {
+	padding: 28px 32px 30px;
+}
+.ce {
+	border-left: 1px solid var(--hair-2);
+}
+.tabs {
+	border-bottom-color: var(--hair);
+}
+.pop,
+.toast,
+#tip {
+	border: 1px solid var(--edge);
+	box-shadow: var(--shadow);
+}
+.pop {
+	border-radius: 20px;
+	padding: 20px;
+}
+/* the flags popover's rows are sentences that can wrap: set in the reading face, rounded, not pills */
+.pop > .btn.ghost {
+	border-radius: 16px;
+	padding-block: 6px;
+	font: 400 14px / 1.45 var(--font-ui);
+	letter-spacing: normal;
+}
+.toast {
+	border-radius: 16px;
+	background: var(--card);
+}
+#tip {
+	border-radius: 12px;
+	padding: 7px 12px;
+}
+/* boxes inside a card are insets: a warmer paper and one ochre hairline */
+.ed,
+.det,
+.cq,
+.lred .redo,
+.rl {
+	background: var(--well);
+	border: 1px solid var(--hair-2);
+	border-radius: 16px;
+}
+.vers li,
+.flagbar,
+.nq li,
+.step,
+.ovb,
+.frow,
+.st {
+	border-radius: 12px;
+}
+.pill,
+.chip,
+.tag,
+.src .sx,
+.vchip,
+.tab,
+.fc,
+.fgrp,
+.ib,
+.s {
+	border-radius: 999px;
+}
+.chip,
+.tag {
+	padding-inline: 10px;
+}
+/* (a filter group can wrap to two lines on a phone: its corners follow its chips' caps) */
+.fgrp {
+	border-color: var(--edge);
+	background: var(--card-base);
+	border-radius: 17px;
+}
+/* the Raw table: separate borders, so it takes the paper's corners */
+.rawt {
+	border-collapse: separate;
+	border-spacing: 0;
+	border-color: var(--edge);
+	border-radius: 20px;
+	overflow: clip;
+	background: var(--card-base);
+	box-shadow: var(--sh-card);
+}
+.rawt thead th {
+	border-top: 0;
+	background: var(--well);
+	box-shadow: inset 0 -1px 0 var(--hair-2);
+}
+.lr {
+	border-top-color: var(--hair);
+}
+.metro {
+	border-bottom-color: var(--hair);
+}
+
+/* ---------- Now bar: a band of paper the washes show through; held soaks it in a warm wash ---------- */
+.now {
+	background: var(--now-bg);
+	-webkit-backdrop-filter: blur(10px);
+	backdrop-filter: blur(10px);
+	border-bottom-color: var(--hair-2);
+	transition:
+		background-color 500ms var(--ease),
+		border-color 500ms var(--ease);
+}
+.now.waiting {
+	background:
+		linear-gradient(
+			90deg,
+			rgb(var(--peach-rgb) / calc(0.22 * var(--wash-k))),
+			rgb(var(--ochre-rgb) / calc(0.12 * var(--wash-k))) 55%,
+			transparent
+		),
+		var(--warn-surface);
+	border-bottom-color: rgb(var(--ochre-rgb) / 0.55);
+	box-shadow: 0 8px 18px -8px rgb(var(--ochre-rgb) / calc(0.6 * var(--wash-k)));
+}
+
+/* ---------- Buttons: pills; the main one is the wash, blue running into teal ---------- */
+.btn,
+.ib,
+.chip.lnk,
+.vchip,
+.pill.flag,
+.tab,
+.fc,
+.hb {
+	transition:
+		translate 500ms var(--ease),
+		scale 500ms var(--ease),
+		box-shadow 500ms var(--ease),
+		background-color 500ms var(--ease),
+		border-color 500ms var(--ease),
+		color 500ms var(--ease),
+		opacity 500ms var(--ease);
+}
+.btn {
+	position: relative;
+	flex-shrink: 0;
+	height: 36px;
+	padding: 0 18px;
+	border-radius: 999px;
+	font-family: var(--font-display);
+	font-size: 17px;
+	font-weight: 600;
+	letter-spacing: 0.01em;
+}
+.btn.sm {
+	height: 30px;
+	padding: 0 14px;
+	font-size: 15px;
+}
+.btn:hover {
+	background: var(--primary-h);
+}
+/* the wash button: the gradient, white type, no edge, a soft blue shadow; it deepens and rises 2px
+   under the pointer, and settles to 98% when pressed */
+.btn.primary,
+.btn.primary:hover {
+	border-color: transparent;
+}
+.btn.primary {
+	background: var(--btn-wash);
+	box-shadow: var(--btn-sh);
+}
+.btn.primary:hover {
+	background: var(--btn-wash-h);
+}
+/* (base dims a danger button on hover; here it deepens like the others) */
+.btn.danger:hover {
+	opacity: 1;
+	background: var(--bad-solid-h);
+	border-color: var(--bad-solid-h);
+}
+.btn.warn,
+.btn.danger {
+	box-shadow: var(--btn-sh);
+}
+/* a transparent margin that grows over the strip a lifted button rose from, so the button never slips
+   out from under a resting pointer */
+.btn::after {
+	content: "";
+	position: absolute;
+	inset: -1px;
+	border-radius: inherit;
+}
+@media (hover: hover) and (pointer: fine) {
+	.btn.primary:where(:not(:disabled, [aria-disabled="true"])):hover {
+		translate: 0 -2px;
+		box-shadow: var(--btn-sh-h);
+	}
+	.btn.primary:where(:not(:disabled, [aria-disabled="true"])):hover::after {
+		bottom: -4px;
+	}
+}
+/* (a pressed button shrinks 2%, so its margin widens with it) */
+.btn:not(:disabled):not([aria-disabled="true"]):active::after {
+	inset: -3px calc(-1px - 1.1%) -2px;
+}
+.pill.flag {
+	position: relative;
+}
+.pill.flag::after {
+	content: "";
+	position: absolute;
+	inset: -1px;
+	border-radius: inherit;
+}
+.pill.flag:active::after {
+	inset: -1px calc(-1px - 1.1%);
+}
+/* pressed: back to its place and 98%, quickly (a press has to answer at once) */
+.btn:not(:disabled):not([aria-disabled="true"]):active,
+.ib:not([aria-disabled="true"]):active,
+.chip.lnk:not([aria-disabled="true"]):active,
+button.vchip:not([aria-disabled="true"]):active,
+.pill.flag:active,
+.tab:active,
+.fc:active,
+.hb:not([aria-disabled="true"]):active {
+	translate: none;
+	scale: 0.98;
+	transition-duration: 120ms;
+}
+.btn.primary:not(:disabled):not([aria-disabled="true"]):active,
+.btn.warn:not(:disabled):not([aria-disabled="true"]):active,
+.btn.danger:not(:disabled):not([aria-disabled="true"]):active {
+	box-shadow: var(--btn-sh-a);
+}
+/* the filled buttons press a step past their hover */
+.btn.primary:not(:disabled):not([aria-disabled="true"]):active {
+	background: var(--btn-wash-a);
+}
+.btn.warn:not(:disabled):not([aria-disabled="true"]):active {
+	background: var(--warn-solid-a);
+	border-color: var(--warn-solid-a);
+}
+.btn.danger:not(:disabled):not([aria-disabled="true"]):active {
+	background: var(--bad-solid-a);
+	border-color: var(--bad-solid-a);
+}
+/* every control also answers a press with a deeper fill, so the press shows with Motion off too */
+.btn:not(.primary, .warn, .danger, .dghost, :disabled, [aria-disabled="true"]):active {
+	background: var(--press-2);
+}
+.btn.dghost:not(:disabled):not([aria-disabled="true"]):active {
+	background: var(--bad-solid-h);
+	border-color: var(--bad-solid-h);
+	color: var(--on-bad);
+}
+.ib:not([aria-disabled="true"], [aria-pressed="true"], .danger):active,
+.tab:not([aria-selected="true"]):active,
+.fc:not([aria-pressed="true"], [aria-checked="true"]):active,
+button.vchip:not([aria-disabled="true"], .you):active {
+	background: var(--press-2);
+}
+.chip.lnk:not([aria-disabled="true"]):hover {
+	background: var(--fill-h);
+}
+.chip.lnk:not([aria-disabled="true"]):active {
+	background: var(--press-2);
+}
+.tab[aria-selected="true"]:active,
+.fc:is([aria-pressed="true"], [aria-checked="true"]):active {
+	background: var(--sel-bg-a);
+}
+.ib[aria-pressed="true"]:not([aria-disabled="true"]):active {
+	background: var(--warn-press);
+}
+.ib.danger:not([aria-disabled="true"]):active {
+	background: var(--bad-press);
+}
+.hb:not([aria-disabled="true"], [aria-pressed="true"]):active {
+	background: rgb(250 248 245 / 0.2);
+}
+/* the flag pill: ochre like a button on hover, deeper on press */
+.pill.flag:hover {
+	background: var(--warn-solid);
+	border-color: var(--warn-solid);
+	color: var(--on-warn);
+}
+.pill.flag:active {
+	background: var(--warn-solid-h);
+	border-color: var(--warn-solid-h);
+	color: var(--on-warn);
+}
+/* on the held (ochre) bar, icon buttons hover and press in ochre, not blue */
+.now.waiting .ib:not([aria-pressed="true"]):not([aria-disabled="true"]):hover {
+	background: var(--warn-soft);
+}
+.now.waiting .ib:not([aria-pressed="true"]):not([aria-disabled="true"]):active {
+	background: var(--warn-press);
+}
+/* and so do its plain decision buttons: base's ochre hover is too faint on the warm wash, and a press
+   goes a step deeper */
+.now.waiting .dc-acts > .btn:not(.warn):not(.danger):not(.dghost):not(:disabled):hover {
+	background: var(--warn-press);
+}
+.now.waiting .dc-acts > .btn:not(.warn):not(.danger):not(.dghost):not(:disabled):active {
+	background: var(--warn-press-2);
+}
+/* (its Redo and Stop fill red on hover, as in base, and deepen when pressed) */
+.now.waiting .dc-acts > .btn.dghost:not(:disabled):active,
+.now.waiting .dc-acts > .ctl > .btn.dghost:not(:disabled):active {
+	background: var(--bad-solid-h);
+	border-color: var(--bad-solid-h);
+	color: var(--on-bad);
+}
+.btn:disabled,
+.btn[aria-disabled="true"] {
+	opacity: 0.5;
+	cursor: not-allowed;
+	box-shadow: none;
+}
+/* disabled keeps its resting face under the pointer */
+.btn:is(:disabled, [aria-disabled="true"]):hover {
+	background: var(--primary);
+}
+.btn.primary:is(:disabled, [aria-disabled="true"]):hover {
+	background: var(--btn-wash);
+}
+.btn.warn:is(:disabled, [aria-disabled="true"]):hover {
+	background: var(--warn-solid);
+	border-color: var(--warn-solid);
+}
+.btn.danger:is(:disabled, [aria-disabled="true"]):hover {
+	opacity: 0.5;
+	background: var(--bad-solid);
+	border-color: var(--bad-solid);
+}
+.btn.ghost:is(:disabled, [aria-disabled="true"]):hover,
+.btn.dghost:is(:disabled, [aria-disabled="true"]):hover {
+	background: transparent;
+}
+/* selected tab or filter: a blue wash, its text deeper, and a soft ring */
+.tab[aria-selected="true"],
+.fc[aria-pressed="true"],
+.fc[aria-checked="true"] {
+	background: var(--sel-bg);
+	color: var(--sel-fg);
+	box-shadow: inset 0 0 0 1px var(--sel-ring);
+}
+.vchip.you {
+	border-color: var(--act);
+	color: var(--sel-fg);
+	background: var(--sel-bg);
+}
+button.vchip.you:not([aria-disabled="true"]):hover {
+	background: var(--sel-bg-h);
+}
+button.vchip.you:not([aria-disabled="true"]):active {
+	background: var(--sel-bg-a);
+}
+/* chips switched off while a redo is open keep their resting fill under the pointer */
+.vchip[aria-disabled="true"]:hover {
+	background: transparent;
+}
+.vchip.you[aria-disabled="true"]:hover {
+	background: var(--sel-bg);
+}
+.chip.lnk[aria-disabled="true"]:hover {
+	background: var(--muted);
+}
+/* the badges in a card's header share one height */
+.ch .tools :is(.pill, .chip, .vchip) {
+	height: 26px;
+	font-size: 12px;
+	font-weight: 500;
+}
+.ib .dot {
+	box-shadow: 0 0 0 2px var(--card);
+}
+
+/* ---------- Fields: white paper at 60%, a blue edge, rounder; focus deepens it and glows ---------- */
+.field,
+.search {
+	border-radius: 16px;
+	background: var(--card-base);
+	transition:
+		border-color 300ms var(--ease),
+		background-color 300ms var(--ease),
+		box-shadow 300ms var(--ease);
+}
+.field {
+	height: 38px;
+	padding: 0 16px;
+	font-family: var(--font-display);
+	font-size: 17px;
+	font-weight: 500;
+}
+textarea.field {
+	padding: 10px 16px;
+	line-height: 1.5;
+}
+.search {
+	height: 36px;
+	padding: 0 14px;
+}
+.search input {
+	font-family: var(--font-display);
+	font-size: 17px;
+	font-weight: 500;
+}
+.field:focus,
+.search:focus-within {
+	border-color: var(--control-border-h);
+	background: var(--card);
+	box-shadow: var(--focus-glow);
+	outline-offset: 2px;
+}
+/* (a field and its button share a row, as in the note popover: the button sits centred on the field) */
+.frow-in {
+	align-items: center;
+}
+/* rings that an edge would clip draw inside instead: the evidence panel (a scroller inside the card)
+   and the rows of the Log and Home lists */
+.evb:focus-visible,
+.lrb:focus-visible,
+.rlb:focus-visible {
+	outline-offset: -4px;
+}
+.lrb:focus-visible {
+	border-radius: 0;
+}
+.lr.cur .lrb:focus-visible {
+	outline-offset: -6px;
+}
+.field::placeholder,
+.search input::placeholder {
+	color: var(--placeholder);
+	font-style: italic;
+	opacity: 1;
+}
+select.field {
+	padding-inline: 16px 10px;
+}
+select.field option {
+	background: var(--card);
+	color: var(--fg);
+}
+.check input {
+	appearance: none;
+	flex-shrink: 0;
+	width: 18px;
+	height: 18px;
+	border: 1px solid var(--control-border);
+	border-radius: 6px;
+	background: var(--card) center / 12px no-repeat;
+	cursor: pointer;
+	transition:
+		background-color 300ms var(--ease),
+		border-color 300ms var(--ease);
+}
+.check input:hover {
+	border-color: var(--control-border-h);
+}
+.check input:checked {
+	border-color: var(--control-border-h);
+	background-color: var(--btn-bg);
+	background-image: var(--tick);
+}
+/* forced colours drop the fills and rings that mark a selection: use the system's selected colours */
+@media (forced-colors: active) {
+	.check input {
+		appearance: auto;
+	}
+	body::before,
+	.hero-art {
+		display: none;
+	}
+	.tab[aria-selected="true"],
+	.fc[aria-pressed="true"],
+	.fc[aria-checked="true"],
+	.hb[aria-pressed="true"],
+	.ib[aria-pressed="true"] {
+		forced-color-adjust: none;
+		background: SelectedItem;
+		color: SelectedItemText;
+	}
+	/* (opting out of forcing also keeps their own ring colour, which may vanish on Canvas) */
+	:is(
+		.tab[aria-selected="true"],
+		.fc[aria-pressed="true"],
+		.fc[aria-checked="true"],
+		.hb[aria-pressed="true"],
+		.ib[aria-pressed="true"]
+	):focus-visible {
+		outline-color: Highlight;
+	}
+	.tab[aria-selected="true"]:active,
+	.fc:is([aria-pressed="true"], [aria-checked="true"]):active,
+	.ib[aria-pressed="true"]:not([aria-disabled="true"]):active {
+		background: SelectedItem;
+		color: SelectedItemText;
+	}
+	/* the station on screen and the Now bar's progress segments lose their shadow ring and fills */
+	.st[aria-current="true"] .st-dot {
+		outline: 2px solid Highlight;
+	}
+	.s.verified::after,
+	.s.unverified::after,
+	.s.working::after,
+	.s.stopped::after,
+	.s.replaced::after {
+		background: CanvasText;
+	}
+	.s.failed {
+		background: CanvasText;
+	}
+	.s.failed::before,
+	.s.failed::after {
+		background: Canvas;
+	}
+	/* the plan overview's and the Log's current rows */
+	.ovb:not([aria-current="true"]) {
+		border-color: Canvas;
+	}
+	.ovb[aria-current="true"] {
+		border-color: Highlight;
+	}
+	.ovb[aria-current="true"]:not(:focus-visible) {
+		outline: 1px solid Highlight;
+		outline-offset: 0;
+	}
+	.lr.cur .lrb {
+		border-left: 3px solid Highlight;
+		padding-left: 9px;
+	}
+}
+
+/* ---------- Metro line: stations are dabs of paper; the one on screen sits in a blue bloom ---------- */
+.ln.done,
+.ln.term {
+	stroke: var(--line-done);
+}
+.ln.done.hl,
+.ln.term.hl {
+	stroke: var(--fg);
+}
+.ln.done.gone {
+	stroke: var(--bad);
+}
+.st-dot,
+.cutmk,
+.train i::before,
+.train i::after {
+	background: var(--card);
+}
+.st-dot {
+	box-shadow:
+		0 0 0 1px var(--edge),
+		0 4px 14px rgb(var(--teal-rgb) / calc(0.22 * var(--wash-k)));
+	transition:
+		background-color 500ms var(--ease),
+		box-shadow 500ms var(--ease);
+}
+.st:hover .st-dot {
+	background: var(--muted);
+}
+/* selected: the action blue on the dot and a soft bloom round it; the focus ring sits 2px clear of
+   the whole station, so the two never look alike */
+.st[aria-current="true"] .st-dot {
+	box-shadow:
+		0 0 0 2px var(--act),
+		0 0 14px 6px var(--act-halo),
+		0 6px 18px rgb(var(--teal-rgb) / calc(0.3 * var(--wash-k)));
+}
+
+/* ---------- Plan overview, Log and Home lists ---------- */
+.rlb,
+.lrb,
+.step,
+button.frow,
+.st,
+.ovb {
+	transition:
+		background-color 500ms var(--ease),
+		border-color 500ms var(--ease);
+}
+/* rows answer a press with a deeper fill (never a scale: the metro measures stations) */
+button.rlb:active,
+button.lrb:active,
+button.ovb:active,
+button.step:active,
+button.frow:not([aria-disabled="true"]):active,
+.st:active .st-dot,
+.lr.open button.lrb:active {
+	background: var(--press-2);
+	transition-duration: 120ms;
+}
+/* the plan overview's current row takes the selected wash, so a hovered row never looks as chosen */
+.ovb[aria-current="true"] {
+	background: var(--sel-bg);
+}
+
+/* ---------- Harness bar (researcher chrome): a pill of deep ink in both themes ---------- */
+.harness {
+	box-shadow: var(--shadow);
+}
+
+/* ---------- Home: the title in a composed painting of three washes ---------- */
+.home {
+	max-width: 1080px;
+	gap: 32px;
+	padding-inline: 32px;
+}
+.hero {
+	position: relative;
+	padding: 72px 0 32px;
+}
+/* the painting: peach under the title, teal across to the right, rose deepening where they meet;
+   decoration only (aria-hidden), and the blur spills past its box without widening the page */
+.hero-art {
+	position: absolute;
+	inset: -140px 0 -120px;
+	z-index: -1;
+	pointer-events: none;
+	background:
+		radial-gradient(circle 170px at max(172px, 22%) 250px, rgb(var(--peach-rgb) / var(--wash-1)) 99%, transparent),
+		radial-gradient(circle 192px at calc(100% - 196px) 205px, rgb(var(--teal-rgb) / var(--wash-2)) 99%, transparent),
+		radial-gradient(circle 128px at 58% 300px, rgb(var(--rose-rgb) / var(--wash-3)) 99%, transparent);
+	background-blend-mode: var(--wash-blend);
+	filter: blur(64px);
+}
+.sun,
+.floor {
+	display: none;
+}
+.home .hero h1 {
+	gap: 18px;
+	font-size: 60px;
+	line-height: 1.2;
+	font-weight: 400;
+	letter-spacing: -0.005em;
+}
+/* the title's icon and a Home card's icon sit in a dab of teal pigment */
+.home .hero h1 .i,
+.home h2 > .i {
+	box-sizing: content-box;
+	border-radius: 50%;
+	color: var(--accent-fg);
+	background: radial-gradient(
+		circle closest-side,
+		rgb(var(--teal-rgb) / calc(0.5 * var(--wash-k))),
+		rgb(var(--teal-rgb) / calc(0.18 * var(--wash-k))) 70%,
+		transparent
+	);
+	transition: background-color 700ms var(--ease);
+}
+.home .hero h1 .i {
+	padding: 14px;
+}
+.home h2 {
+	font-size: 26px;
+	line-height: 1.35;
+	gap: 12px;
+}
+.home h2 > .i {
+	padding: 10px;
+}
+.home .hrow {
+	gap: 16px;
+}
+.home .hrow .field {
+	height: 46px;
+}
+.home .hrow .btn.primary {
+	height: 46px;
+	padding: 0 30px;
+}
+@media (max-width: 768px) {
+	.home {
+		padding-inline: 16px;
+		gap: 24px;
+	}
+	.hero {
+		padding: 40px 0 16px;
+	}
+	.hero-art {
+		background:
+			radial-gradient(circle 96px at 28% 205px, rgb(var(--peach-rgb) / var(--wash-1)) 99%, transparent),
+			radial-gradient(circle 100px at calc(100% - 104px) 165px, rgb(var(--teal-rgb) / var(--wash-2)) 99%, transparent),
+			radial-gradient(circle 72px at 50% 245px, rgb(var(--rose-rgb) / var(--wash-3)) 99%, transparent);
+		filter: blur(48px);
+	}
+	.home .hero h1 {
+		font-size: 40px;
+		gap: 12px;
+	}
+	.home .hero h1 .i {
+		padding: 10px;
+	}
+	.hcard {
+		padding: 20px;
+	}
+	/* (at 22px the title is no longer large text: the deeper blue) */
+	.ch h2 {
+		font-size: 22px;
+		color: var(--fg-2);
+	}
+	.card .cm {
+		padding: 18px 18px 20px;
+	}
+	/* a toast sits above the harness bar, which wraps taller here */
+	.toast {
+		bottom: calc(var(--harness-h, 64px) + 12px);
+	}
+	/* Home's runs: the name keeps the first line; model and date go under it */
+	.rlb {
+		grid-template-columns: 20px minmax(0, 1fr) auto;
+		row-gap: 2px;
+		padding-top: 8px;
+		padding-bottom: 8px;
+	}
+	.rlb > :first-child {
+		grid-row: 1 / span 2;
+		align-self: start;
+	}
+	.rlb .nm {
+		grid-column: 2 / -1;
+	}
+	.rlb .tm {
+		grid-row: 2;
+		min-width: 0;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	/* the open plan overview: drop the goal column, so module titles keep their width */
+	.ov-l {
+		grid-template-columns: 34px auto minmax(0, 1fr) 0 auto auto auto 0 32px;
+		column-gap: 8px;
+	}
+	.ov-g {
+		visibility: hidden;
+	}
+}
+/* on a phone the goal comes back on its own line under the title, and the facts under it */
+@media (max-width: 480px) {
+	.ovb {
+		padding-block: 4px;
+		row-gap: 0;
+	}
+	.ovb > .ov-node {
+		grid-row: 1 / span 3;
+	}
+	/* (the rail between glyphs assumes rows of equal height: when any row has facts, every row keeps
+	   a facts line, as tall as the tallest fact, the 26px version chip) */
+	.ov-l:has(.ov-f:not(:empty)) .ovb {
+		grid-template-rows: auto auto minmax(26px, auto);
+	}
+	.ov-t {
+		grid-column: 3 / 8;
+	}
+	.ov-g {
+		visibility: visible;
+		grid-row: 2;
+		grid-column: 3 / 9;
+	}
+	.ovb > .ov-f:nth-child(5) {
+		grid-row: 3;
+		grid-column: 5;
+	}
+	.ovb > .ov-f:nth-child(6) {
+		grid-row: 3;
+		grid-column: 6;
+	}
+	.ovb > .ov-f:nth-child(7) {
+		grid-row: 3;
+		grid-column: 7;
+	}
+}
+/* a short landscape screen (a phone held sideways): the title gives its height to the form */
+@media (max-height: 500px) and (orientation: landscape) {
+	.hero {
+		padding: 24px 0 8px;
+	}
+	.home .hero h1 {
+		font-size: 40px;
+		gap: 12px;
+	}
+	.home .hero h1 .i {
+		padding: 10px;
+	}
+	/* (a shorter hero, so smaller washes that still fit its box whole) */
+	.hero-art {
+		background:
+			radial-gradient(circle 120px at max(124px, 20%) 188px, rgb(var(--peach-rgb) / var(--wash-1)) 99%, transparent),
+			radial-gradient(circle 128px at calc(100% - 132px) 160px, rgb(var(--teal-rgb) / var(--wash-2)) 99%, transparent),
+			radial-gradient(circle 96px at 56% 240px, rgb(var(--rose-rgb) / var(--wash-3)) 99%, transparent);
+	}
+}
+
+/* ---------- Watercolor motion: things bleed in, from soft to sharp ---------- */
+/*
+ * Decoration over the states above; final.css stops all of it under reduced motion or with Motion off.
+ * Entrances fill backwards only, so the states take over once they end. Nothing here moves a metro
+ * station's box, and the washes themselves never move.
+ */
+@keyframes watercolor-bleed {
+	from {
+		opacity: 0;
+		filter: blur(6px);
+	}
+}
+@keyframes watercolor-soak {
+	from {
+		opacity: 0;
+		filter: blur(4px);
+		translate: 0 6px;
+	}
+}
+.hero,
+.hcard,
+.ov,
+.card,
+.ll {
+	animation: watercolor-soak 700ms var(--ease) backwards;
+}
+.home > :nth-child(2) {
+	animation-delay: 120ms;
+}
+.home > :nth-child(3) {
+	animation-delay: 240ms;
+}
+.work > .card {
+	animation-delay: 100ms;
+}
+/* the copies that leave replay nothing inside them: the plan overview folding away, and the card being
+   replaced (motion.css stops that copy itself; this also stops what is inside it) */
+.ov-ghost,
+.ov-ghost *,
+.work > .card-ghost * {
+	animation: none;
+}
+.pop {
+	animation: watercolor-bleed 500ms var(--ease) backwards;
+}
+#tip,
+.toast {
+	animation: watercolor-bleed 300ms var(--ease) backwards;
+}
+
+/* reduced motion (final.css stops every animation, transition, translate and rotate): no press scale
+   either */
+@media (prefers-reduced-motion: reduce) {
+	.btn,
+	.ib,
+	.chip.lnk,
+	.vchip,
+	.pill.flag,
+	.tab,
+	.fc,
+	.hb {
+		scale: none !important;
+	}
+}
+:root[data-motion="off"] :is(.btn, .ib, .chip.lnk, .vchip, .pill.flag, .tab, .fc, .hb) {
+	scale: none !important;
+}
