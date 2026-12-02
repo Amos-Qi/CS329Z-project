@@ -11,9 +11,10 @@
  * copy of the old one fades out underneath (ui/motion.ts).
  */
 
-import type { CriterionStatus, Flag } from "@vcm/protocol";
+import type { CriterionStatus, Flag, PlanGoalNode } from "@vcm/protocol";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { type CodeLine, joinAnd, oneLine, plural } from "../model/format.ts";
+import { goalRow, goalTrail } from "../model/goal-navigation.ts";
 import {
 	ACT_ICON,
 	type ActView,
@@ -33,6 +34,7 @@ import { Icon, type IconName } from "../ui/icons.tsx";
 import { EASE, EASE_TRAIN, ghostOf, play, reducedMotion } from "../ui/motion.ts";
 import { CodeBlock, DiffBar, Glyph, Pips, Strip, tipImg } from "../ui/primitives.tsx";
 import { Editor, RedoPanel } from "./Editors.tsx";
+import { GoalDetails } from "./GoalDetails.tsx";
 
 /** Props of Work: the shared PanelProps. */
 export type WorkProps = PanelProps;
@@ -61,11 +63,14 @@ function ghostCard(s: Snapshot): HTMLElement {
 
 /** `<div class="work">`: the run summary when the run ended and nothing is selected, else the selected card. */
 export function Work({ panel, ui }: WorkProps) {
+	const root = panel.overview?.tree;
+	const goal = root && ui.s.sel ? goalTrail(root, ui.s.sel)?.at(-1) : undefined;
+	const parent = goal && !goal.moduleId ? goal : undefined;
 	const mod = ui.s.sel ? panel.byId[ui.s.sel] : undefined;
 	const card = mod ?? (panel.summary ? undefined : panel.pre);
 	/* a redo's new attempt is a new card; a module's first attempt starting is the same card */
-	const shown = card ? `${card.id}:${Math.max(1, card.attemptN ?? 1)}` : SUMMARY;
-	const shownId: string = card?.id ?? SUMMARY;
+	const shown = parent ? parent.id : card ? `${card.id}:${Math.max(1, card.attemptN ?? 1)}` : SUMMARY;
+	const shownId: string = parent?.id ?? card?.id ?? SUMMARY;
 	const workRef = useRef<HTMLDivElement>(null);
 	const last = useRef({ key: shown, id: shownId });
 	const snap = useRef<Snapshot | null>(null);
@@ -137,8 +142,10 @@ export function Work({ panel, ui }: WorkProps) {
 	});
 	return (
 		<div className="work" ref={workRef}>
-			{card ? (
-				<ModuleCard panel={panel} ui={ui} mod={card} />
+			{parent ? (
+				<GoalCard key={parent.id} panel={panel} ui={ui} node={parent} />
+			) : card ? (
+				<ModuleCard panel={panel} ui={ui} mod={card} goal={goal} />
 			) : panel.summary ? (
 				<RunSummary panel={panel} ui={ui} summary={panel.summary} />
 			) : null}
@@ -146,14 +153,34 @@ export function Work({ panel, ui }: WorkProps) {
 	);
 }
 
+/** Grouping goals share the detail card's visual structure without pretending to be executable leaves. */
+export function GoalCard({ panel, ui, node }: PanelProps & { node: PlanGoalNode }) {
+	const row = goalRow(node, new Map(panel.overview?.rows.map((row) => [row.id, row])));
+	return (
+		<article className="card noev" aria-labelledby="cardT">
+			<div className="cm">
+				<header className="ch">
+					<Glyph status={row.status} size={24} />
+					<span className="cid">{node.id}</span>
+					<h2 id="cardT" tabIndex={-1}>
+						{node.goal}
+					</h2>
+				</header>
+				<GoalDetails key={node.id} panel={panel} ui={ui} node={node} />
+			</div>
+		</article>
+	);
+}
+
 /** Props of ModuleCard. */
 export interface ModuleCardProps extends PanelProps {
 	/** The station to show (a module, or `panel.pre`). */
 	mod: ModView;
+	goal?: PlanGoalNode;
 }
 
 /** `<article class="card">` for one station (with `#cardT` title, `prim` primary button, `#evCol`). */
-export function ModuleCard({ panel, ui, mod: m }: ModuleCardProps) {
+export function ModuleCard({ panel, ui, mod: m, goal }: ModuleCardProps) {
 	const ed = ui.s.editor;
 	const redoHere = ed?.kind === "redo" && ed.id === m.id;
 	const edHere = !!ed && ed.kind !== "redo" && ed.id === m.id;
@@ -229,11 +256,10 @@ export function ModuleCard({ panel, ui, mod: m }: ModuleCardProps) {
 					) : null}
 					{hasFacts ? <Facts ui={ui} mod={m} off={redoHere} /> : null}
 				</div>
+				{goal ? <GoalDetails key={goal.id} panel={panel} ui={ui} node={goal} /> : null}
 				{edHere ? <Editor panel={panel} ui={ui} mod={m} /> : null}
 				{edHere || redoHere ? null : (
-					<div className="cf">
-						<PrimaryButton ui={ui} mod={m} />
-					</div>
+					<div className="cf">{goal && m.primary === "change" ? null : <PrimaryButton ui={ui} mod={m} />}</div>
 				)}
 			</div>
 			{evOpen ? (

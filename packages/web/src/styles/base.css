@@ -1173,6 +1173,56 @@ textarea.field {
 	color: var(--muted-fg);
 	font-size: 12px;
 }
+/* The overview stays at depth one; deeper goals use the card folder navigator. */
+.ov-levels {
+	display: grid;
+	gap: 12px;
+	margin-top: 12px;
+	min-width: 0;
+}
+.ov-level {
+	padding: 12px;
+	border: 1px solid var(--hair-2);
+	border-radius: 8px;
+	min-width: 0;
+	background: var(--card);
+}
+.ov-level-label {
+	margin: 0 0 6px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--muted-fg);
+}
+.ov-level-h {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin-bottom: 8px;
+}
+.ov-goal-editor {
+	display: grid;
+	gap: 10px;
+	padding: 16px;
+	border: 1px solid var(--act);
+	border-radius: 8px;
+	background: var(--card);
+}
+.ov-goal-editor h3,
+.ov-goal-editor p {
+	margin: 0;
+}
+.ov-goal-editor p,
+.ov-goal-editor label {
+	font-size: 13px;
+	color: var(--muted-fg);
+}
+.ov-parent-goal {
+	margin: 0 0 12px;
+	font-weight: 600;
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+}
 /* the rail: the line's dotted future turned down the plan, solid into a module once it has started */
 .ovr + .ovr::before {
 	content: "";
@@ -2157,4 +2207,131 @@ select.field {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 	color: var(--fg-2);
+}
+
+.ov-root-select {
+	display: block;
+	width: 100%;
+	text-align: left;
+	color: var(--fg);
+	background: transparent;
+	border: 0;
+	border-radius: 6px;
+	padding: 8px 0;
+	margin-bottom: 8px;
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+	overflow-wrap: anywhere;
+}
+.ov-root-select[aria-current="true"] {
+	color: var(--act);
+}
+.goal-details {
+	display: grid;
+	gap: 14px;
+	margin-top: 16px;
+	min-width: 0;
+}
+.goal-detail-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+.goal-detail-head h3 {
+	margin: 0;
+	font-size: 13px;
+	color: var(--muted-fg);
+}
+.goal-description {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.goal-breadcrumbs {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+.goal-breadcrumbs:empty {
+	display: none;
+}
+.goal-contract {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	gap: 16px;
+	margin: 0;
+}
+.goal-contract dt {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--muted-fg);
+	margin-bottom: 6px;
+}
+.goal-contract dd {
+	margin: 0;
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+.goal-contract ul {
+	margin: 0;
+	padding-left: 18px;
+}
+.goal-folders {
+	border-top: 1px solid var(--hair-2);
+	padding-top: 12px;
+	min-width: 0;
+}
+.goal-folder-heading,
+.goal-folder-select {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: inherit;
+	background: transparent;
+	border: 0;
+	border-radius: 6px;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	padding: 8px;
+}
+.goal-folder-heading {
+	font-weight: 600;
+	font-size: 13px;
+}
+.goal-folders ul {
+	list-style: none;
+	margin: 4px 0 0;
+	padding-left: 18px;
+	border-left: 1px solid var(--hair-2);
+}
+.goal-folders > ul {
+	padding-left: 0;
+	border-left: 0;
+}
+.goal-folder-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+}
+.goal-folder-select {
+	flex: 1;
+	min-width: 0;
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+.goal-folder-select:hover,
+.goal-folder-select[aria-current="true"] {
+	background: var(--act-soft);
+}
+.goal-folder-select[aria-current="true"] {
+	color: var(--act);
+}
+.goal-folder-spacer {
+	width: 28px;
+	flex-shrink: 0;
 }

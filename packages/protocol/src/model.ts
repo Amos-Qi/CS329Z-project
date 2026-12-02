@@ -34,12 +34,25 @@ export interface ModuleVersion extends ModuleSpec {
 	createdAt: number;
 }
 
+/** Goal decomposition; only leaves refer to executable modules. */
+export interface PlanGoalNode {
+	id: string;
+	goal: string;
+	description: string;
+	input: string[];
+	output: string[];
+	moduleId?: ModuleId;
+	children: PlanGoalNode[];
+}
+
 export interface PlanVersion {
 	version: number;
 	/** Module ids in intended execution order. Modules absent here are dropped from the plan. */
 	moduleOrder: ModuleId[];
 	author: Author;
 	rationale?: string;
+	/** Optional for compatibility with traces recorded before hierarchical plans. */
+	tree?: PlanGoalNode;
 	createdAt: number;
 }
 

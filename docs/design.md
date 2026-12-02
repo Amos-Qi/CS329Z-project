@@ -112,9 +112,23 @@ How the browser talks to the host:
 
 ## 3. Module protocol (what the agent sees)
 
-The extension adds this contract to the system prompt (abbreviated):
+The extension first asks the model to assess complexity from the request and conversation.
+Simple requests that need a direct answer and 0–2 ordinary tool calls (including reads, edits,
+verification and retries) run directly without module tools. Examples include calculations,
+short coding answers and summaries of supplied text. Complex requests, or requests whose
+scope is uncertain, are broken into ordered subgoals and then planned as modules. This is
+model judgment in the existing session, with no separate classifier model call.
 
-1. Orient briefly (read a few files). Then call **`plan_modules`** with 2–7 modules. Each module
+For complex requests the system prompt adds this contract (abbreviated):
+
+Each module delivers exactly one clear, verifiable outcome contributing to the user's larger goal.
+Its instructions, outputs and validation serve that outcome; multiple files and tool calls can be
+needed. Split independently useful outcomes, avoid overlapping scopes and generic phase buckets,
+and include focused verification within the relevant subgoal. Before submitting a plan, the model
+checks that every module has one specific completion condition. Tasks with more than seven distinct
+outcomes are planned in coherent stages, with the stage scope stated in the rationale.
+
+1. Orient briefly (at most two tool calls). Then call **`plan_modules`** with 2–7 modules. Each module
    is a task-specific subgoal with `title`, `purpose`, `instructions`, `inputs`, `outputs`,
    `dependsOn` (declared prerequisites), and `validation` (how you will know it is done).
 2. Work on **exactly one module at a time**: `start_module(id)` → explore/edit/test →
@@ -126,13 +140,19 @@ The extension adds this contract to the system prompt (abbreviated):
    contain edits from the user. Follow them.
 5. A boundary call may take a while (the user may be reviewing). Never work around it.
 
-**Enforcement.** The extension never blocks normal tools by default. Actions taken with no active module are
-recorded as **unassigned** (shown in both views, as the proposal requires). A file change outside a module
-(before the plan or between modules) gets a one-line reminder appended to its result, and so does a file
-change made with a shell command (redirection, heredoc, `sed -i`…) inside a module, since only `edit`/`write`
-give exact diffs. `plan_modules` requires 2–7 modules (schema), and `start_module` while another module is
-active returns an error that tells the agent to finish the current one first. An opt-in **light gate**
-(`VCM_GATE_EDITS=1`, `npm run record -- --gate`) blocks `edit`/`write` outside a module. **Protocol
+**Enforcement.** Before a plan exists, the extension allows two ordinary tool calls per user prompt.
+A third is blocked with instructions to create a module plan for the remaining work. The allowance
+counts attempted calls, including failures, and persists across tool batches; custom continuation
+messages do not reset it. Once a plan exists, that task continues through its modules.
+Actions taken with no active module are recorded as **unassigned**, including simple-task actions.
+A file change between modules gets a one-line reminder appended to its result, and so does a file
+change made with a shell command (redirection, heredoc, `sed -i`…), since only `edit`/`write`
+give exact diffs. `start_module` while another module is active returns an error that tells the agent
+to finish the current one first. The server enables a module gate by default: after a plan exists,
+all work tools, including shell commands and reads, require an active module. Simple direct work
+before planning remains allowed. `VCM_GATE_EDITS=0` opts out for diagnostic capture.
+A planned run ends with an error if the model stops while any leaf remains unfinished or failed.
+**Protocol
 compliance** is itself reported per run (`npm run record`): the % of actions assigned after the plan, the
 number of plan revisions, the mean actions per attempt, flags, the audit, cost and the grade.
 

@@ -36,6 +36,7 @@ import {
 	type ModuleVersion,
 	nextModule,
 	normalizePath,
+	type PlanGoalNode,
 	type PlanVersion,
 	pauseSlot,
 	planModules,
@@ -508,6 +509,8 @@ export interface PlanOverview {
 	rationale?: string;
 	/** Plan modules in plan order. */
 	rows: OverviewRow[];
+	/** Parent goals group the executable leaf rows. */
+	tree: PlanGoalNode;
 }
 
 /** The run summary (finished, nothing selected). */
@@ -1242,33 +1245,50 @@ class Builder {
 		// before any work has started; a re-plan mid-run (even one that drops every module that ran) opens
 		// only while you are asked to look at it
 		const fresh = this.state.attemptOrder.length === 0;
+		const rows = modules.map((m): OverviewRow => {
+			const checks = m.criteria.map((c) => c.text);
+			const yours = m.cur.by === "you" ? m.cur.v : undefined;
+			const desc = [
+				m.deps.length ? `needs ${joinAnd(m.deps)}` : "",
+				checks.length ? `done when: ${checks.join("; ")}` : "",
+				yours ? `instructions v${yours} by you` : "",
+			]
+				.filter(Boolean)
+				.join(" · ");
+			return {
+				id: m.id,
+				title: m.title,
+				goal: m.goal,
+				status: m.status,
+				deps: m.deps,
+				checks,
+				yours,
+				canChange: m.canChange,
+				label: `${m.id} ${m.title}, ${STATUS_LABEL[m.status]}`,
+				desc: desc.charAt(0).toUpperCase() + desc.slice(1),
+			};
+		});
 		return {
 			version: plan.version,
 			expand: this.liveRun && (fresh || now.decision?.boundary === "after_plan"),
 			rationale: planReason(plan),
-			rows: modules.map((m): OverviewRow => {
-				const checks = m.criteria.map((c) => c.text);
-				const yours = m.cur.by === "you" ? m.cur.v : undefined;
-				const desc = [
-					m.deps.length ? `needs ${joinAnd(m.deps)}` : "",
-					checks.length ? `done when: ${checks.join("; ")}` : "",
-					yours ? `instructions v${yours} by you` : "",
-				]
-					.filter(Boolean)
-					.join(" · ");
-				return {
-					id: m.id,
-					title: m.title,
-					goal: m.goal,
-					status: m.status,
-					deps: m.deps,
-					checks,
-					yours,
-					canChange: m.canChange,
-					label: `${m.id} ${m.title}, ${STATUS_LABEL[m.status]}`,
-					desc: desc.charAt(0).toUpperCase() + desc.slice(1),
-				};
-			}),
+			rows,
+			tree: plan.tree ?? {
+				id: "root",
+				goal: this.state.prompt?.trim() || "User request",
+				description: "",
+				input: [],
+				output: [],
+				children: rows.map((row) => ({
+					id: `goal-${row.id}`,
+					goal: row.title,
+					description: row.goal,
+					input: [],
+					output: [],
+					moduleId: row.id,
+					children: [],
+				})),
+			},
 		};
 	}
 

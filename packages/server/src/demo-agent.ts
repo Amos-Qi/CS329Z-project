@@ -287,11 +287,8 @@ function policy(variant: string | undefined): FauxResponseFactory {
 		if (!planned) {
 			const n = calls.length;
 			if (n === 0)
-				return step(say("I'll start by getting oriented in the repository."), "bash", {
-					command: "ls -R shop tests docs 2>/dev/null",
-				});
-			if (n === 1) return step(say(), "read", { path: "shop/cart.py" });
-			if (n === 2) return step(say(), "read", { path: "shop/money.py" });
+				return step(say("I'll start by getting oriented in the repository."), "read", { path: "shop/cart.py" });
+			if (n === 1) return step(say(), "read", { path: "shop/money.py" });
 			return step(
 				say("Money is integer cents everywhere. I'll split the work into four modules."),
 				"plan_modules",

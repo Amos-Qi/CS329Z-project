@@ -29,8 +29,8 @@ export const config = {
 	pythonBin: envPath("VCM_PYTHON_BIN") ?? (existsSync(defaultPythonBin) ? defaultPythonBin : undefined),
 	/** Pause automatically after the agent's first plan, so the overseer can review it. */
 	pauseAfterPlan: env("VCM_PAUSE_AFTER_PLAN") === "1",
-	/** Block edit/write calls outside a module instead of only reminding the agent (docs/design.md §10). */
-	gateEdits: env("VCM_GATE_EDITS") === "1",
+	/** After planning, require an active module for work tools. Set VCM_GATE_EDITS=0 for diagnostic capture only. */
+	gateEdits: env("VCM_GATE_EDITS") !== "0",
 };
 
 export type Config = typeof config;

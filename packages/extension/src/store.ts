@@ -7,6 +7,7 @@ import type {
 	ModuleId,
 	ModuleSpec,
 	ModuleVersion,
+	PlanGoalNode,
 	PlanVersion,
 	TraceEventBody,
 	ValidationResult,
@@ -23,6 +24,54 @@ export interface PlannedModuleInput {
 	dependsOn?: string[];
 	validation?: string[];
 	skills?: string[];
+}
+
+/** Accepts the tree builder's nodes; leaf module references may be ids or titles. */
+export interface PlannedGoalInput {
+	id?: string;
+	goal: string;
+	description?: string;
+	input?: string[];
+	output?: string[];
+	moduleId?: string;
+	children?: PlannedGoalInput[];
+}
+
+function linkGoalTree(
+	root: PlannedGoalInput,
+	ids: string[],
+	resolve: (ref: string) => string | undefined,
+): PlanGoalNode {
+	const linked = new Set<string>();
+	const nodeIds = new Set<string>();
+	let count = 0;
+	function visit(node: PlannedGoalInput, path: string, depth: number): PlanGoalNode {
+		if (++count > 200 || depth > 16) throw new Error("Goal tree exceeds the size or depth limit.");
+		if (!node.goal.trim()) throw new Error("Every goal tree node needs a goal.");
+		const id = node.id ?? path;
+		if (nodeIds.has(id)) throw new Error(`Duplicate goal node id: ${id}`);
+		nodeIds.add(id);
+		const children = (node.children ?? []).map((child, i) => visit(child, `${path}.${i + 1}`, depth + 1));
+		let moduleId: string | undefined;
+		if (!children.length) {
+			moduleId = resolve(node.moduleId ?? node.goal);
+			if (!moduleId || !ids.includes(moduleId)) throw new Error(`Unmatched goal tree leaf: ${node.goal}`);
+			if (linked.has(moduleId)) throw new Error(`Module ${moduleId} appears more than once in the goal tree.`);
+			linked.add(moduleId);
+		} else if (node.moduleId) throw new Error("Parent goals group subgoals and cannot be executable modules.");
+		return {
+			id,
+			goal: node.goal,
+			description: node.description ?? "",
+			input: [...(node.input ?? [])],
+			output: [...(node.output ?? [])],
+			moduleId,
+			children,
+		};
+	}
+	const tree = visit(root, "root", 0);
+	if (linked.size !== ids.length) throw new Error("The goal tree must include every planned module exactly once.");
+	return tree;
 }
 
 const SPEC_KEYS: (keyof ModuleSpec)[] = [
@@ -102,12 +151,30 @@ export class ModuleStore {
 	}
 
 	/** Creates a plan version; new or changed modules get new versions. */
-	plan(modules: PlannedModuleInput[], rationale: string | undefined, author: Author): PlanVersion {
+	plan(
+		modules: PlannedModuleInput[],
+		rationale: string | undefined,
+		author: Author,
+		goalTree?: PlannedGoalInput,
+	): PlanVersion {
 		const now = Date.now();
-		const ids = modules.map((m) => (m.id && this.versions.has(m.id) ? m.id : `M${this.nextModule++}`));
+		const reserved = new Set([...this.versions.keys(), ...modules.flatMap((m) => (m.id ? [m.id] : []))]);
+		const ids = modules.map((m) => {
+			if (m.id) return m.id;
+			while (reserved.has(`M${this.nextModule}`)) this.nextModule++;
+			const id = `M${this.nextModule++}`;
+			reserved.add(id);
+			return id;
+		});
+		if (new Set(ids).size !== ids.length) throw new Error("Each planned module needs a unique id.");
 		const byTitle = new Map(modules.map((m, i) => [m.title.trim().toLowerCase(), ids[i]]));
 		const resolveDep = (dep: string): string | undefined =>
 			this.versions.has(dep) || ids.includes(dep) ? dep : byTitle.get(dep.trim().toLowerCase());
+		const tree = goalTree
+			? linkGoalTree(goalTree, ids, resolveDep)
+			: JSON.stringify(this.currentPlan?.moduleOrder) === JSON.stringify(ids)
+				? this.currentPlan?.tree
+				: undefined;
 
 		const changed: ModuleVersion[] = [];
 		modules.forEach((input, i) => {
@@ -125,8 +192,8 @@ export class ModuleStore {
 			};
 			const previous = this.latest(moduleId);
 			const proposed = this.proposals.get(moduleId);
-			this.proposals.set(moduleId, { ...spec });
-			if (previous && proposed) {
+			if (author === "agent" || !proposed) this.proposals.set(moduleId, { ...spec });
+			if (previous && proposed && author === "agent") {
 				// a field the agent repeats unchanged from its own last proposal keeps the current value, so a
 				// re-plan never silently undoes the overseer's "Change Mk"
 				const fields = spec as unknown as Record<string, unknown>;
@@ -147,7 +214,14 @@ export class ModuleStore {
 			changed.push(version);
 		});
 
-		const plan: PlanVersion = { version: this.planVersion + 1, moduleOrder: ids, author, rationale, createdAt: now };
+		const plan: PlanVersion = {
+			version: this.planVersion + 1,
+			moduleOrder: ids,
+			author,
+			rationale,
+			tree,
+			createdAt: now,
+		};
 		this.plans.push(plan);
 		this.emit({ type: "plan_version", plan, modules: changed });
 		return plan;
@@ -160,6 +234,7 @@ export class ModuleStore {
 		const plan: PlanVersion = {
 			version: this.planVersion + 1,
 			moduleOrder: [...earlier.moduleOrder],
+			tree: earlier.tree,
 			author: "user",
 			rationale: reason,
 			createdAt: Date.now(),
@@ -264,6 +339,21 @@ export class ModuleStore {
 		Object.assign(attempt, { ...result, endedAt: Date.now() });
 		if (this.activeAttemptId === attemptId) this.activeAttemptId = null;
 		this.emit({ type: "attempt_ended", attemptId, ...result });
+	}
+
+	invalidateModules(moduleIds: ReadonlySet<string>, reason: string): void {
+		this.invalidate(
+			this.attemptOrder.filter((id) => {
+				const attempt = this.attempts.get(id);
+				return (
+					attempt &&
+					moduleIds.has(attempt.moduleId) &&
+					attempt.status !== "invalidated" &&
+					attempt.status !== "abandoned"
+				);
+			}),
+			reason,
+		);
 	}
 
 	invalidate(attemptIds: string[], reason: string): void {

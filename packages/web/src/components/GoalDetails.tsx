@@ -1,0 +1,289 @@
+import type { GoalEdit, PlanGoalNode } from "@vcm/protocol";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { goalTrail } from "../model/goal-navigation.ts";
+import type { PanelProps } from "../state/ui.ts";
+import { Icon } from "../ui/icons.tsx";
+
+/** The selected goal's contract and an expandable folder navigator, shared by parents and leaves. */
+export function GoalDetails({ panel, ui, node }: PanelProps & { node: PlanGoalNode }) {
+	const overview = panel.overview;
+	const [edit, setEdit] = useState<GoalEdit | null>(null);
+	const [requested, setRequested] = useState(false);
+	const original = useRef<GoalEdit | null>(null);
+	const wasBusy = useRef(false);
+	useEffect(() => {
+		if (requested && edit && overview && overview.version !== edit.planVersion) {
+			const current = goalTrail(overview.tree, edit.nodeId)?.at(-1);
+			const changed = (["goal", "description", "input", "output"] as const).filter(
+				(key) => JSON.stringify(edit[key]) !== JSON.stringify(original.current?.[key]),
+			);
+			if (
+				current &&
+				changed.length &&
+				changed.every((key) => JSON.stringify(current[key]) === JSON.stringify(edit[key]))
+			) {
+				setEdit(null);
+				setRequested(false);
+			}
+		}
+		if (wasBusy.current && !panel.busy) setRequested(false);
+		wasBusy.current = panel.busy;
+	}, [requested, edit, overview, panel.busy]);
+	if (!overview) return null;
+	const canEdit = panel.live && !panel.busy;
+	const beginEdit = (node: PlanGoalNode) => {
+		setRequested(false);
+		const initial: GoalEdit = {
+			planVersion: overview.version,
+			nodeId: node.id,
+			goal: node.goal,
+			description: node.description,
+			input: [...node.input],
+			output: [...node.output],
+		};
+		original.current = initial;
+		setEdit(initial);
+	};
+
+	return (
+		<section className="goal-details" aria-label={`Details of ${node.id}`}>
+			<nav className="goal-breadcrumbs" aria-label="Goal ancestors">
+				{(goalTrail(overview.tree, node.id) ?? []).slice(0, -1).map((parent) => (
+					<button type="button" className="btn" key={parent.id} onClick={() => ui.openGoal(parent.id)}>
+						{parent.id === "root" ? "Root" : parent.id}
+					</button>
+				))}
+			</nav>
+			<div className="goal-detail-head">
+				<h3>Goal contract</h3>
+				{canEdit ? (
+					<button
+						type="button"
+						className="btn primary"
+						data-k="goal-change"
+						aria-label={`Change ${node.id} goal`}
+						onClick={() => beginEdit(node)}
+					>
+						<Icon name="edit" size={16} />
+						Change {node.id === "root" ? "root goal" : node.id}…
+					</button>
+				) : null}
+			</div>
+			{node.description ? <p className="goal-description">{node.description}</p> : null}
+			<dl className="goal-contract">
+				{(
+					[
+						["Inputs", node.input],
+						["Expected outputs", node.output],
+					] as const
+				).map(([label, values]) => (
+					<div key={label}>
+						<dt>{label}</dt>
+						<dd>
+							{values.length ? (
+								<ul>
+									{[...new Set(values)].map((value) => (
+										<li key={value}>{value}</li>
+									))}
+								</ul>
+							) : (
+								"None specified"
+							)}
+						</dd>
+					</div>
+				))}
+			</dl>
+			{edit ? (
+				<GoalEditor
+					key={edit.nodeId}
+					edit={edit}
+					disabled={!canEdit}
+					stale={edit.planVersion !== overview.version}
+					requested={requested}
+					onChange={(next) => {
+						setRequested(false);
+						setEdit(next);
+					}}
+					onClose={() => setEdit(null)}
+					onSave={() => {
+						const next = {
+							...edit,
+							goal: edit.goal.trim(),
+							input: edit.input.map((line) => line.trim()).filter(Boolean),
+							output: edit.output.map((line) => line.trim()).filter(Boolean),
+						};
+						const current = goalTrail(overview.tree, next.nodeId)?.at(-1);
+						if (
+							current &&
+							JSON.stringify([current.goal, current.description, current.input, current.output]) ===
+								JSON.stringify([next.goal, next.description, next.input, next.output])
+						) {
+							setEdit(null);
+							return;
+						}
+						if (ui.changeGoal(next)) {
+							setEdit(next);
+							setRequested(true);
+						}
+					}}
+				/>
+			) : null}
+			<GoalFolders panel={panel} ui={ui} node={node} />
+		</section>
+	);
+}
+
+/** Keep the top-level branch visible as selection moves down its folder hierarchy. */
+export function GoalFolders({ panel, ui, node }: PanelProps & { node: PlanGoalNode }) {
+	const root = panel.overview?.tree;
+	const trail = root ? goalTrail(root, node.id) : undefined;
+	const anchor = node.id === root?.id ? root : trail?.[1];
+	if (!anchor?.children.length) return null;
+	const expanded = new Set(ui.s.goalPath);
+	function folder(child: PlanGoalNode) {
+		const open = expanded.has(child.id);
+		const selected = ui.s.sel === (child.moduleId ?? child.id);
+		return (
+			<li key={child.id}>
+				<div className="goal-folder-row">
+					{child.children.length ? (
+						<button
+							type="button"
+							className="ib sm"
+							aria-label={`${open ? "Collapse" : "Expand"} ${child.id}`}
+							aria-expanded={open}
+							aria-controls={`goal-children-${child.id}`}
+							onClick={() => ui.toggleGoal(child.id)}
+						>
+							<Icon name={open ? "chevd" : "chevr"} size={14} />
+						</button>
+					) : (
+						<span className="goal-folder-spacer" />
+					)}
+					<button
+						type="button"
+						className="goal-folder-select"
+						data-k={`goal-${child.id}`}
+						aria-current={selected ? "true" : undefined}
+						onClick={() => ui.openGoal(child.id)}
+					>
+						<span className="cid">{child.id}</span>
+						<span>{child.goal}</span>
+					</button>
+				</div>
+				{child.children.length && open ? <ul id={`goal-children-${child.id}`}>{child.children.map(folder)}</ul> : null}
+			</li>
+		);
+	}
+	const open = expanded.has(anchor.id);
+	return (
+		<section className="goal-folders" aria-label={`Submodules of ${anchor.id}`}>
+			<button
+				type="button"
+				className="goal-folder-heading"
+				aria-expanded={open}
+				aria-controls={`goal-children-${anchor.id}`}
+				onClick={() => ui.toggleGoal(anchor.id)}
+			>
+				<Icon name={open ? "chevd" : "chevr"} size={16} />
+				Submodules of {anchor.id === "root" ? "root" : anchor.id} ({anchor.children.length})
+			</button>
+			{open ? <ul id={`goal-children-${anchor.id}`}>{anchor.children.map(folder)}</ul> : null}
+		</section>
+	);
+}
+
+export function GoalEditor({
+	edit,
+	disabled,
+	stale,
+	requested,
+	onChange,
+	onSave,
+	onClose,
+}: {
+	edit: GoalEdit;
+	disabled: boolean;
+	stale: boolean;
+	requested: boolean;
+	onChange(edit: GoalEdit): void;
+	onSave(): void;
+	onClose(): void;
+}) {
+	const input = useRef<HTMLInputElement>(null);
+	useLayoutEffect(() => {
+		input.current?.focus();
+	}, []);
+	return (
+		<form
+			className="ov-goal-editor"
+			id="goalEditor"
+			aria-label={`Change ${edit.nodeId} goal`}
+			onSubmit={(event) => {
+				event.preventDefault();
+				onSave();
+			}}
+			onKeyDown={(event) => {
+				if (event.key === "Escape") {
+					event.stopPropagation();
+					onClose();
+				}
+			}}
+		>
+			<h3>Change {edit.nodeId} goal</h3>
+			<p>
+				Related goals and dependencies will be reviewed. Unaffected work will be preserved, and execution pauses for
+				review.
+			</p>
+			<label htmlFor="goalTitle">Goal</label>
+			<input
+				className="field"
+				id="goalTitle"
+				ref={input}
+				value={edit.goal}
+				disabled={disabled}
+				onChange={(event) => onChange({ ...edit, goal: event.target.value })}
+			/>
+			<label htmlFor="goalDescription">Description / instructions</label>
+			<textarea
+				className="field"
+				id="goalDescription"
+				rows={3}
+				value={edit.description}
+				disabled={disabled}
+				onChange={(event) => onChange({ ...edit, description: event.target.value })}
+			/>
+			<label htmlFor="goalInput">Inputs (one per line)</label>
+			<textarea
+				className="field"
+				id="goalInput"
+				rows={2}
+				value={edit.input.join("\n")}
+				disabled={disabled}
+				onChange={(event) => onChange({ ...edit, input: event.target.value.split("\n") })}
+			/>
+			<label htmlFor="goalOutput">Expected outputs (one per line)</label>
+			<textarea
+				className="field"
+				id="goalOutput"
+				rows={2}
+				value={edit.output.join("\n")}
+				disabled={disabled}
+				onChange={(event) => onChange({ ...edit, output: event.target.value.split("\n") })}
+			/>
+			{stale ? (
+				<p role="alert">The plan changed. Reopen this goal before saving.</p>
+			) : requested ? (
+				<p role="status">Goal revision requested. Your draft stays here until the updated plan arrives.</p>
+			) : null}
+			<div className="row">
+				<button type="button" className="btn" onClick={onClose}>
+					{requested ? "Close" : "Cancel"}
+				</button>
+				<button type="submit" className="btn primary" disabled={disabled || stale || !edit.goal.trim()}>
+					Save goal and repair related work
+				</button>
+			</div>
+		</form>
+	);
+}

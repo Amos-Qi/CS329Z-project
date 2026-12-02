@@ -68,6 +68,11 @@ export class Checkpointer {
 		);
 	}
 
+	/** An applyable patch, including new files and binary changes, for benchmark artifacts. */
+	async patch(from: string, to: string): Promise<string> {
+		return this.git("diff", "--binary", "--no-ext-diff", from, to);
+	}
+
 	/** Restores the workspace to `commit` exactly (ignored paths such as .venv are kept). */
 	async restore(commit: string): Promise<void> {
 		await this.git("reset", "--quiet", "--hard", commit);

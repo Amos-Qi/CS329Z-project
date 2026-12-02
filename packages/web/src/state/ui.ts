@@ -15,10 +15,11 @@
  * evidence column `#evCol`, editors `.ed`/`.redo`, popovers `.pop` inside `#now`.
  */
 
-import type { ModuleId } from "@vcm/protocol";
+import type { GoalEdit, ModuleId } from "@vcm/protocol";
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { Controls } from "../controls.ts";
 import { cssKey } from "../model/format.ts";
+import { goalTrail, topGoalId, topLevelPlan } from "../model/goal-navigation.ts";
 import {
 	type Flag,
 	type LogEvent,
@@ -109,6 +110,8 @@ export interface UiState {
 	 * look at, a re-plan hold), so a new plan is never hidden by an old fold.
 	 */
 	ovFold: boolean | null;
+	/** Expanded folders in the selected goal's detail card. */
+	goalPath: string[];
 }
 
 /** Log type chips: key, icon, short text, tooltip (the mockup's TYPES, plus Agent for the agent's narration). */
@@ -237,6 +240,7 @@ export function initialUi(init: Partial<UiState> = {}): UiState {
 		scrollEd: false,
 		tail: false,
 		ovFold: null,
+		goalPath: [],
 		...init,
 	};
 }
@@ -264,6 +268,9 @@ export interface UiActions {
 	 * trigger's data-k when it is not the station (a plan overview row): focus stays there.
 	 */
 	selectMod(id: SelId, from?: string): void;
+	openGoal(id: string): void;
+	toggleGoal(id: string): void;
+	changeGoal(edit: GoalEdit): boolean;
 	/** Shows the run summary (finished runs): nothing selected. */
 	clearSel(): void;
 	openEditor(kind: EditorKind, id: ModuleId, opts?: OpenEditorOptions): void;
@@ -352,6 +359,7 @@ type Listener = () => void;
 
 /** The store behind useUi. Exported for tests; components use the `Ui` object. */
 export class UiStore implements UiActions {
+	private goalScope: string | undefined;
 	state: UiState;
 	panel: Panel | undefined;
 	controls: Controls | undefined;
@@ -410,13 +418,23 @@ export class UiStore implements UiActions {
 		return drafts;
 	}
 
-	/** Patch that selects `id` (stashing an editor for another module, collapsing steps when it changes). */
+	/** Ancestor folders that expose a selected goal. */
+	private goalPathFor(id: SelId | null): string[] {
+		const root = this.panel?.overview?.tree;
+		return root && id
+			? (goalTrail(root, id)
+					?.slice(1, -1)
+					.map((node) => node.id) ?? [])
+			: [];
+	}
+
+	/** Select a leaf, exposing its parent containers and stashing an editor for another leaf. */
 	private selectPatch(id: SelId | null): Partial<UiState> {
 		const patch: Partial<UiState> = {};
 		const ed = this.state.editor;
 		if (ed && ed.id !== id) Object.assign(patch, this.stash());
 		if (this.sel() !== id) Object.assign(patch, { exp: null, evOpener: null });
-		return { ...patch, sel: id, pinned: true };
+		return { ...patch, sel: id, pinned: true, goalPath: this.goalPathFor(id) };
 	}
 
 	focus = (...keys: (string | null | undefined)[]): void => {
@@ -455,12 +473,40 @@ export class UiStore implements UiActions {
 		const s = this.state;
 		if (s.view !== "modules") return;
 		const own = from ?? `st-${id}`;
+		const goalPath = this.goalPathFor(id);
 		if (this.sel() === id) {
 			if (redoTarget(s) === id) return;
-			this.set({ sel: id, pinned: true, evOpen: true, evOpener: own, focus: [`tab-${s.evTab}`] });
+			this.set({ sel: id, pinned: true, goalPath, evOpen: true, evOpener: own, focus: [`tab-${s.evTab}`] });
 			return;
 		}
-		this.set({ ...this.selectPatch(id), focus: [own] });
+		this.set({ ...this.selectPatch(id), goalPath, focus: [own] });
+	};
+
+	openGoal = (id: string): void => {
+		const root = this.panel?.overview?.tree;
+		const trail = root ? goalTrail(root, id) : undefined;
+		const goal = trail?.at(-1);
+		if (!goal || !trail) return;
+		const selected = goal.moduleId ?? id;
+		this.set({
+			...this.selectPatch(selected),
+			goalPath: [...new Set([...this.state.goalPath, ...this.goalPathFor(selected)])],
+			evOpen: false,
+			focus: [`goal-${id}`, `ov-${id}`, `st-${id}`, "__fallback"],
+		});
+	};
+
+	toggleGoal = (id: string): void => {
+		this.set({
+			goalPath: this.state.goalPath.includes(id)
+				? this.state.goalPath.filter((item) => item !== id)
+				: [...this.state.goalPath, id],
+		});
+	};
+
+	changeGoal = (edit: GoalEdit): boolean => {
+		if (!this.panel?.live || this.panel.busy || this.panel.overview?.version !== edit.planVersion) return false;
+		return this.controls?.changeGoal(edit) ?? false;
 	};
 
 	clearSel = (): void => {
@@ -501,7 +547,7 @@ export class UiStore implements UiActions {
 		}
 		if (s.view === "modules") {
 			if (this.sel() !== id) Object.assign(patch, { exp: null, evOpener: null });
-			Object.assign(patch, { sel: id, pinned: true });
+			Object.assign(patch, { sel: id, pinned: true, goalPath: this.goalPathFor(id) });
 		}
 		this.set(patch);
 	};
@@ -695,6 +741,11 @@ export class UiStore implements UiActions {
 
 	/** A new look at the plan (the overview opens by default again: a plan came, a re-plan holds the agent) drops your fold. */
 	private followOverview(): void {
+		const scope = `${this.panel?.runId}:${this.panel?.overview?.version}`;
+		if (scope !== this.goalScope) {
+			this.goalScope = scope;
+			if (this.state.goalPath.length) this.set({ goalPath: [] });
+		}
 		const expand = this.panel?.overview?.expand;
 		const opens = expand === true && this.lastExpand !== true;
 		this.lastExpand = expand;
@@ -823,18 +874,56 @@ export class UiStore implements UiActions {
 		const panel = this.panel;
 		if (!panel) return;
 		if (s.view === "modules") {
+			const folders = target?.closest?.(".goal-folders");
+			if (folders) {
+				const buttons = [...folders.querySelectorAll<HTMLElement>(".goal-folder-select")];
+				const current = target?.closest?.(".goal-folder-select");
+				const at = buttons.indexOf(current as HTMLElement);
+				const next = buttons[Math.max(0, Math.min(buttons.length - 1, at + dir))];
+				const id = next?.dataset.k?.slice("goal-".length);
+				if (id) this.openGoal(id);
+				return;
+			}
 			// in the open plan overview (a row or its header) j/k walk its rows (plan modules only) and focus
 			// stays on them
 			const row = target?.closest?.(".ovr") as HTMLElement | null;
 			const inOv = !!row || (!!target?.closest?.("#planOv") && overviewOpen(s, panel.overview));
-			const ids: SelId[] = inOv ? panel.ids : [PRE, ...panel.ids];
+			const overview = target?.closest?.("#planOv");
+			const visible = overview
+				? [...overview.querySelectorAll<HTMLElement>(".ovr")]
+						.filter((r) => !r.closest("details:not([open])"))
+						.map((r) => r.dataset.id as SelId)
+				: panel.ids;
+			const ids: SelId[] = inOv ? visible : [PRE, ...panel.ids];
 			const st = target?.closest?.(".st") as HTMLElement | null;
 			const base = row?.dataset.id ?? (st?.dataset.k?.startsWith("st-") ? st.dataset.k.slice(3) : this.sel());
 			let i = base ? ids.indexOf(base) + dir : dir > 0 ? 1 : ids.length - 1;
 			i = Math.max(0, Math.min(ids.length - 1, i));
 			const id = ids[i];
 			if (!id) return;
-			this.set({ ...this.selectPatch(id), focus: [inOv ? `ov-${id}` : `st-${id}`] });
+			if (inOv && overview) {
+				const next = [...overview.querySelectorAll<HTMLElement>(".ovr")].find((r) => r.dataset.id === id);
+				if (next?.dataset.goalId) {
+					this.openGoal(next.dataset.goalId);
+					return;
+				}
+			}
+			if (!inOv && target?.closest?.("#stations")) {
+				const top = topLevelPlan(panel);
+				const stationIds = [PRE, ...top.ids];
+				const at = stationIds.indexOf(topGoalId(panel, base) ?? PRE);
+				const next = stationIds[Math.max(0, Math.min(stationIds.length - 1, at + dir))];
+				const root = panel.overview?.tree;
+				const goal = root && next ? goalTrail(root, next)?.at(-1) : undefined;
+				if (next && goal?.children.length) {
+					this.openGoal(goal.id);
+					this.set({ focus: [`st-${next}`] });
+					return;
+				}
+				if (next) this.set({ ...this.selectPatch(next), focus: [`st-${next}`] });
+				return;
+			}
+			this.set({ ...this.selectPatch(id), focus: [inOv ? `ov-${id}` : `st-${topGoalId(panel, id) ?? id}`] });
 			return;
 		}
 		const rows = visibleEvents(panel, s);
@@ -1065,6 +1154,9 @@ const ACTION_NAMES: Record<keyof UiActions, true> = {
 	setView: true,
 	toggleTheme: true,
 	selectMod: true,
+	openGoal: true,
+	toggleGoal: true,
+	changeGoal: true,
 	clearSel: true,
 	openEditor: true,
 	setEditorField: true,

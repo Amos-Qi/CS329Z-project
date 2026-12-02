@@ -6,7 +6,7 @@
  * state/ui.ts, whose transitions call these.
  */
 
-import type { ModuleId } from "@vcm/protocol";
+import type { GoalEdit, ModuleId } from "@vcm/protocol";
 import { useMemo } from "react";
 import type { RunConnection } from "./api.ts";
 
@@ -18,6 +18,7 @@ export interface Controls {
 	continueRun(): boolean;
 	/** "Change Mk": new instructions for a module that has not started (`edit`); used when it starts. */
 	change(moduleId: ModuleId, instructions: string, note?: string): boolean;
+	changeGoal(edit: GoalEdit): boolean;
 	/** "Correct Mk": a correction for the running module (`note {moduleId}`), steered after its current step. */
 	correct(moduleId: ModuleId, text: string): boolean;
 	/** "Note to agent" for the whole run (`note {text}`), steered after the current step / on continue. */
@@ -37,6 +38,7 @@ export const NO_CONTROLS: Controls = {
 	armPause: () => false,
 	continueRun: () => false,
 	change: () => false,
+	changeGoal: () => false,
 	correct: () => false,
 	note: () => false,
 	redo: () => false,
@@ -61,6 +63,7 @@ export function useControls(
 			continueRun: () => (boundaryId ? send({ type: "resume", runId, boundaryId }) : false),
 			change: (moduleId, instructions, note) =>
 				send({ type: "edit", runId, edits: [{ moduleId, changes: { instructions }, note }] }),
+			changeGoal: (edit) => send({ type: "edit_goal", runId, edit }),
 			correct: (moduleId, text) => send({ type: "note", runId, moduleId, text }),
 			note: (text) => send({ type: "note", runId, text }),
 			redo: (moduleId, attemptId, instructions, note) =>
