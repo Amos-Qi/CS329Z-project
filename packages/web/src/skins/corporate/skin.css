@@ -4,8 +4,9 @@
  * Corporate: restrained business blue; everything gives way to legibility and trust. A slate-mist
  * canvas, white cards with a 1px hairline and a light shadow, one blue for actions and links (a
  * brighter one only for focus, selection and data), 12px corners on cards and 8px on controls. What
- * you can press lifts by a pixel or two and deepens its shadow, and shrinks 2% when pressed; every
- * focus ring has a 2px offset; no motion of the skin's own runs longer than 200 ms.
+ * you can press lifts by a pixel or two and deepens its shadow, and when pressed shrinks 2% and takes a
+ * deeper fill (so a press still shows with Motion off); every focus ring has a 2px offset; no motion
+ * of the skin's own runs longer than 200 ms.
  * Loaded after styles/base.css, before styles/motion.css and styles/final.css.
  */
 /* ---------- Tokens: dark (default) — "slate night" ---------- */
@@ -38,10 +39,14 @@
 	--sel-bg: rgba(96, 165, 250, 0.14);
 	--sel-fg: #bfdbfe;
 	--sel-bg-h: rgba(96, 165, 250, 0.24);
-	/* pressed fills, a step deeper than hover: neutral, held (amber) and stop (red) */
+	/* pressed fills, a step deeper than hover: neutral, held (amber) and stop (red), and the three
+	   filled buttons' (on dark their hover lightens, so their press lightens once more) */
 	--press-2: #334155;
 	--warn-press: rgba(251, 191, 36, 0.24);
 	--bad-press: rgba(248, 113, 113, 0.24);
+	--btn-bg-a: #1e40af;
+	--warn-solid-a: #fcd34d;
+	--bad-solid-a: #fecaca;
 	--ok: #34d399;
 	--ok-fg: #6ee7b7;
 	--ok-soft: rgba(52, 211, 153, 0.14);
@@ -123,6 +128,9 @@
 	--press-2: #cbd5e1;
 	--warn-press: #fde68a;
 	--bad-press: #fecaca;
+	--btn-bg-a: #172554;
+	--warn-solid-a: #78350f;
+	--bad-solid-a: #991b1b;
 	--ok: #059669;
 	--ok-fg: #047857;
 	--ok-soft: #ecfdf5;
@@ -483,7 +491,25 @@ button.vchip:not([aria-disabled="true"]):active,
 .btn:not(:disabled):not([aria-disabled="true"]):active {
 	box-shadow: var(--sh-sm);
 }
-/* every control also answers a press with a deeper fill, so the press shows with Motion off too */
+/* every control also answers a press with a deeper fill, so the press shows with Motion off too.
+   Buttons go a step past their hover; the held Now bar's decision buttons have their own, below */
+.btn:not(.primary, .warn, .danger, .dghost, :disabled, [aria-disabled="true"]):active {
+	background: var(--hair-2);
+}
+.btn.primary:not(:disabled):not([aria-disabled="true"]):active {
+	background: var(--btn-bg-a);
+}
+.btn.warn:not(:disabled):not([aria-disabled="true"]):active {
+	background: var(--warn-solid-a);
+	border-color: var(--warn-solid-a);
+}
+.btn.danger:not(:disabled):not([aria-disabled="true"]):active {
+	background: var(--bad-solid-a);
+	border-color: var(--bad-solid-a);
+}
+.btn.dghost:not(:disabled):not([aria-disabled="true"]):active {
+	background: var(--bad-press);
+}
 .ib:not([aria-disabled="true"], [aria-pressed="true"], .danger):active,
 .tab:not([aria-selected="true"]):active,
 .fc:not([aria-pressed="true"], [aria-checked="true"]):active,
