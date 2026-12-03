@@ -83,6 +83,45 @@ function previewMismatch(css: string, preview: SkinMeta["preview"]): string[] {
 	);
 }
 
+/** `#rgb`, `#rrggbb` or `rgb()`/`rgba()` with commas as [r, g, b, alpha]; undefined for anything else. */
+function rgba(c: string): [number, number, number, number] | undefined {
+	const hex = colour(c).match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/);
+	if (hex) return [...hex.slice(1).map((h) => Number.parseInt(h, 16)), 1] as [number, number, number, number];
+	const fn = c.trim().match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/);
+	return fn ? [Number(fn[1]), Number(fn[2]), Number(fn[3]), fn[4] === undefined ? 1 : Number(fn[4])] : undefined;
+}
+
+/** WCAG contrast of `fg` drawn over the opaque `bg`. */
+function contrast(fg: [number, number, number, number], bg: [number, number, number, number]): number {
+	const lum = (c: number[]) =>
+		c
+			.slice(0, 3)
+			.map((v) => v / 255)
+			.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+			.reduce((sum, v, i) => sum + v * ([0.2126, 0.7152, 0.0722][i] as number), 0);
+	const a = fg[3];
+	const over = [0, 1, 2].map((i) => (fg[i] as number) * a + (bg[i] as number) * (1 - a));
+	const [hi, lo] = [lum(over), lum(bg)].sort((x, y) => y - x) as [number, number];
+	return (hi + 0.05) / (lo + 0.05);
+}
+
+/**
+ * A secondary button's own edge (`--btn2-border`, a skin's own token) on its card, theme by theme, where
+ * it is under 3:1 (the light block's value, or the :root one it keeps).
+ */
+function faintButtonEdges(css: string): string[] {
+	const root = block(css, ":root");
+	const light = block(css, '[data-theme="light"]');
+	return (["dark", "light"] as const).flatMap((theme) => {
+		const value = (token: string) => (theme === "light" && tokenValue(light, token)) || tokenValue(root, token);
+		const edge = rgba(value("--btn2-border"));
+		const card = rgba(value("--card"));
+		if (!edge || !card) return [];
+		const ratio = contrast(edge, card);
+		return ratio >= 3 ? [] : [`${theme}: ${value("--btn2-border")} on ${value("--card")} is ${ratio.toFixed(2)}:1`];
+	});
+}
+
 /** Reads both skin hooks, for rendering on the server. */
 const SkinProbe = () => createElement("i", null, `${useSkin()}:${useSkinEpoch()}`);
 
@@ -200,6 +239,17 @@ describe("skins", () => {
 			expect(previewMismatch(css, undefined)).toEqual([]);
 		});
 
+		it("measures a secondary button's edge on the card as drawn (its alpha over the card; light falls back to :root)", () => {
+			const css = (light: string) =>
+				`:root {\n\t--card: #22093d;\n\t--btn2-border: rgba(1, 205, 254, 0.55);\n}\n[data-theme="light"] {\n\t--card: #fff4fc;\n${light}}\n`;
+			expect(faintButtonEdges(css("\t--btn2-border: rgba(0, 136, 184, 0.55);\n"))).toEqual([
+				"light: rgba(0, 136, 184, 0.55) on #fff4fc is 2.04:1",
+			]);
+			expect(faintButtonEdges(css("\t--btn2-border: rgba(0, 136, 184, 0.9);\n"))).toEqual([]);
+			expect(faintButtonEdges(css(""))).toEqual(["light: rgba(1, 205, 254, 0.55) on #fff4fc is 1.43:1"]);
+			expect(faintButtonEdges(":root {\n\t--card: #fff;\n}\n")).toEqual([]);
+		});
+
 		it("rejects a malformed skin and skips a leftover folder", () => {
 			expect(() =>
 				readSkins(scratch({ [DEFAULT_SKIN]: { ...ok, "skin.json": '{ "label": "V", "font": "x" }' } })),
@@ -231,6 +281,10 @@ describe("skins", () => {
 			it("draws its preview, if any, in its own --bg, --card and --fg", () => {
 				const skin = readSkins(src).find((s) => s.id === id);
 				expect(previewMismatch(read(`skins/${id}/skin.css`), skin?.preview)).toEqual([]);
+			});
+
+			it("draws a secondary button's own edge, if any, at 3:1 or more on its card in both themes", () => {
+				expect(faintButtonEdges(read(`skins/${id}/skin.css`))).toEqual([]);
 			});
 
 			it("defines every token on :root and sets both colour schemes", () => {
