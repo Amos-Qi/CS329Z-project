@@ -141,14 +141,25 @@ export function applySkin(id: string, save = false): Promise<void> {
 	});
 }
 
+// Both hooks pass their reader again as the server snapshot: without it, rendering a component that
+// calls them on the server (renderToStaticMarkup in the tests) throws.
+
 /** The skin on screen, for the switch. */
 export function useSkin(): string {
-	return useSyncExternalStore(subscribe, () => shown);
+	return useSyncExternalStore(
+		subscribe,
+		() => shown,
+		() => shown,
+	);
 }
 
 /** A number that changes whenever the skin's styles or fonts change (for components that measure). */
 export function useSkinEpoch(): number {
-	return useSyncExternalStore(subscribe, () => epoch);
+	return useSyncExternalStore(
+		subscribe,
+		() => epoch,
+		() => epoch,
+	);
 }
 
 function subscribe(read: () => void): () => void {
