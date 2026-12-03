@@ -896,6 +896,12 @@ button.frow,
 		0 0 0 1px var(--btn-edge),
 		0 0 18px var(--act-soft);
 }
+/* the skin chooser's chosen tile on Home glows as the overview's current row does */
+.skb:has(:checked) {
+	box-shadow:
+		inset 0 0 0 1px var(--act),
+		0 0 18px var(--act-soft);
+}
 .lr.cur .lrb {
 	box-shadow: inset 2px 0 0 var(--act);
 }
@@ -1004,27 +1010,6 @@ button.frow,
 	.ch h2 {
 		font-size: 17px;
 	}
-	/* Home's runs: the name keeps the first line; model and date go under it */
-	.rlb {
-		grid-template-columns: 20px minmax(0, 1fr) auto;
-		row-gap: 2px;
-		padding-top: 8px;
-		padding-bottom: 8px;
-	}
-	.rlb > :first-child {
-		grid-row: 1 / span 2;
-		align-self: start;
-	}
-	.rlb .nm {
-		grid-column: 2 / -1;
-	}
-	.rlb .tm {
-		grid-row: 2;
-		min-width: 0;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
 	/* a toast sits above the harness bar, which wraps taller here */
 	.toast {
 		bottom: calc(var(--harness-h, 64px) + 12px);
@@ -1101,6 +1086,9 @@ button.frow,
 }
 .home > :nth-child(3) {
 	animation-delay: 180ms;
+}
+.home > :nth-child(4) {
+	animation-delay: 270ms;
 }
 .work > .card {
 	animation-delay: 80ms;

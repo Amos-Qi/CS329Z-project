@@ -1085,6 +1085,11 @@ button.frow:not([aria-disabled="true"]):active,
 	color: var(--fg);
 }
 
+/* the skin chooser's chosen tile on Home takes the blue wash, as the overview's current row */
+.skb:has(:checked) {
+	background: var(--sel-bg);
+}
+
 /* ---------- Harness bar (researcher chrome): a pill of deep ink in both themes ---------- */
 .harness {
 	box-shadow: var(--shadow);
@@ -1197,27 +1202,6 @@ button.frow:not([aria-disabled="true"]):active,
 	.toast {
 		bottom: calc(var(--harness-h, 64px) + 12px);
 	}
-	/* Home's runs: the name keeps the first line; model and date go under it */
-	.rlb {
-		grid-template-columns: 20px minmax(0, 1fr) auto;
-		row-gap: 2px;
-		padding-top: 8px;
-		padding-bottom: 8px;
-	}
-	.rlb > :first-child {
-		grid-row: 1 / span 2;
-		align-self: start;
-	}
-	.rlb .nm {
-		grid-column: 2 / -1;
-	}
-	.rlb .tm {
-		grid-row: 2;
-		min-width: 0;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
 	/* the open plan overview: drop the goal column, so module titles keep their width */
 	.ov-l {
 		grid-template-columns: 34px auto minmax(0, 1fr) 0 auto auto auto 0 32px;
@@ -1314,6 +1298,9 @@ button.frow:not([aria-disabled="true"]):active,
 }
 .home > :nth-child(3) {
 	animation-delay: 240ms;
+}
+.home > :nth-child(4) {
+	animation-delay: 360ms;
 }
 .work > .card {
 	animation-delay: 100ms;

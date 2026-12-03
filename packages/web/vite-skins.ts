@@ -23,13 +23,16 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { HtmlTagDescriptor, Plugin } from "vite";
-import { DEFAULT_SKIN, SKIN_ID, SKIN_KEY, type SkinMeta } from "./src/skins/settings.ts";
+import { BLURB_MAX, DEFAULT_SKIN, HEX_COLOUR, MOTIFS, SKIN_ID, SKIN_KEY, type SkinMeta } from "./src/skins/settings.ts";
 
 /** The shared layers, in cascade order around the skins. */
 const BEFORE = ["base"] as const;
 const AFTER = ["motion", "final"] as const;
 /** The keys a skin.json may have. */
-const META_KEYS = ["label", "order", "fonts"];
+const META_KEYS = ["label", "blurb", "preview", "motif", "order", "fonts"];
+/** A `preview`'s themes, and the colours in each (SkinPalette in settings.ts). */
+const PREVIEW_THEMES = ["dark", "light"];
+const PALETTE = ["bg", "card", "ink", "accent", "accent2"];
 
 /** A skin as found on disk. */
 export interface SkinOnDisk extends SkinMeta {
@@ -54,6 +57,29 @@ export function rebase(css: string, id: string): string {
 /** Text safe inside a <style> or <script> element: nothing in it can close the element early. */
 function rawText(text: string): string {
 	return text.replace(/<\/(style|script)/gi, "<\\/$1");
+}
+
+/** A skin.json `blurb`: one line of text, BLURB_MAX characters at most. */
+function isBlurb(blurb: unknown): boolean {
+	return typeof blurb === "string" && !!blurb.trim() && !/[\r\n]/.test(blurb) && blurb.length <= BLURB_MAX;
+}
+
+/** What is wrong with a skin.json `preview`, if anything. */
+function previewError(preview: unknown): string | undefined {
+	if (!preview || typeof preview !== "object" || Array.isArray(preview))
+		return `is { "dark": [${PALETTE.join(", ")}], "light": […] }`;
+	const extra = Object.keys(preview).filter((k) => !PREVIEW_THEMES.includes(k));
+	if (extra.length) return `has an unknown key ${extra.join(", ")} (it takes ${PREVIEW_THEMES.join(", ")})`;
+	for (const theme of PREVIEW_THEMES) {
+		const colours = (preview as Record<string, unknown>)[theme];
+		if (
+			!Array.isArray(colours) ||
+			colours.length !== PALETTE.length ||
+			!colours.every((c) => typeof c === "string" && HEX_COLOUR.test(c))
+		)
+			return `"${theme}" is ${PALETTE.length} hex colours (#rgb or #rrggbb): ${PALETTE.join(", ")}`;
+	}
+	return undefined;
 }
 
 /** Every skin under `<src>/skins`, in switch order; throws on a malformed one. */
@@ -81,6 +107,12 @@ export function readSkins(src: string): SkinOnDisk[] {
 			throw new Error(`${where}/skin.json: unknown key ${extra.join(", ")} (it takes ${META_KEYS.join(", ")})`);
 		if (typeof meta.label !== "string" || !meta.label.trim())
 			throw new Error(`${where}/skin.json: "label" is required`);
+		if (meta.blurb !== undefined && !isBlurb(meta.blurb))
+			throw new Error(`${where}/skin.json: "blurb" is one short line (${BLURB_MAX} characters at most)`);
+		const bad = meta.preview === undefined ? undefined : previewError(meta.preview);
+		if (bad) throw new Error(`${where}/skin.json: "preview" ${bad}`);
+		if (meta.motif !== undefined && !(MOTIFS as readonly unknown[]).includes(meta.motif))
+			throw new Error(`${where}/skin.json: "motif" is one of ${MOTIFS.join(", ")}`);
 		if (meta.order !== undefined && !Number.isFinite(meta.order))
 			throw new Error(`${where}/skin.json: "order" is a number`);
 		if (meta.fonts !== undefined && !(typeof meta.fonts === "string" && /^https:\/\//.test(meta.fonts)))
@@ -88,6 +120,9 @@ export function readSkins(src: string): SkinOnDisk[] {
 		found.push({
 			id,
 			label: meta.label,
+			blurb: meta.blurb as string | undefined,
+			preview: meta.preview as SkinMeta["preview"],
+			motif: meta.motif as SkinMeta["motif"],
 			order: meta.order as number | undefined,
 			fonts: meta.fonts as string | undefined,
 			css: rebase(readFileSync(join(dir, id, "skin.css"), "utf8"), id),

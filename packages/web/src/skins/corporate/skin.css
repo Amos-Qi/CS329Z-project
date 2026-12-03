@@ -276,9 +276,9 @@ body {
 }
 /* Home's cards are the brief's feature cards: they lift 2px and take the larger shadow. Only with a
    mouse (a tap would leave them lifted), never while you type text in one (ticking the box or picking
-   from a list keeps it lifted), and not the Runs card, whose rows would slide under the pointer. A
-   transparent margin under the lifted card covers the strip it rose from, so a pointer resting at its
-   bottom edge stays on it */
+   from a list keeps it lifted), and not the Runs or Skin cards, whose rows and tiles would slide under
+   the pointer. A transparent margin under the lifted card covers the strip it rose from, so a pointer
+   resting at its bottom edge stays on it */
 .hcard {
 	position: relative;
 	isolation: isolate;
@@ -290,11 +290,13 @@ body {
 	z-index: -1;
 }
 @media (hover: hover) and (pointer: fine) {
-	.hcard:not(:has(.rl)):not(:has(:is(input:not([type="checkbox"], [type="radio"]), textarea):focus)):hover {
+	.hcard:not(:has(.rl, .sk-l)):not(:has(:is(input:not([type="checkbox"], [type="radio"]), textarea):focus)):hover {
 		translate: 0 -2px;
 		box-shadow: var(--sh-md);
 	}
-	.hcard:not(:has(.rl)):not(:has(:is(input:not([type="checkbox"], [type="radio"]), textarea):focus)):hover::before {
+	.hcard:not(:has(.rl, .sk-l)):not(
+		:has(:is(input:not([type="checkbox"], [type="radio"]), textarea):focus)
+	):hover::before {
 		bottom: -4px;
 	}
 	/* (a button in a lifted card does not lift on top of it) */
@@ -836,6 +838,10 @@ button.frow:not([aria-disabled="true"]):active,
 .ovb[aria-current="true"] {
 	background: var(--sel-bg);
 }
+/* the skin chooser's chosen tile on Home takes the selected tint, as the overview's current row */
+.skb:has(:checked) {
+	background: var(--sel-bg);
+}
 /* a module id inside a heading sits at the heading's size */
 .redo-h h3 .mono,
 .dc-what .mono {
@@ -915,7 +921,9 @@ button.frow:not([aria-disabled="true"]):active,
 		scale 150ms var(--ease);
 }
 @media (hover: hover) and (pointer: fine) {
-	.hcard:not(:has(.rl)):not(:has(:is(input:not([type="checkbox"], [type="radio"]), textarea):focus)):hover h2 > .i {
+	.hcard:not(:has(.rl, .sk-l)):not(:has(:is(input:not([type="checkbox"], [type="radio"]), textarea):focus)):hover
+		h2
+		> .i {
 		background: var(--btn-bg);
 		color: var(--btn-fg);
 		scale: 1.1;
@@ -947,27 +955,6 @@ button.frow:not([aria-disabled="true"]):active,
 	.field,
 	.search {
 		font-size: 16px;
-	}
-	/* Home's runs: the name keeps the first line; model and date go under it */
-	.rlb {
-		grid-template-columns: 20px minmax(0, 1fr) auto;
-		row-gap: 2px;
-		padding-top: 8px;
-		padding-bottom: 8px;
-	}
-	.rlb > :first-child {
-		grid-row: 1 / span 2;
-		align-self: start;
-	}
-	.rlb .nm {
-		grid-column: 2 / -1;
-	}
-	.rlb .tm {
-		grid-row: 2;
-		min-width: 0;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
 	}
 	/* a toast sits above the harness bar, which wraps taller here */
 	.toast {

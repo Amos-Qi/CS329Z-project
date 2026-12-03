@@ -315,6 +315,7 @@ body::after {
 .when,
 .ov-f,
 .vers .vh2,
+.sk-d,
 #tip {
 	font-size: 13px;
 }
@@ -371,10 +372,10 @@ body::after {
 	inset: -12px;
 	z-index: -1;
 }
-/* only with a mouse (a tap would leave it lifted), never while you type in it, and not the Runs card,
-   whose rows would slide under the pointer */
+/* only with a mouse (a tap would leave it lifted), never while you type in it, and not the Runs card
+   or the skin chooser's, whose rows and tiles would slide under the pointer */
 @media (hover: hover) and (pointer: fine) {
-	.hcard:not(:has(.rl)):hover:not(:focus-within) {
+	.hcard:not(:has(.rl, .sk-l)):hover:not(:focus-within) {
 		translate: 0 -6px;
 		rotate: -0.8deg;
 		scale: 1.01;
@@ -719,6 +720,12 @@ button.frow,
 .ovb[aria-current="true"] {
 	box-shadow: 0 0 0 3px var(--act-soft);
 }
+/* the skin chooser's chosen tile on Home, as the overview's current row */
+.skb:has(:checked) {
+	box-shadow:
+		inset 0 0 0 1px var(--act),
+		0 0 0 3px var(--act-soft);
+}
 .lr.cur .lrb {
 	box-shadow: inset 4px 0 0 var(--act);
 }
@@ -938,6 +945,9 @@ button.frow,
 }
 .home > :nth-child(3) {
 	animation-delay: 240ms;
+}
+.home > :nth-child(4) {
+	animation-delay: 360ms;
 }
 .work > .card {
 	animation-delay: 100ms;
