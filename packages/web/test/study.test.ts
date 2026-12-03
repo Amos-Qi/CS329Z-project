@@ -21,6 +21,8 @@ import { bindActions, type Ui, type UiState, UiStore } from "../src/state/ui.ts"
 import {
 	elapsed,
 	entryBody,
+	RETRY_MAX_MS,
+	RETRY_MS,
 	type StudyEntry,
 	StudyLog,
 	type StudyScreen,
@@ -326,6 +328,62 @@ describe("the study log", () => {
 		expect(seen).toEqual(["retrying", "ok"]);
 	});
 
+	it("tries an event that did not arrive again after a while, waiting longer each time, until it arrives", async () => {
+		vi.useFakeTimers();
+		try {
+			const { transport, posted } = recorder(["failed", "failed"]);
+			const log = new StudyLog(setup, transport, clockAt(0).clock);
+			log.log("confidence", { value: 4, previous: null, view: "modules", seq: 41 });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(log.status).toBe("retrying");
+			// the first retry fails too; the next one waits twice as long
+			await vi.advanceTimersByTimeAsync(RETRY_MS);
+			expect(posted).toEqual([]);
+			await vi.advanceTimersByTimeAsync(2 * RETRY_MS - 1);
+			expect(posted).toEqual([]);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(posted.map((e) => e.kind)).toEqual(["confidence"]);
+			expect(log.status).toBe("ok");
+			// nothing left to retry
+			await vi.advanceTimersByTimeAsync(RETRY_MAX_MS * 2);
+			expect(posted).toHaveLength(1);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("stops retrying once closed: the close beacon carries what was waiting", async () => {
+		vi.useFakeTimers();
+		try {
+			const { transport, posted, beacons } = recorder(["failed"]);
+			const log = new StudyLog(setup, transport, clockAt(0).clock);
+			log.log("reveal", { seq: 41 });
+			await vi.advanceTimersByTimeAsync(0);
+			log.close({ flags: 0 });
+			await vi.advanceTimersByTimeAsync(RETRY_MAX_MS);
+			expect(posted).toEqual([]);
+			expect(beacons.map((e) => e.kind)).toEqual(["reveal", "close"]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("queues an event without sending it: it goes with the next send, or with close", async () => {
+		const { transport, posted, beacons } = recorder();
+		const log = new StudyLog(setup, transport, clockAt(0).clock);
+		log.queue("confidence", { value: 3, previous: null, view: "modules", seq: 41 });
+		await settle();
+		expect(posted).toEqual([]);
+		log.close({ confidence: 3 });
+		expect(beacons.map((e) => e.kind)).toEqual(["confidence", "close"]);
+		const next = new StudyLog(setup, transport, clockAt(0).clock);
+		next.queue("select", { view: "modules", sel: "M1", ev: null, seq: 41 });
+		next.log("error_flag", {});
+		await settle();
+		await settle();
+		expect(posted.map((e) => e.kind)).toEqual(["select", "error_flag"]);
+	});
+
 	it("drops an event the server refuses, and says so from then on", async () => {
 		const { transport, posted } = recorder(["rejected"]);
 		const log = new StudyLog(setup, transport, clockAt(0).clock);
@@ -471,7 +529,7 @@ describe("study mode on screen", () => {
 				[...renderToStaticMarkup(createElement(Home, { onOpen: () => {}, study })).matchAll(/<h2 id="(\w+)">/g)].map(
 					(m) => m[1],
 				);
-			expect(headings(false)).toEqual(["hStart", "hLook", "hRuns"]);
+			expect(headings(false)).toEqual(["hStart", "hRuns", "hLook"]);
 			expect(headings(true)).toEqual(["hStart", "hRuns"]);
 		} finally {
 			vi.unstubAllGlobals();

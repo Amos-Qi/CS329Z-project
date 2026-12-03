@@ -3,7 +3,7 @@
 /*
  * Loaded after the skin, so it wins over every skin: prefers-reduced-motion and the harness's Motion
  * switch stop all animation, transition, drift and tilt (a skin hides its own decoration that has no
- * still form), and the narrow-screen layout.
+ * still form), the narrow-screen layout, and the short-window one (the bars stop floating).
  */
 @media (prefers-reduced-motion: reduce) {
 	/* no animation, drift, tilt or snap: hover and press keep only their colour and glow */
@@ -197,5 +197,75 @@
 		flex-wrap: wrap;
 		justify-content: center;
 		border-radius: 12px;
+	}
+	/* the replay row keeps inside the bar: the slider gives up length (down to 80px) before anything
+	   runs past the bar's ends (on a 375px phone they did) */
+	.scrub {
+		min-width: 0;
+	}
+	.scrub input[type="range"] {
+		min-width: 80px;
+	}
+	/* in study mode the bar holds only the replay and Motion: without its tag it takes one or two rows
+	   above the strip instead of three */
+	.study ~ .harness .harness-tag {
+		display: none;
+	}
+	/* text fields at 16px or more: a phone's browser zooms into a smaller one as it takes focus (a
+	   skin's larger size stays; :root outweighs a skin's select.field) */
+	:root :is(.field, .search input, select, textarea) {
+		font-size: max(16px, 1em);
+	}
+}
+/* a phone: a module's title wraps onto a second line instead of losing its end */
+@media (max-width: 480px) {
+	.ch h2 {
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+}
+/* narrower still (a page zoomed to 400%): the replay row wraps, as even the shortest slider leaves it
+   too long */
+@media (max-width: 360px) {
+	.scrub {
+		flex-wrap: wrap;
+		justify-content: center;
+		row-gap: 4px;
+	}
+}
+/* a short window (a phone held sideways, or a page zoomed to 200% and more): the Now bar scrolls with
+   the page and the harness bar sits at its end, so the fixed bars never take most of the screen. The
+   study strip stays along the bottom, slimmer, where it fits one row (wider than a phone); on a window
+   that is also narrow it goes to the end of the page too. (ui/tooltip.ts measures only the bars that
+   are fixed, for the pages' bottom padding.) */
+@media (max-height: 500px) {
+	.now {
+		position: relative;
+	}
+	.harness,
+	.study ~ .harness {
+		position: relative;
+		left: auto;
+		bottom: auto;
+		transform: none;
+		margin: 12px auto;
+	}
+	.study {
+		padding-top: 4px;
+		padding-bottom: 4px;
+	}
+	.study ~ .harness {
+		margin-bottom: calc(var(--study-h, 44px) + 12px);
+	}
+	.rawt th {
+		top: 0;
+	}
+}
+@media (max-height: 500px) and (max-width: 768px) {
+	.study {
+		position: relative;
+	}
+	.study ~ .harness {
+		margin-bottom: 12px;
 	}
 }
