@@ -20,7 +20,7 @@
 
 import type { PlanGoalNode } from "@vcm/protocol";
 import { type CSSProperties, type RefObject, useLayoutEffect, useRef } from "react";
-import { goalRow } from "../model/goal-navigation.ts";
+import { goalRow, topGoalId } from "../model/goal-navigation.ts";
 import type { OverviewRow } from "../model/panel.ts";
 import { overviewOpen, type PanelProps, type Ui } from "../state/ui.ts";
 import { Icon } from "../ui/icons.tsx";
@@ -161,10 +161,12 @@ export function GoalContainers({ panel, ui }: PlanOverviewProps) {
 	if (!overview) return null;
 	const root = overview.tree;
 	const rows = new Map(overview.rows.map((row) => [row.id, row]));
+	/* the top-level goal that holds what the card shows, so an open leaf marks its branch here */
+	const shown = topGoalId(panel, ui.s.sel);
 	return (
 		<div className="ov-levels" id="ovList">
 			<section className="ov-level" id="ov-level-root" aria-label="User request and top-level goals">
-				<h3 className="ov-level-label">User request</h3>
+				<h3 className="ov-level-label lab">User request</h3>
 				<button
 					type="button"
 					className="ov-root-select"
@@ -172,7 +174,7 @@ export function GoalContainers({ panel, ui }: PlanOverviewProps) {
 					aria-current={ui.s.sel === (root.moduleId ?? root.id)}
 					onClick={() => ui.openGoal(root.id)}
 				>
-					{root.goal}
+					<span>{root.goal}</span>
 				</button>
 				<ol className="ov-l">
 					{root.children.map((node, index) => (
@@ -181,7 +183,7 @@ export function GoalContainers({ panel, ui }: PlanOverviewProps) {
 							r={goalRow(node, rows)}
 							i={index}
 							ui={ui}
-							current={ui.s.sel === (node.moduleId ?? node.id)}
+							current={shown === (node.moduleId ?? node.id)}
 							branch={node}
 						/>
 					))}
@@ -260,7 +262,6 @@ function Row({
 					) : null}
 				</span>
 			</button>
-			<span />
 			<span className="sr-only" id={`ovd-${r.id}`}>
 				{[r.goal.replace(/\.$/, ""), r.desc].filter(Boolean).join(". ")}
 			</span>

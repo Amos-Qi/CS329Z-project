@@ -256,7 +256,15 @@ export function ModuleCard({ panel, ui, mod: m, goal }: ModuleCardProps) {
 					) : null}
 					{hasFacts ? <Facts ui={ui} mod={m} off={redoHere} /> : null}
 				</div>
-				{goal ? <GoalDetails key={goal.id} panel={panel} ui={ui} node={goal} /> : null}
+				{goal ? (
+					<GoalDetails
+						key={goal.id}
+						panel={panel}
+						ui={ui}
+						node={goal}
+						hideDescription={!!m.goal && goal.description.trim() === m.goal.trim()}
+					/>
+				) : null}
 				{edHere ? <Editor panel={panel} ui={ui} mod={m} /> : null}
 				{edHere || redoHere ? null : (
 					<div className="cf">{goal && m.primary === "change" ? null : <PrimaryButton ui={ui} mod={m} />}</div>

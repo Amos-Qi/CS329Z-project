@@ -150,6 +150,36 @@ describe("hierarchical plan overview", () => {
 		expect(html).toContain("Inputs (one per line)");
 		expect(html).toContain("Expected outputs (one per line)");
 		expect(html).toContain("The plan changed");
+		// the same parts as the module editors, so every skin styles it as it styles those
+		expect(html).toContain('class="ov-goal-editor ed"');
+		expect(html).toContain('class="lab" for="goalTitle"');
+		expect(html).toMatch(/<div class="row"><button type="button" class="btn">Cancel<\/button><button type="submit"/);
+	});
+
+	it("marks the top-level branch in the overview while one of its leaves is open", () => {
+		const html = renderToStaticMarkup(
+			createElement(PlanOverview, {
+				panel: panel(nested),
+				ui: { s: initialUi({ sel: "M1.1.1" }), toggleOverview: () => {} } as Ui,
+			}),
+		);
+		const row = (id: string) => html.match(new RegExp(`<button[^>]*data-k="ov-${id}"[^>]*>`))?.[0] ?? "";
+		expect(row("M1")).toContain('aria-current="true"');
+		expect(row("M2")).toContain('aria-current="false"');
+		expect(html).toContain('class="ov-level-label lab"');
+	});
+
+	it("does not repeat a leaf's purpose as its goal description", () => {
+		const leafTree = goal("root", "Build app", [goal("ui", "Browser interface", [goal("render", "Render", [], "M1")])]);
+		leafTree.children[0]!.children[0]!.description = "One outcome";
+		leafTree.children[0]!.description = "Everything the browser shows";
+		const view = panel(leafTree);
+		const leaf = renderToStaticMarkup(createElement(Work, { panel: view, ui: { s: initialUi({ sel: "M1" }) } as Ui }));
+		expect(leaf.match(/One outcome/g)).toHaveLength(1);
+		const parent = renderToStaticMarkup(
+			createElement(Work, { panel: view, ui: { s: initialUi({ sel: "ui" }) } as Ui }),
+		);
+		expect(parent).toContain('class="goal-description">Everything the browser shows');
 	});
 	it("keeps execution rows as leaves and preserves old flat plans under the request", () => {
 		expect(panel(tree).overview?.rows.map((row) => row.id)).toEqual(["M1", "M2"]);
