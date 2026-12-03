@@ -34,6 +34,7 @@ import { Icon, type IconName } from "../ui/icons.tsx";
 import { EASE, EASE_TRAIN, ghostOf, play, reducedMotion } from "../ui/motion.ts";
 import { CodeBlock, DiffBar, Glyph, Pips, Strip, tipImg } from "../ui/primitives.tsx";
 import { Editor, RedoPanel } from "./Editors.tsx";
+import { SummaryMap } from "./SummaryMap.tsx";
 
 /** Props of Work: the shared PanelProps. */
 export type WorkProps = PanelProps;
@@ -895,11 +896,13 @@ export interface RunSummaryProps extends PanelProps {
 
 /**
  * `<article class="card sum">`, finished and nothing selected: the run at one glance, to check the
- * design and then go into the detail. The outcome in one line of plain words; the final plan's modules
- * as the plan overview's rows (so every skin draws them), each with its outcome and the facts behind
- * it (criteria tests show vs ones only the agent claims, tests, attempts, your interventions), and a
- * row opens that module's card; every intervention you made; the file dependencies the run recorded
- * that the plan did not declare; then the flags and the audit, and the whole-run files beside it.
+ * design and then go into the detail. The outcome in one line of plain words; the module map (the
+ * modules, the dependencies the plan declared and the links the files show: SummaryMap); the final
+ * plan's modules as the plan overview's rows (so every skin draws them), each with its outcome and the
+ * facts behind it (criteria tests show vs ones only the agent claims, tests, attempts, your
+ * interventions), and a row opens that module's card; every intervention you made; the file
+ * dependencies the run recorded that the plan did not declare, and the declared ones (the map's lines
+ * in words); then the flags and the audit, and the whole-run files beside it.
  */
 export function RunSummary({ panel, ui, summary }: RunSummaryProps) {
 	const { files, total } = summary;
@@ -923,6 +926,7 @@ export function RunSummary({ panel, ui, summary }: RunSummaryProps) {
 				<p className="sum-out">
 					<OutcomeParts parts={summary.outcomeParts} />
 				</p>
+				<SummaryMap summary={summary} onOpen={ui.selectMod} />
 				<SumModules ui={ui} summary={summary} />
 				<SumInterventions summary={summary} />
 				<SumDependencies summary={summary} />
@@ -1270,48 +1274,50 @@ function SumIvRow({ iv }: { iv: SumIntervention }) {
 }
 
 /**
- * Recorded file dependencies the plan did not declare (`M1 → M3 via shop/cart.py`), next to the declared
- * ones; only when there are any. One the declared chain already orders names that chain; one the plan
- * does not order at all is marked `not declared`.
+ * Recorded file dependencies the plan did not declare (`M1 → M3 via shop/cart.py`), then the declared
+ * ones: the module map's lines in words; only when there are any. One the declared chain already orders
+ * names that chain; one the plan does not order at all is marked `not declared`.
  */
 function SumDependencies({ summary }: { summary: SummaryView }) {
 	const deps = summary.dependencies;
-	if (!deps.length) return null;
+	if (!deps.length && !summary.declared.length) return null;
 	return (
 		<section className="sum-sec" aria-labelledby={SUM_H.dependencies}>
 			<h3 className="lab" id={SUM_H.dependencies}>
 				Dependencies
 			</h3>
-			<ul className="sum-dep">
-				{deps.map((d) => (
-					<li key={`${d.from}:${d.to}`}>
-						<Icon name="link" size={14} className="muted" />
-						<span className="tag">{d.from}</span>
-						<span aria-hidden="true">→</span>
-						<span className="sr-only">to</span>
-						<span className="tag">{d.to}</span>
-						{d.via ? (
-							<>
-								<span className="muted">via</span>
-								<span className="fn mono">{d.via}</span>
-							</>
-						) : null}
-						{d.implied ? (
-							<span className="sum-impl">{dependencyNote(d)}</span>
-						) : (
-							<span
-								className="chip"
-								{...tipImg(
-									"recorded, not declared",
-									"Recorded from the files the modules touched: the plan neither declares nor orders it",
-								)}
-							>
-								not declared
-							</span>
-						)}
-					</li>
-				))}
-			</ul>
+			{deps.length ? (
+				<ul className="sum-dep">
+					{deps.map((d) => (
+						<li key={`${d.from}:${d.to}`}>
+							<Icon name="link" size={14} className="muted" />
+							<span className="tag">{d.from}</span>
+							<span aria-hidden="true">→</span>
+							<span className="sr-only">to</span>
+							<span className="tag">{d.to}</span>
+							{d.via ? (
+								<>
+									<span className="muted">via</span>
+									<span className="fn mono">{d.via}</span>
+								</>
+							) : null}
+							{d.implied ? (
+								<span className="sum-impl">{dependencyNote(d)}</span>
+							) : (
+								<span
+									className="chip"
+									{...tipImg(
+										"recorded, not declared",
+										"Recorded from the files the modules touched: the plan neither declares nor orders it",
+									)}
+								>
+									not declared
+								</span>
+							)}
+						</li>
+					))}
+				</ul>
+			) : null}
 			<p className="sum-decl">
 				{summary.declared.length
 					? `Declared in the plan: ${summary.declared.map(([a, b]) => `${a} → ${b}`).join(" · ")}`

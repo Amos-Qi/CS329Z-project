@@ -7,8 +7,8 @@
  *
  * Rules kept from the mockup (WCAG 1.4.13): a hover tip survives the trip from its trigger onto the
  * tip itself; a focus tip never takes the pointer; an open popover's trigger (`aria-expanded="true"`)
- * shows no tip; evidence tabs (`role="tab"`) show their tip above; `data-tip="legend"` shows the
- * activity-tick legend.
+ * shows no tip; evidence tabs (`role="tab"`) and elements marked `data-tip-above` show their tip
+ * above; `data-tip="legend"` shows the activity-tick legend.
  */
 
 import { reducedMotion } from "./motion.ts";
@@ -48,7 +48,7 @@ function tipNode(): HTMLElement {
 	return el;
 }
 
-/** Shows the tooltip of `el` (its `data-tip`), positioned below it (above for tabs), clamped to the viewport. */
+/** Shows the tooltip of `el` (its `data-tip`), positioned below it (above for tabs and `data-tip-above`), clamped to the viewport. */
 export function showTip(el: Element, src: "hover" | "focus"): void {
 	const text = el.getAttribute("data-tip");
 	if (!text || el.getAttribute("aria-expanded") === "true") {
@@ -65,7 +65,7 @@ export function showTip(el: Element, src: "hover" | "focus"): void {
 	const r = el.getBoundingClientRect();
 	const tw = node.offsetWidth;
 	const th = node.offsetHeight;
-	const above = el.getAttribute("role") === "tab";
+	const above = el.getAttribute("role") === "tab" || el.hasAttribute("data-tip-above");
 	let top = above ? r.top - th - 8 : r.bottom + 8;
 	if (above && top < 8) top = r.bottom + 8;
 	if (!above && top + th > innerHeight - 8) top = r.top - th - 8;
