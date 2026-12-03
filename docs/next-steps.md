@@ -1,8 +1,32 @@
 # Next steps after the midway check-in
 
-Status of 2026-11-06. This records the follow-up list we agreed on, what each item means, what
-already exists, the decisions made so far and the questions that are still open. Nothing here is
-implemented yet unless it says so. Each item quotes the original wording.
+Status of 2026-11-06, updated 2026-12-03. This records the follow-up list we agreed on, what each
+item means, what already exists, the decisions made so far and the questions that are still open.
+Nothing here is implemented yet unless it says so. Each item quotes the original wording.
+
+**Update 2026-12-03.**
+
+- **Status of every bullet:** [plan-status.md](plan-status.md) has it, checked against the code on
+  `main` and on `feat/subgoal`, with file:line evidence.
+- **Schedule:** [week-plan.md](week-plan.md) has the plan for Thu 12/3 – Wed 12/9. It lists the
+  decisions to take first, two tracks day by day, must/should/could tiers, the protocol freeze, and
+  what to drop first if the week slips.
+- **Since 11-06, on main:**
+  - the boundary-stop fix (e0db0b8);
+  - the plan overview (bde9da7);
+  - five skins: Vaporwave plus PRs #3–#6;
+  - the skin hooks' server snapshot (#2);
+  - Now-bar popovers kept inside the window (#8);
+  - the start-screen skin chooser (#10);
+  - the expanded run summary in both views (#11) and its module map (#14);
+  - the five skins' styling of the goal UI (#12);
+  - frontend fixes (#13);
+  - the study harness (#15).
+- **Not merged:** `feat/subgoal` adds hierarchical goal planning, goal repair (a dependsOn-only
+  version of item 2), plan validation, the Harbor SWE-bench evaluation and the midway report. It
+  also changes the protocol: BFS planning, the module gate on by default, and two direct calls
+  before a plan. PR #7 against it fixes the goal UI and adds the goal tree to the Log view.
+  Branch `merge/subgoal-main` already resolves its conflicts with today's main.
 
 Terms used below:
 
@@ -23,6 +47,21 @@ Terms used below:
 | 4   | Evaluation                                   | Task-accuracy baseline + UX vs Claude Code / Codex      | Baseline UIs, conditions, metrics, participants     | design |
 | 5   | Summary page after the task                  | High-level design first, then drill into steps          | Page vs card; what the high level shows             | M      |
 | 6   | Code-block-level detail while the agent runs | Both: live diff snippets and grouping by function/class | Symbol extraction; how much fits in the card        | M      |
+
+Status on 12-03, from [plan-status.md](plan-status.md):
+
+- **Item 1:** not started.
+- **Item 2:** partly covered by `feat/subgoal`'s goal repair. It decides what is affected from
+  `dependsOn` only and keeps the files.
+- **Item 3:** not started, apart from what host mode already has.
+- **Item 4:** the with-protocol arm exists (the Harbor eval and `record.ts`). The study harness is
+  done (#15; design.md §9.1). The no-protocol arm, the study materials and the analysis are not
+  started.
+- **Item 5:** done as an expanded summary card (#11, #14; design.md §6.1, §6.2, §6.3). It has an
+  outcome line, a module map, each module's outcome, interventions, dependencies, flags and the
+  files. Each module drills down to its card, and a Run summary button leads back. The Log ends
+  with the same facts in its own rows.
+- **Item 6:** per-action diffs exist. Live snippets and symbol grouping are not started.
 
 Suggested order: decide item 4 first, because it decides what the study needs. Then items 1, 5
 and 6, which change the trace and both views and must be frozen before we record study traces.
@@ -113,8 +152,8 @@ plan feature. Build pi first.
 2. The agent calls it: `pi.setActiveTools` turns on `plan_modules` / `start_module` /
    `finish_module`, the active protocol comes back as the tool result, and the extension starts the
    panel server (127.0.0.1 with a token) and opens the browser.
-3. `plan_modules` holds at the after-plan boundary. This is where the plan overview (branch
-   `claude/plan-overview-43da76`) comes in.
+3. `plan_modules` holds at the after-plan boundary. This is where the plan overview (merged as
+   bde9da7) comes in.
 4. Controls: a correction is `pi.sendUserMessage(..., { deliverAs: "steer" })` and Stop is
    `ctx.abort()`. Redo dispatches our own `/vcm-redo` command with
    `sendUserMessage(cmd, { expandPromptTemplates: true })`, because `navigateTree` is only
@@ -219,8 +258,8 @@ and trust calibration.
 > summary page after task done, for user to check the high level design and get into detailed steps
 
 **Now.** At the end of a run the card slot shows `RunSummary`
-(`packages/web/src/components/ModuleCard.tsx:902`). The plan overview box on
-`claude/plan-overview-43da76` stays available through the run.
+(`packages/web/src/components/ModuleCard.tsx:902`). The plan overview box (merged as bde9da7)
+stays available through the run.
 
 **Plan.** A page that opens when the run ends, and works in replay. Top level:
 
@@ -267,7 +306,7 @@ and the Diff tab shows per-file diffs.
 
 ## Known issues found on the way
 
-- **Fixed in the working tree (not committed):** after a boundary stopped the run, the other tool
+- **Fixed, committed as e0db0b8:** after a boundary stopped the run, the other tool
   calls in the same batch still ran, and pi could ask the model again. pi ends a run after a batch
   only if every call in it returns `terminate`, so this was our extension's bug. Host mode was
   not affected, because the server aborts right after stop and redo. It would hit any host that

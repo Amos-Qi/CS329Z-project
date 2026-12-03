@@ -260,7 +260,13 @@ The visual system follows UI-UX-Pro-Max "Minimalism & Swiss Style":
 - The line starts with a small **before plan** station. It holds what the agent did before `plan_modules` (reads, `ls`), so nothing is unassigned by default.
 - Selecting a station focuses its card and highlights the stations it depends on and the ones that depend on it.
 - `j`/`k` move along the line. Enter opens the evidence. Esc goes back up one level (expanded step → evidence → station) and returns focus to whatever opened the level.
-- The card shows the active or waiting module by default. When the run has finished and nothing is selected, it shows a run summary: run time, the flags, and the whole-run files with the modules that changed them.
+- The card shows the active or waiting module by default. When the run has finished and nothing is selected, it shows a run summary:
+  - run time and an outcome line in words (finished, verified by tests, claimed by the agent, criteria not met, redos);
+  - a module map: the plan's modules with the files they changed, declared dependencies, and links through a file the plan did not declare;
+  - every module's outcome as an overview row (criteria the tests show vs. only the agent claims, tests, attempts, your interventions), each opening its card;
+  - your interventions in time order (undelivered notes marked) and the recorded dependencies;
+  - the flags and the audit, and the whole-run files with the modules that changed them.
+    When a live run you are watching ends, a picked card closes once so the summary shows. A **Run summary** button on an ended run's Now bar leads back to it.
 - The card's primary button depends on the module's state: **Change Mk…** (not started), **Correct Mk…** (running, delivered with `steer`), **Redo from Mk…** (finished).
 - Once there is a plan, a **plan overview** sits between the line and the card: the agent's rationale as one lead line, then one row per module with its status on a vertical rail, id, title, purpose, what it needs first and how many done-when criteria check it (named in the row's tooltip). A row selects that module's card, like its station; while a module has not started, its **Change Mk…** opens the card's editor. The overview is open while the plan can still be shaped before its work starts (the hold after the plan, and until its first module starts; also the hold after a re-plan). Continue folds it to its header line, and a toggle at its top right opens it again at any time.
 
@@ -287,24 +293,30 @@ Your own interventions (instruction versions, corrections, notes, pauses, Stop) 
 order you made them. While live, the log opens at its newest row.
 
 The log adds no per-module aggregates (no plan overview, no status summary) beyond what a single row contains.
+The one exception is the end of a run, where the summary card has an equivalent: once the run has
+ended, the log ends with the same summary in its own rows. These are the outcome, one row per module
+(expanding into its done-when results, one filter away from its events), the flags and the audit, your
+interventions, the recorded dependencies and the files. The **Run summary** button on the Now bar
+focuses it.
 
 ### 6.3 Equivalence contract (both conditions)
 
-|                                                                             | Modular                                           | Log                            |
-| --------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------ |
-| Agent, prompt, module protocol, model, budget                               | same                                              | same                           |
-| Events, diffs, test results, plan & instruction text                        | same (same reducer)                               | same                           |
-| Now bar: state, active module, current action, flags                        | ✓                                                 | ✓                              |
-| Decision card when waiting (Continue / Change / Redo / Stop)                | ✓                                                 | ✓                              |
-| Pause at next boundary, note to agent, Stop                                 | ✓                                                 | ✓                              |
-| What you sent (notes, corrections), reviewable later                        | note popover + the Steps of the module it reached | note popover + its rows        |
-| Module tag on every action                                                  | station + card                                    | column                         |
-| Dependencies (declared/recorded)                                            | arcs on the line                                  | fields on plan and module rows |
-| Change a future module's instructions                                       | its card (also from its plan overview row)        | its plan row                   |
-| Correct the running module                                                  | its card                                          | its rows                       |
-| Redo from a module (rewind), with consequence preview                       | its card                                          | its start/finish row           |
-| Segmented progress, "next", Metro line, module card, plan overview, summary | ✓                                                 | — (this is the manipulation)   |
-| Replay scrubber (trace study)                                               | ✓                                                 | ✓                              |
+|                                                                                              | Modular                                           | Log                            |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------ |
+| Agent, prompt, module protocol, model, budget                                                | same                                              | same                           |
+| Events, diffs, test results, plan & instruction text                                         | same (same reducer)                               | same                           |
+| Now bar: state, active module, current action, flags                                         | ✓                                                 | ✓                              |
+| Decision card when waiting (Continue / Change / Redo / Stop)                                 | ✓                                                 | ✓                              |
+| Pause at next boundary, note to agent, Stop                                                  | ✓                                                 | ✓                              |
+| What you sent (notes, corrections), reviewable later                                         | note popover + the Steps of the module it reached | note popover + its rows        |
+| Module tag on every action                                                                   | station + card                                    | column                         |
+| Dependencies (declared/recorded)                                                             | arcs on the line                                  | fields on plan and module rows |
+| Change a future module's instructions                                                        | its card (also from its plan overview row)        | its plan row                   |
+| Correct the running module                                                                   | its card                                          | its rows                       |
+| Redo from a module (rewind), with consequence preview                                        | its card                                          | its start/finish row           |
+| End-of-run summary: outcome, modules, interventions, dependencies, flags, files              | summary card                                      | end-summary rows               |
+| Segmented progress, "next", Metro line, module card, plan overview, the summary's module map | ✓                                                 | — (this is the manipulation)   |
+| Replay scrubber (trace study)                                                                | ✓                                                 | ✓                              |
 
 The _only_ manipulated factor is organization and navigation: the Metro line and module-card
 hierarchy versus a flat log.
@@ -399,6 +411,12 @@ revisions and repeated attempts is preserved as the proposal requires.
 
 - **Materials**: recorded traces (clean / natural failure / seeded failure) from the eval tasks.
   Each is replayed to a fixed **probe point** (the scrubber is locked to "now"), then optionally to the end.
+- **Harness** (study mode):
+  - **URL:** `?run=<id>&view=modules|log&study=1&probe=<seq>&pid=P03&trace=T2[&skin=<id>&theme=light|dark]`.
+  - **Clamp:** the replay can't pass the probe event (scrubber, stepping, End, links). Ctrl+Shift+Enter, the facilitator key, continues to the end.
+  - **Pinning:** the skin and theme are pinned. The view switch, skin switch, theme toggle, Home skin chooser and Raw view are hidden.
+  - **Study strip:** the probe, a timer, an "I think there is an error" button and the 1–5 confidence picker.
+  - **Logging:** every event goes to `POST /api/study/log` and becomes one JSON line in `<VCM_STUDY_DIR>/<pid>.jsonl` (default `~/vcm-study-logs`), outside the repository.
 - **Probes**: (a) what is the agent trying to do right now? (b) which changes are done, and why?
   (c) if X were wrong, which changes would be affected? (d) is there an error? If yes, where did
   it originate (module/action) and what did it affect? (e) confidence 1–5.
