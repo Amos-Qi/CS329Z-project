@@ -854,6 +854,153 @@ button.frow:not([aria-disabled="true"]):active,
 	padding: 24px;
 }
 
+/* ---------- Goals: the user's request, a goal's contract and its submodules ---------- */
+/* the request and the goals under it sit straight on the overview card, as its rows always have: a
+   frame inside it would frame the frame. The request row then starts where the rows below it start */
+.ov-level {
+	padding: 0;
+	border: 0;
+}
+.ov-root-select {
+	width: 100%;
+	margin-inline: 0;
+}
+/* these rows behave as the overview's: 8px, a quick fill on hover, a deeper one on press (never a
+   scale), and the selected tint on the current one, so a hovered row never looks as chosen */
+.ov-root-select,
+.goal-folder-heading,
+.goal-folder-select {
+	transition:
+		background-color 150ms var(--ease),
+		border-color 150ms var(--ease);
+}
+.ov-root-select[aria-current="true"],
+.goal-folder-select[aria-current="true"] {
+	background: var(--sel-bg);
+}
+button.ov-root-select:active,
+button.goal-folder-heading:active,
+button.goal-folder-select:active {
+	background: var(--hair-2);
+}
+/* (13px lines go to the scale's 14px, ids at the title's size as in the overview rows) */
+.goal-contract dd,
+.goal-folder-heading,
+.goal-folder-select,
+.goal-folder-select .cid,
+.ov-goal-editor :is(.goal-alert, .goal-status) {
+	font-size: 14px;
+}
+/* in a module card the goal's contract is a section of its own, under one hairline like the folders;
+   on a goal's own card it follows the header at the card's usual step */
+.cbody + .goal-details {
+	margin-top: 0;
+	padding-top: 16px;
+	border-top: 1px solid var(--hair-2);
+}
+.ch + .goal-details {
+	margin-top: 2px;
+}
+/* (a module card whose primary action moved to the goal keeps no empty footer step) */
+.goal-details ~ .cf:empty {
+	display: none;
+}
+/* the contract and the submodules are the section's two headings, in the same weight; the contract's
+   own labels (Inputs, Expected outputs) stay small capitals under it */
+.goal-detail-head h3 {
+	color: var(--fg);
+	font-size: 14px;
+	font-weight: 600;
+	letter-spacing: normal;
+	text-transform: none;
+}
+/* the path to this goal: small link chips, as the card's other links, a chevron after each but the
+   last. The separator hangs in the chip's margin, outside the chip, so it never takes a click or a fill,
+   and a trail that wraps ends its line with one (never starts a line with one in the card's padding) */
+.goal-breadcrumbs {
+	align-items: center;
+	gap: 6px 0;
+}
+.goal-breadcrumbs > .btn:not(:last-child) {
+	margin-right: 22px;
+}
+.goal-breadcrumbs > .btn {
+	height: 28px;
+	padding: 0 12px;
+	border-color: transparent;
+	border-radius: 999px;
+	background: var(--muted);
+	color: var(--fg-2);
+	font-size: 12px;
+	box-shadow: none;
+}
+.goal-breadcrumbs > .btn:hover {
+	background: var(--hair-2);
+	translate: none;
+	box-shadow: none;
+}
+.goal-breadcrumbs > .btn:not(:disabled):active {
+	background: var(--press-2);
+	box-shadow: none;
+}
+.goal-breadcrumbs > .btn:not(:last-child)::before {
+	content: "";
+	position: absolute;
+	top: 50%;
+	left: calc(100% + 6px);
+	width: 14px;
+	height: 14px;
+	margin-top: -7px;
+	background: var(--muted-fg);
+	mask:
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 6l6 6-6 6' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+		center / contain no-repeat;
+	pointer-events: none;
+}
+/* an empty side of the contract reads quiet; its bullets stay quieter than the values */
+.goal-contract dd:not(:has(ul)) {
+	color: var(--muted-fg);
+}
+.goal-contract li::marker {
+	color: var(--muted-fg);
+}
+/* the goal editor is the one .ed with four fields: a little more air between them, an id in its
+   capitalised heading keeps its own case, and its notes' icons stay on their first line when they wrap */
+.ov-goal-editor {
+	gap: 12px;
+}
+.ov-goal-editor > .lab .mono {
+	text-transform: none;
+	letter-spacing: normal;
+}
+.ov-goal-editor :is(.when, .goal-alert) {
+	align-items: flex-start;
+}
+.ov-goal-editor :is(.when, .goal-alert) > .i {
+	margin-top: calc(0.5lh - 7px);
+}
+@media (forced-colors: active) {
+	/* forced colours draw the rows' transparent edges: hide them, and outline the current one */
+	.ov-root-select:not([aria-current="true"]),
+	.goal-folder-heading,
+	.goal-folder-select:not([aria-current="true"]) {
+		border-color: Canvas;
+	}
+	.ov-root-select[aria-current="true"],
+	.goal-folder-select[aria-current="true"] {
+		border-color: Highlight;
+	}
+	:is(.ov-root-select, .goal-folder-select)[aria-current="true"]:not(:focus-visible) {
+		outline: 1px solid Highlight;
+		outline-offset: 0;
+	}
+	/* (and the chevrons between the path's chips keep the text colour) */
+	.goal-breadcrumbs > .btn:not(:last-child)::before {
+		forced-color-adjust: none;
+		background: CanvasText;
+	}
+}
+
 /* ---------- Harness bar (researcher chrome): a dark slate pill in both themes ---------- */
 .harness {
 	box-shadow: var(--shadow);
