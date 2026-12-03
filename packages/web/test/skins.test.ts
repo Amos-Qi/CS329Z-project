@@ -2,8 +2,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SKIN, SKINS } from "../src/skins/index.ts";
+import { DEFAULT_SKIN, SKINS, useSkin, useSkinEpoch } from "../src/skins/index.ts";
 import { headTags, readSkins, rebase } from "../vite-skins.ts";
 
 const src = fileURLToPath(new URL("../src/", import.meta.url));
@@ -49,10 +51,17 @@ function block(css: string, selector: string): string {
 
 const defines = (decls: string, token: string) => new RegExp(`(^|[;{\\s])${token}\\s*:`, "m").test(decls);
 
+/** Reads both skin hooks, for rendering on the server. */
+const SkinProbe = () => createElement("i", null, `${useSkin()}:${useSkinEpoch()}`);
+
 describe("skins", () => {
 	it("the default skin exists, and the registry has every folder", () => {
 		expect(SKIN_IDS).toContain(DEFAULT_SKIN);
 		expect(SKINS.map((s) => s.id).sort()).toEqual(SKIN_IDS);
+	});
+
+	it("components that read the skin can be rendered on the server", () => {
+		expect(renderToStaticMarkup(createElement(SkinProbe))).toBe("<i>:0</i>");
 	});
 
 	it("the shared CSS and components read the documented tokens, and no skin's own palette", () => {
