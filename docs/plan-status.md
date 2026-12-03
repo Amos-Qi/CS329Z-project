@@ -10,181 +10,181 @@ The schedule and the priorities are in [week-plan.md](week-plan.md). An earlier 
 
 ## Item 1 · Thinking blocks
 
-| Item | Status | Where | What is left |
-|---|---|---|---|
-| Item 1: assistant_thinking { attemptId, text, messageId } emitted from message_end | ⬜ not started | — | Add the event to protocol events.ts, reduce.ts and describe.ts, and emit it from message_end with a separate thinking extractor. Do not widen contentText, because subgoal's planningJson JSON-parses contentText (subgoal index.ts:205-206). pi's AssistantMessage has no id (pi-ai types.d.ts:371-385), so use responseId or a synthesized id. Add a faux-model test, and rebase onto subgoal's index.ts. |
-| Item 1: keep readable thinking only; drop redacted blocks and thinkingSignature (port Alexia's rules and tests) | ⬜ not started | — | Keep a block only if redacted!==true and its text is non-empty after trimming. Never copy either signature. Port Alexia's test cases into packages/extension/test. |
-| Item 1: tie each tool call to the thinking block before it | ⬜ not started | — | Link the two by toolCallIds on the thinking event or a thinkingId on Action. Define the fallback to the previous message. Fix attemptId attribution when start_module is in the same message (assistant_text has the same issue). |
-| Item 1: Log view shows thinking as a collapsed row in time order | ⬜ not started | — | Add a 'think' row with a collapsed TextDetail, plus a filter chip if needed. |
-| Item 1: Modules view shows thinking under the step it precedes, collapsed | ⬜ not started | — | Add a collapsed 'why' to StepRow/StepDetail and a panel test. Keep it equivalent to the Log row (design.md §6.3). |
-| Item 1 open: show 'no reasoning available' when the provider returns none | ⬜ not started | — | Decide. If yes, distinguish three cases: off, nothing returned, and redacted only. |
-| Item 1 open: truncate long thinking in the view, keep the full text in the trace | ⬜ not started | — | Follow the assistant_text pattern: full text in the trace, capped in the views. |
-| Item 1 open: a walkthrough probe on whether visible reasoning changes trust | ⬜ not started | — | Add the question to study/probes.md. |
+| Item                                                                                                            | Status         | Where | What is left                                                                                                                                                                                                                                                                                                                                                                                                |
+| --------------------------------------------------------------------------------------------------------------- | -------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Item 1: assistant_thinking { attemptId, text, messageId } emitted from message_end                              | ⬜ not started | —     | Add the event to protocol events.ts, reduce.ts and describe.ts, and emit it from message_end with a separate thinking extractor. Do not widen contentText, because subgoal's planningJson JSON-parses contentText (subgoal index.ts:205-206). pi's AssistantMessage has no id (pi-ai types.d.ts:371-385), so use responseId or a synthesized id. Add a faux-model test, and rebase onto subgoal's index.ts. |
+| Item 1: keep readable thinking only; drop redacted blocks and thinkingSignature (port Alexia's rules and tests) | ⬜ not started | —     | Keep a block only if redacted!==true and its text is non-empty after trimming. Never copy either signature. Port Alexia's test cases into packages/extension/test.                                                                                                                                                                                                                                          |
+| Item 1: tie each tool call to the thinking block before it                                                      | ⬜ not started | —     | Link the two by toolCallIds on the thinking event or a thinkingId on Action. Define the fallback to the previous message. Fix attemptId attribution when start_module is in the same message (assistant_text has the same issue).                                                                                                                                                                           |
+| Item 1: Log view shows thinking as a collapsed row in time order                                                | ⬜ not started | —     | Add a 'think' row with a collapsed TextDetail, plus a filter chip if needed.                                                                                                                                                                                                                                                                                                                                |
+| Item 1: Modules view shows thinking under the step it precedes, collapsed                                       | ⬜ not started | —     | Add a collapsed 'why' to StepRow/StepDetail and a panel test. Keep it equivalent to the Log row (design.md §6.3).                                                                                                                                                                                                                                                                                           |
+| Item 1 open: show 'no reasoning available' when the provider returns none                                       | ⬜ not started | —     | Decide. If yes, distinguish three cases: off, nothing returned, and redacted only.                                                                                                                                                                                                                                                                                                                          |
+| Item 1 open: truncate long thinking in the view, keep the full text in the trace                                | ⬜ not started | —     | Follow the assistant_text pattern: full text in the trace, capped in the views.                                                                                                                                                                                                                                                                                                                             |
+| Item 1 open: a walkthrough probe on whether visible reasoning changes trust                                     | ⬜ not started | —     | Add the question to study/probes.md.                                                                                                                                                                                                                                                                                                                                                                        |
 
 ## Item 2 · Affected-range redo
 
-| Item | Status | Where | What is left |
-|---|---|---|---|
-| Item 2: re-run only the affected modules, keep the rest | 🟡 partial | feat/subgoal | Decide whether Redo also gets a selective mode. Decide what happens to files written by invalidated modules. Add a server-level test where completed, unaffected modules are kept. Merge subgoal. |
-| Item 2: on conflict, the model writes a repair plan | 🟡 partial | feat/subgoal | Define and detect conflicts after a re-run, for example a kept module's files or tests broken. Have the repair address the conflict. Add approval before applying it. |
-| Item 2 caution: do not port a dependency mechanism blind to bash writes and imports | ⬜ not started | — | Make 'affected' file-aware (2.prereq.file-deps) before selective re-run becomes a default. |
-| Item 2 prerequisite / appendix: real file dependencies from checkpoint diffs, including bash, with evidence per path | 🟡 partial | main + feat/subgoal | Build write sets from checkpoint diffs, and read sets from read tools, bash parsing and optionally imports. Store module-to-module edges with evidence paths. Fix onInvalidate for repairs that keep files. |
-| Item 2 prerequisite: non-linear rewind that keeps the kept modules' messages or a summary | ⬜ not started | — | Rebuild the branch keeping the kept turns or a summary, or adopt subgoal's no-rewind approach deliberately. |
-| Item 2 open: what decides 'affected' | 🟡 partial | feat/subgoal | Make the team decision and record it in design.md Q4. The union option depends on 2.prereq.file-deps. |
-| Item 2 open: re-check kept modules automatically | ⬜ not started | — | Re-run kept modules' tests and criteria after a selective re-run, and flag any that no longer hold. |
-| Item 2 open: what counts as a conflict, and who approves the repair | 🟡 partial | feat/subgoal | Define a conflict. Show a pending repair at a boundary with accept and reject. |
-| Item 2 open: an option next to conservative redo, or the new default (both conditions) | 🟡 partial | feat/subgoal | Decide. Add an equivalent Log control, or keep goal repair out of the study. Document the choice. |
+| Item                                                                                                                 | Status         | Where               | What is left                                                                                                                                                                                                |
+| -------------------------------------------------------------------------------------------------------------------- | -------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Item 2: re-run only the affected modules, keep the rest                                                              | 🟡 partial     | feat/subgoal        | Decide whether Redo also gets a selective mode. Decide what happens to files written by invalidated modules. Add a server-level test where completed, unaffected modules are kept. Merge subgoal.           |
+| Item 2: on conflict, the model writes a repair plan                                                                  | 🟡 partial     | feat/subgoal        | Define and detect conflicts after a re-run, for example a kept module's files or tests broken. Have the repair address the conflict. Add approval before applying it.                                       |
+| Item 2 caution: do not port a dependency mechanism blind to bash writes and imports                                  | ⬜ not started | —                   | Make 'affected' file-aware (2.prereq.file-deps) before selective re-run becomes a default.                                                                                                                  |
+| Item 2 prerequisite / appendix: real file dependencies from checkpoint diffs, including bash, with evidence per path | 🟡 partial     | main + feat/subgoal | Build write sets from checkpoint diffs, and read sets from read tools, bash parsing and optionally imports. Store module-to-module edges with evidence paths. Fix onInvalidate for repairs that keep files. |
+| Item 2 prerequisite: non-linear rewind that keeps the kept modules' messages or a summary                            | ⬜ not started | —                   | Rebuild the branch keeping the kept turns or a summary, or adopt subgoal's no-rewind approach deliberately.                                                                                                 |
+| Item 2 open: what decides 'affected'                                                                                 | 🟡 partial     | feat/subgoal        | Make the team decision and record it in design.md Q4. The union option depends on 2.prereq.file-deps.                                                                                                       |
+| Item 2 open: re-check kept modules automatically                                                                     | ⬜ not started | —                   | Re-run kept modules' tests and criteria after a selective re-run, and flag any that no longer hold.                                                                                                         |
+| Item 2 open: what counts as a conflict, and who approves the repair                                                  | 🟡 partial     | feat/subgoal        | Define a conflict. Show a pending repair at a boundary with accept and reject.                                                                                                                              |
+| Item 2 open: an option next to conservative redo, or the new default (both conditions)                               | 🟡 partial     | feat/subgoal        | Decide. Add an equivalent Log control, or keep goal repair out of the study. Document the choice.                                                                                                           |
 
 ## Item 3 · Skill / plugin (guest mode)
 
-| Item | Status | Where | What is left |
-|---|---|---|---|
-| Item 3: own always-present entry tool enter_module_mode (pi first) | ⬜ not started | — | Write the tool, a session mode flag and a goal argument. Reconcile it with subgoal's triage and 2-call cap. Take the goal from the enter call, not from the first prompt. |
-| Item 3: dormant state (defaultActive:false, no protocol in the system prompt) | ⬜ not started | — | Register the module tools inactive, inject only the trigger text, and measure the dormant token cost. |
-| Item 3: on entry, setActiveTools turns on the module tools and the protocol returns as the tool result | ⬜ not started | — | Implement this in enter_module_mode.execute, keep the mode across turns, and add a faux test. |
-| Item 3: extension starts the panel server (127.0.0.1 plus token) and opens the browser | ⬜ not started | — | Build an in-extension server fed by the extension's events, with a token, serving the built web app, and open ?run=<id>. |
-| Item 3: plan_modules holds at the after-plan boundary (plan overview) | 🟡 partial | main + feat/subgoal | Build a gate inside the extension for guest mode. Decide whether the BFS calls' cost and latency are acceptable before the hold. |
-| Item 3: correction via sendUserMessage(...,{deliverAs:'steer'}), Stop via ctx.abort() | 🟡 partial | main + feat/subgoal | Wire the guest controls inside the extension and track delivery. Fix known.note-queue first. |
-| Item 3: /vcm-redo command dispatched via sendUserMessage(expandPromptTemplates) for a true rewind | ⬜ not started | — | Register the command, then restore with path limits, navigateTree, invalidate and re-prompt, and dispatch it from the panel. |
-| Item 3: install with pi install (pi package) | ⬜ not started | — | Add the pi manifest and bundled web assets. Test pi install and document it. |
-| Item 3: force or forbid the mode with /modules, --modules or a shortcut | ⬜ not started | — | Add the flag, the command (on/off/continue/stop/status) and session state. |
-| Item 3 panel: open straight into the Modules view of the new run | 🟡 partial | main + feat/subgoal | Open it on entry, with the token and a guest flag. |
-| Item 3 panel: hide Home's 'Start a run' box in guest mode | ⬜ not started | — | Add a mode flag and hide the form. |
-| Item 3 panel: past runs reachable from a Runs entry in the bottom bar | 🟡 partial | main + feat/subgoal | In guest mode, point it at a runs list without the form, and list guest runs (listRuns reads runsDir only, manager.ts:84-105). |
-| Item 3 panel: host mode keeps Home and the start box | ✅ done | main + feat/subgoal | Guard it once the guest flag exists. |
-| Item 3 trigger: entering is easy and needs no approval | ⬜ not started | — | Comes with enter_module_mode. |
-| Item 3 trigger: only the user can leave the mode | ⬜ not started | — | Add a mode flag that only /modules off or the panel clears, persisted across turns and reloads. |
-| Item 3 trigger: a harness-side tripwire (suggest the mode on the second file edited outside it) | 🟡 partial | main + feat/subgoal | Decide suggest or force, and calls or distinct edited files. In guest chat a 2-call cap would push short requests into module mode. Point the tripwire at enter_module_mode. |
-| Item 3 must: Checkpointer.restore limited to agent-changed paths, asking when the user changed them too | ⬜ not started | — | Use path-limited checkout plus deletion of files the agent created. Detect user changes and ask first. Add tests with a dirty user file. |
-| Item 3 must: split prompt.ts into a short trigger text and the active protocol; drop 'required for every task' | 🟡 partial | feat/subgoal | Write the trigger text, move the protocol into the tool result, fix subgoal design.md §3, and re-record compliance. |
-| Item 3 must: 'before module mode' segment backfilled from the session, with a baseline at the first edit | ⬜ not started | — | Backfill from ctx.sessionManager.getBranch() and take a baseline at the first edit through a dormant tool_call hook. |
-| Item 3 must: terminal and panel controls with the extension as sole arbiter | ⬜ not started | — | Move the gate into the extension, add /modules continue\|stop\|status, record terminal input as interventions, and test the races. |
-| Item 3 open: build Claude Code / Codex, or describe the mapping in the report | 🟡 partial | main + feat/subgoal | Decide (the review recommends describe), then move the table and its caveats into the final report. |
+| Item                                                                                                           | Status         | Where               | What is left                                                                                                                                                                 |
+| -------------------------------------------------------------------------------------------------------------- | -------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Item 3: own always-present entry tool enter_module_mode (pi first)                                             | ⬜ not started | —                   | Write the tool, a session mode flag and a goal argument. Reconcile it with subgoal's triage and 2-call cap. Take the goal from the enter call, not from the first prompt.    |
+| Item 3: dormant state (defaultActive:false, no protocol in the system prompt)                                  | ⬜ not started | —                   | Register the module tools inactive, inject only the trigger text, and measure the dormant token cost.                                                                        |
+| Item 3: on entry, setActiveTools turns on the module tools and the protocol returns as the tool result         | ⬜ not started | —                   | Implement this in enter_module_mode.execute, keep the mode across turns, and add a faux test.                                                                                |
+| Item 3: extension starts the panel server (127.0.0.1 plus token) and opens the browser                         | ⬜ not started | —                   | Build an in-extension server fed by the extension's events, with a token, serving the built web app, and open ?run=<id>.                                                     |
+| Item 3: plan_modules holds at the after-plan boundary (plan overview)                                          | 🟡 partial     | main + feat/subgoal | Build a gate inside the extension for guest mode. Decide whether the BFS calls' cost and latency are acceptable before the hold.                                             |
+| Item 3: correction via sendUserMessage(...,{deliverAs:'steer'}), Stop via ctx.abort()                          | 🟡 partial     | main + feat/subgoal | Wire the guest controls inside the extension and track delivery. Fix known.note-queue first.                                                                                 |
+| Item 3: /vcm-redo command dispatched via sendUserMessage(expandPromptTemplates) for a true rewind              | ⬜ not started | —                   | Register the command, then restore with path limits, navigateTree, invalidate and re-prompt, and dispatch it from the panel.                                                 |
+| Item 3: install with pi install (pi package)                                                                   | ⬜ not started | —                   | Add the pi manifest and bundled web assets. Test pi install and document it.                                                                                                 |
+| Item 3: force or forbid the mode with /modules, --modules or a shortcut                                        | ⬜ not started | —                   | Add the flag, the command (on/off/continue/stop/status) and session state.                                                                                                   |
+| Item 3 panel: open straight into the Modules view of the new run                                               | 🟡 partial     | main + feat/subgoal | Open it on entry, with the token and a guest flag.                                                                                                                           |
+| Item 3 panel: hide Home's 'Start a run' box in guest mode                                                      | ⬜ not started | —                   | Add a mode flag and hide the form.                                                                                                                                           |
+| Item 3 panel: past runs reachable from a Runs entry in the bottom bar                                          | 🟡 partial     | main + feat/subgoal | In guest mode, point it at a runs list without the form, and list guest runs (listRuns reads runsDir only, manager.ts:84-105).                                               |
+| Item 3 panel: host mode keeps Home and the start box                                                           | ✅ done        | main + feat/subgoal | Guard it once the guest flag exists.                                                                                                                                         |
+| Item 3 trigger: entering is easy and needs no approval                                                         | ⬜ not started | —                   | Comes with enter_module_mode.                                                                                                                                                |
+| Item 3 trigger: only the user can leave the mode                                                               | ⬜ not started | —                   | Add a mode flag that only /modules off or the panel clears, persisted across turns and reloads.                                                                              |
+| Item 3 trigger: a harness-side tripwire (suggest the mode on the second file edited outside it)                | 🟡 partial     | main + feat/subgoal | Decide suggest or force, and calls or distinct edited files. In guest chat a 2-call cap would push short requests into module mode. Point the tripwire at enter_module_mode. |
+| Item 3 must: Checkpointer.restore limited to agent-changed paths, asking when the user changed them too        | ⬜ not started | —                   | Use path-limited checkout plus deletion of files the agent created. Detect user changes and ask first. Add tests with a dirty user file.                                     |
+| Item 3 must: split prompt.ts into a short trigger text and the active protocol; drop 'required for every task' | 🟡 partial     | feat/subgoal        | Write the trigger text, move the protocol into the tool result, fix subgoal design.md §3, and re-record compliance.                                                          |
+| Item 3 must: 'before module mode' segment backfilled from the session, with a baseline at the first edit       | ⬜ not started | —                   | Backfill from ctx.sessionManager.getBranch() and take a baseline at the first edit through a dormant tool_call hook.                                                         |
+| Item 3 must: terminal and panel controls with the extension as sole arbiter                                    | ⬜ not started | —                   | Move the gate into the extension, add /modules continue\|stop\|status, record terminal input as interventions, and test the races.                                           |
+| Item 3 open: build Claude Code / Codex, or describe the mapping in the report                                  | 🟡 partial     | main + feat/subgoal | Decide (the review recommends describe), then move the table and its caveats into the final report.                                                                          |
 
 ## Item 4 · Evaluation
 
-| Item | Status | Where | What is left |
-|---|---|---|---|
-| Item 4: task-accuracy baseline, same model and tasks with vs without the protocol | 🟡 partial | main + feat/subgoal | Add a no-extension arm (record.ts --no-modules, and a second Harbor agent). Pick one protocol version. Run both arms on one fixed task list. |
-| Item 4 metric: hidden-test pass rate | 🟡 partial | main + feat/subgoal | Batch over the tasks with N repeats per arm and aggregate the pass rate with CIs. |
-| Item 4 metric: regressions | 🟡 partial | main + feat/subgoal | Copy the original tests over the workspace, require exit code 0, and report regressions separately. |
-| Item 4 metrics: cost and tokens | 🟡 partial | main + feat/subgoal | Count planning and repair usage, and save one record per run. |
-| Item 4 metric: wall-clock time | 🟡 partial | main + feat/subgoal | Add agent time to the benchmark output and aggregate per arm. |
-| Item 4: baseline run and reported | ⬜ not started | — | Choose the tasks and N, run both arms, and write it up. |
-| Item 4 part 2: UX comparison against Claude Code / Codex | ⬜ not started | — | Agree which framing holds and record it. |
-| Option A: CC/Codex-styled transcript replicas over the same traces | ⬜ not started | — | Build them under §6.3 if chosen. |
-| Option B: real Claude Code and Codex live on the same tasks | ⬜ not started | — | If chosen, use prompt_override and file_overlay seeds only. |
-| Option C: A plus a few live B sessions | ⬜ not started | — | Depends on A and B. |
-| Item 4 open: choose A/B/C; keep the Log view as a controlled condition? | 🟡 partial | main + feat/subgoal | Write the decision into next-steps.md and design.md §9. |
-| Metrics: time to detect/localize a seeded bug, detection rate | ⬜ not started | — | Lock probe points, log answers with timestamps, and annotate where each seed surfaced. |
-| Metrics: comprehension questions | ⬜ not started | — | See study.probes. |
-| Metrics: intervention success (RQ3) | ⬜ not started | — | Depends on appendix.fork. Realistically cut. |
-| Metrics: trust calibration | ⬜ not started | — | Define it (confidence vs correctness per probe) or drop it. |
-| Item 4 open: participants and design given the timeline | 🟡 partial | main + feat/subgoal | Cut to 1–2 informal walkthroughs reported as feasibility. |
-| Item 4 open: IRB status (email course staff) | ⬜ not started | — | Email staff before any walkthrough data is reported. |
-| Item 4 open: offline trigger evaluation (~40 prompts, precision/recall) | ⬜ not started | — | Only if guest mode is evaluated. Cut. |
+| Item                                                                              | Status         | Where               | What is left                                                                                                                                 |
+| --------------------------------------------------------------------------------- | -------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Item 4: task-accuracy baseline, same model and tasks with vs without the protocol | 🟡 partial     | main + feat/subgoal | Add a no-extension arm (record.ts --no-modules, and a second Harbor agent). Pick one protocol version. Run both arms on one fixed task list. |
+| Item 4 metric: hidden-test pass rate                                              | 🟡 partial     | main + feat/subgoal | Batch over the tasks with N repeats per arm and aggregate the pass rate with CIs.                                                            |
+| Item 4 metric: regressions                                                        | 🟡 partial     | main + feat/subgoal | Copy the original tests over the workspace, require exit code 0, and report regressions separately.                                          |
+| Item 4 metrics: cost and tokens                                                   | 🟡 partial     | main + feat/subgoal | Count planning and repair usage, and save one record per run.                                                                                |
+| Item 4 metric: wall-clock time                                                    | 🟡 partial     | main + feat/subgoal | Add agent time to the benchmark output and aggregate per arm.                                                                                |
+| Item 4: baseline run and reported                                                 | ⬜ not started | —                   | Choose the tasks and N, run both arms, and write it up.                                                                                      |
+| Item 4 part 2: UX comparison against Claude Code / Codex                          | ⬜ not started | —                   | Agree which framing holds and record it.                                                                                                     |
+| Option A: CC/Codex-styled transcript replicas over the same traces                | ⬜ not started | —                   | Build them under §6.3 if chosen.                                                                                                             |
+| Option B: real Claude Code and Codex live on the same tasks                       | ⬜ not started | —                   | If chosen, use prompt_override and file_overlay seeds only.                                                                                  |
+| Option C: A plus a few live B sessions                                            | ⬜ not started | —                   | Depends on A and B.                                                                                                                          |
+| Item 4 open: choose A/B/C; keep the Log view as a controlled condition?           | 🟡 partial     | main + feat/subgoal | Write the decision into next-steps.md and design.md §9.                                                                                      |
+| Metrics: time to detect/localize a seeded bug, detection rate                     | ⬜ not started | —                   | Lock probe points, log answers with timestamps, and annotate where each seed surfaced.                                                       |
+| Metrics: comprehension questions                                                  | ⬜ not started | —                   | See study.probes.                                                                                                                            |
+| Metrics: intervention success (RQ3)                                               | ⬜ not started | —                   | Depends on appendix.fork. Realistically cut.                                                                                                 |
+| Metrics: trust calibration                                                        | ⬜ not started | —                   | Define it (confidence vs correctness per probe) or drop it.                                                                                  |
+| Item 4 open: participants and design given the timeline                           | 🟡 partial     | main + feat/subgoal | Cut to 1–2 informal walkthroughs reported as feasibility.                                                                                    |
+| Item 4 open: IRB status (email course staff)                                      | ⬜ not started | —                   | Email staff before any walkthrough data is reported.                                                                                         |
+| Item 4 open: offline trigger evaluation (~40 prompts, precision/recall)           | ⬜ not started | —                   | Only if guest mode is evaluated. Cut.                                                                                                        |
 
 ## Milestone open items
 
-| Item | Status | Where | What is left |
-|---|---|---|---|
-| Milestone 7: 2 pilot tasks from public Python repos with hidden tests | 🟡 partial | feat/subgoal | Curate 2 tasks/<id>, or adopt chosen SWE-bench instances and make their traces openable. |
-| Milestone 7: a subtler seeded failure that the strong model falls for | ⬜ not started | — | Design and verify one, for example a read_rewrite of an API detail. |
-| Milestone 8: protocol compliance for 2–3 models | ⬜ not started | — | Run record.ts for 2–3 models × tasks × 2 and save a table, on the protocol version that will be merged. |
-| Milestone 8: 1–2 informal walkthroughs with timing and notes | ⬜ not started | — | Write a short script and run 1–2 classmates. |
-| Milestone stretch: revise/rewind demonstrated live on one task | ✅ done | main + feat/subgoal | None. |
-| Milestone stretch: recorded file-dependency edges | 🟡 partial | main + feat/subgoal | Same as appendix.file-arcs. |
-| Milestone stretch: run_tests tool (design Q5) | ⬜ not started | — | Cut. Bash parsing works. |
-| Milestone report | ✅ done | feat/subgoal | Merge it to main if it is the submitted version. Its next-steps list (line 129) should match next-steps.md. |
+| Item                                                                  | Status         | Where               | What is left                                                                                                |
+| --------------------------------------------------------------------- | -------------- | ------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Milestone 7: 2 pilot tasks from public Python repos with hidden tests | 🟡 partial     | feat/subgoal        | Curate 2 tasks/<id>, or adopt chosen SWE-bench instances and make their traces openable.                    |
+| Milestone 7: a subtler seeded failure that the strong model falls for | ⬜ not started | —                   | Design and verify one, for example a read_rewrite of an API detail.                                         |
+| Milestone 8: protocol compliance for 2–3 models                       | ⬜ not started | —                   | Run record.ts for 2–3 models × tasks × 2 and save a table, on the protocol version that will be merged.     |
+| Milestone 8: 1–2 informal walkthroughs with timing and notes          | ⬜ not started | —                   | Write a short script and run 1–2 classmates.                                                                |
+| Milestone stretch: revise/rewind demonstrated live on one task        | ✅ done        | main + feat/subgoal | None.                                                                                                       |
+| Milestone stretch: recorded file-dependency edges                     | 🟡 partial     | main + feat/subgoal | Same as appendix.file-arcs.                                                                                 |
+| Milestone stretch: run_tests tool (design Q5)                         | ⬜ not started | —                   | Cut. Bash parsing works.                                                                                    |
+| Milestone report                                                      | ✅ done        | feat/subgoal        | Merge it to main if it is the submitted version. Its next-steps list (line 129) should match next-steps.md. |
 
 ## Study materials
 
-| Item | Status | Where | What is left |
-|---|---|---|---|
-| study/protocol.md: session script | ⬜ not started | — | Write it to match the chosen conditions. |
-| study/probes.md: probe questions per trace and probe point | ⬜ not started | — | Write probes and answer keys for the chosen traces. |
-| study/rubric.md: scoring rubric, double-coded subset | ⬜ not started | — | Write after the pilot, or cut. |
-| study/consent.md once IRB is settled | ⬜ not started | — | Ask about IRB, then write it. |
-| Questionnaires: SUS and NASA-TLX (also next-steps metric 'workload') | ⬜ not started | — | Add them only if a real session runs. Keep participant data out of the repo. |
+| Item                                                                 | Status         | Where | What is left                                                                 |
+| -------------------------------------------------------------------- | -------------- | ----- | ---------------------------------------------------------------------------- |
+| study/protocol.md: session script                                    | ⬜ not started | —     | Write it to match the chosen conditions.                                     |
+| study/probes.md: probe questions per trace and probe point           | ⬜ not started | —     | Write probes and answer keys for the chosen traces.                          |
+| study/rubric.md: scoring rubric, double-coded subset                 | ⬜ not started | —     | Write after the pilot, or cut.                                               |
+| study/consent.md once IRB is settled                                 | ⬜ not started | —     | Ask about IRB, then write it.                                                |
+| Questionnaires: SUS and NASA-TLX (also next-steps metric 'workload') | ⬜ not started | —     | Add them only if a real session runs. Keep participant data out of the repo. |
 
 ## Analysis
 
-| Item | Status | Where | What is left |
-|---|---|---|---|
-| analysis/load.py: traces into tables | ⬜ not started | — | uv init, then write the loader, handling the subgoal tree plan events if merged. |
-| Protocol compliance per run (% assigned, plan revisions, actions per module) | 🟡 partial | main + feat/subgoal | Compute it from saved traces so tables can be rebuilt without re-running models. |
-| Study analysis: mixed-effects models, bootstrap CIs, plan fixed in advance | ⬜ not started | — | Reconcile, or cut for the course deadline. |
+| Item                                                                         | Status         | Where               | What is left                                                                     |
+| ---------------------------------------------------------------------------- | -------------- | ------------------- | -------------------------------------------------------------------------------- |
+| analysis/load.py: traces into tables                                         | ⬜ not started | —                   | uv init, then write the loader, handling the subgoal tree plan events if merged. |
+| Protocol compliance per run (% assigned, plan revisions, actions per module) | 🟡 partial     | main + feat/subgoal | Compute it from saved traces so tables can be rebuilt without re-running models. |
+| Study analysis: mixed-effects models, bootstrap CIs, plan fixed in advance   | ⬜ not started | —                   | Reconcile, or cut for the course deadline.                                       |
 
 ## Item 5 · Summary page
 
-| Item | Status | Where | What is left |
-|---|---|---|---|
-| Item 5 Now: plan overview branch landed | ✅ done | main + feat/subgoal | Update next-steps.md, which still calls it a branch. |
-| Item 5: summary opens when the run ends and works in replay | 🟡 partial | main + feat/subgoal | Decide page or card. Open it at run end even if a module is pinned. |
-| Item 5 top level: final plan | 🟡 partial | main + feat/subgoal | Put the plan version, re-plans and user edits into the summary. Choose flat list or tree. |
-| Item 5 top level: each module's outcome | 🟡 partial | main + feat/subgoal | Add a per-module list: status, finish summary, attempts and redos, dropped modules. |
-| Item 5 top level: flags | ✅ done | main + feat/subgoal | Keep in whatever layout is chosen. |
-| Item 5 top level: tests, verified vs claimed | 🟡 partial | main + feat/subgoal | Add a whole-run tests section and fix the verified attribution first. |
-| Item 5 top level: interventions | ⬜ not started | — | List them with delivered/undelivered status and links. |
-| Item 5 top level: files touched and the dependencies between them | 🟡 partial | main + feat/subgoal | Add the dependency map from 2.prereq.file-deps. |
-| Item 5: drill from the summary into module, steps and diffs, then a step | 🟡 partial | main + feat/subgoal | Add module entries in the summary and a way back. |
-| Item 5 open: equivalent end summary in the Log view | ⬜ not started | — | Decide whether the summary is part of the manipulation, then add a Log block or update design.md. |
-| Item 5 open: separate page or expanded card | ⬜ not started | — | Decide and record it. |
-| Item 5 open: module graph, file map, or both | ⬜ not started | — | Decide, then build. |
+| Item                                                                     | Status         | Where               | What is left                                                                                      |
+| ------------------------------------------------------------------------ | -------------- | ------------------- | ------------------------------------------------------------------------------------------------- |
+| Item 5 Now: plan overview branch landed                                  | ✅ done        | main + feat/subgoal | Update next-steps.md, which still calls it a branch.                                              |
+| Item 5: summary opens when the run ends and works in replay              | 🟡 partial     | main + feat/subgoal | Decide page or card. Open it at run end even if a module is pinned.                               |
+| Item 5 top level: final plan                                             | 🟡 partial     | main + feat/subgoal | Put the plan version, re-plans and user edits into the summary. Choose flat list or tree.         |
+| Item 5 top level: each module's outcome                                  | 🟡 partial     | main + feat/subgoal | Add a per-module list: status, finish summary, attempts and redos, dropped modules.               |
+| Item 5 top level: flags                                                  | ✅ done        | main + feat/subgoal | Keep in whatever layout is chosen.                                                                |
+| Item 5 top level: tests, verified vs claimed                             | 🟡 partial     | main + feat/subgoal | Add a whole-run tests section and fix the verified attribution first.                             |
+| Item 5 top level: interventions                                          | ⬜ not started | —                   | List them with delivered/undelivered status and links.                                            |
+| Item 5 top level: files touched and the dependencies between them        | 🟡 partial     | main + feat/subgoal | Add the dependency map from 2.prereq.file-deps.                                                   |
+| Item 5: drill from the summary into module, steps and diffs, then a step | 🟡 partial     | main + feat/subgoal | Add module entries in the summary and a way back.                                                 |
+| Item 5 open: equivalent end summary in the Log view                      | ⬜ not started | —                   | Decide whether the summary is part of the manipulation, then add a Log block or update design.md. |
+| Item 5 open: separate page or expanded card                              | ⬜ not started | —                   | Decide and record it.                                                                             |
+| Item 5 open: module graph, file map, or both                             | ⬜ not started | —                   | Decide, then build.                                                                               |
 
 ## Item 6 · Code-block detail
 
-| Item | Status | Where | What is left |
-|---|---|---|---|
-| Item 6: live diff snippets in the running module's steps | 🟡 partial | main + feat/subgoal | Show snippets inline when an action ends. Give writes a real diff. Choose a per-step cap. |
-| Item 6: map hunks to the enclosing def/class (ast or tree-sitter; includes the open question on symbol extraction) | ⬜ not started | — | Choose ast or tree-sitter and where it runs (the server has the checkpoints). Cheap first step: write '*.py diff=python' into the shadow repo's info/attributes. |
-| Item 6: group changes in the card as 'symbol -> hunks' | ⬜ not started | — | Add symbol groups to FileView and ActView, and render them. |
-| Item 6 open: step list, a new tab, or both | ⬜ not started | — | Decide, and freeze before recording study traces. |
-| Item 6 open (summary table): how much fits in the card | ⬜ not started | — | Set the limits for symbol groups and inline snippets per step and per card. |
-| Item 6 open: bash-made edits (diff the checkpoint instead) | 🟡 partial | main + feat/subgoal | Add per-step diffs after bash commands that write files (writesFiles), attached to that action. |
-| Item 6 open: the Log view needs the same detail | 🟡 partial | main + feat/subgoal | Keep new detail in the shared StepDetail and ActView. |
+| Item                                                                                                               | Status         | Where               | What is left                                                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------ | -------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Item 6: live diff snippets in the running module's steps                                                           | 🟡 partial     | main + feat/subgoal | Show snippets inline when an action ends. Give writes a real diff. Choose a per-step cap.                                                                        |
+| Item 6: map hunks to the enclosing def/class (ast or tree-sitter; includes the open question on symbol extraction) | ⬜ not started | —                   | Choose ast or tree-sitter and where it runs (the server has the checkpoints). Cheap first step: write '*.py diff=python' into the shadow repo's info/attributes. |
+| Item 6: group changes in the card as 'symbol -> hunks'                                                             | ⬜ not started | —                   | Add symbol groups to FileView and ActView, and render them.                                                                                                      |
+| Item 6 open: step list, a new tab, or both                                                                         | ⬜ not started | —                   | Decide, and freeze before recording study traces.                                                                                                                |
+| Item 6 open (summary table): how much fits in the card                                                             | ⬜ not started | —                   | Set the limits for symbol groups and inline snippets per step and per card.                                                                                      |
+| Item 6 open: bash-made edits (diff the checkpoint instead)                                                         | 🟡 partial     | main + feat/subgoal | Add per-step diffs after bash commands that write files (writesFiles), attached to that action.                                                                  |
+| Item 6 open: the Log view needs the same detail                                                                    | 🟡 partial     | main + feat/subgoal | Keep new detail in the shared StepDetail and ActView.                                                                                                            |
 
 ## Known issues
 
-| Item | Status | Where | What is left |
-|---|---|---|---|
-| Known: boundary-stop batch fix ('not committed') | ✅ done | main + feat/subgoal | Fix the stale wording in next-steps.md. |
-| Known side effect: empty 'error' assistant message after a stopped batch | ⬜ not started | — | Accepted. Handle it only for TUI and guest hosts. |
-| Known side effect: a skipped sibling gets 'No result provided' | ⬜ not started | — | Decide whether to pre-fill results. |
-| Known side effect: messages queued during the hold land out of place (SDK host) | ⬜ not started | — | Fix together with known.note-queue. |
-| Known OPEN: a held note followed by Stop or Redo is marked delivered; the queue is never cleared | ⬜ not started | — | Call session.clearQueue() on stop, revise and editGoal. Keep cleared notes undelivered or carry them explicitly. Add server tests. |
+| Item                                                                                             | Status         | Where               | What is left                                                                                                                       |
+| ------------------------------------------------------------------------------------------------ | -------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Known: boundary-stop batch fix ('not committed')                                                 | ✅ done        | main + feat/subgoal | Fix the stale wording in next-steps.md.                                                                                            |
+| Known side effect: empty 'error' assistant message after a stopped batch                         | ⬜ not started | —                   | Accepted. Handle it only for TUI and guest hosts.                                                                                  |
+| Known side effect: a skipped sibling gets 'No result provided'                                   | ⬜ not started | —                   | Decide whether to pre-fill results.                                                                                                |
+| Known side effect: messages queued during the hold land out of place (SDK host)                  | ⬜ not started | —                   | Fix together with known.note-queue.                                                                                                |
+| Known OPEN: a held note followed by Stop or Redo is marked delivered; the queue is never cleared | ⬜ not started | —                   | Call session.clearQueue() on stop, revise and editGoal. Keep cleared notes undelivered or carry them explicitly. Add server tests. |
 
 ## Appendix
 
-| Item | Status | Where | What is left |
-|---|---|---|---|
-| Appendix: require validation, and evidence per criterion on finish | 🟡 partial | feat/subgoal | Make validation required with no placeholders. Reject finish_module when a criterion lacks evidence, naming it in error.message. |
-| Appendix validator: reject unknown and self dependencies | 🟡 partial | feat/subgoal | Give self dependencies their own message, add tests, and merge. |
-| Appendix validator: reject cycles | ✅ done | feat/subgoal | Merge. Name the modules in the message and add a live-plan test. |
-| Appendix validator: her splitting rules | 🟡 partial | feat/subgoal | Decide whether to adopt it, given the extra uncounted cost and the protocol change. Optionally add semantic checks. |
-| Appendix validator: reason in error.message | ✅ done | feat/subgoal | Merge. Add a test that the agent sees the message. |
-| Appendix checkpoint: snapshot before a redo | ⬜ not started | — | Take a pre-redo snapshot and record it as the discarded attempt's end state. |
-| Appendix checkpoint: close attempts still open at run end | ⬜ not started | — | In endRun and stop, end active attempts with a final checkpoint and diff. |
-| Appendix checkpoint: do not depend on the task's .gitignore | ⬜ not started | — | Snapshot with ignore rules off (-c core.excludesFile= plus --force, or an explicit list), and clean files the agent created in ignored paths. |
-| Appendix: real file dependency arcs in the views | ⬜ not started | — | Draw recorded arcs with evidence paths in both views, after 2.prereq.file-deps. |
-| Server hardening: bind 127.0.0.1 (also item 3 must-change) | ⬜ not started | — | One-line fix, plus an optional VCM_HOST. |
-| Server hardening: check Host/Origin (also item 3 must-change) | ⬜ not started | — | Allowlist Host and Origin, require application/json, validate run ids, and add the guest token. |
-| Server hardening: limit request bodies | ⬜ not started | — | Cap the body (413) and set a small maxPayload. |
-| Server hardening: shut down cleanly | ⬜ not started | — | On a signal: stop runs, close attempts, end traces, dispose sessions, close WS and HTTP. |
-| Appendix (later): fork a run from a recorded state (RQ3 matched-state) | ⬜ not started | — | Copy the session file and a checkpoint into a new run and resume it. Cut for the deadline. |
-| Appendix (later): a redo preview | ❔ unclear | main + feat/subgoal | Confirm the meaning. The likely meaning is a dry run of a selective redo or repair, showing which modules re-run, which are kept and what happens to files, before it is applied. |
+| Item                                                                   | Status         | Where               | What is left                                                                                                                                                                      |
+| ---------------------------------------------------------------------- | -------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Appendix: require validation, and evidence per criterion on finish     | 🟡 partial     | feat/subgoal        | Make validation required with no placeholders. Reject finish_module when a criterion lacks evidence, naming it in error.message.                                                  |
+| Appendix validator: reject unknown and self dependencies               | 🟡 partial     | feat/subgoal        | Give self dependencies their own message, add tests, and merge.                                                                                                                   |
+| Appendix validator: reject cycles                                      | ✅ done        | feat/subgoal        | Merge. Name the modules in the message and add a live-plan test.                                                                                                                  |
+| Appendix validator: her splitting rules                                | 🟡 partial     | feat/subgoal        | Decide whether to adopt it, given the extra uncounted cost and the protocol change. Optionally add semantic checks.                                                               |
+| Appendix validator: reason in error.message                            | ✅ done        | feat/subgoal        | Merge. Add a test that the agent sees the message.                                                                                                                                |
+| Appendix checkpoint: snapshot before a redo                            | ⬜ not started | —                   | Take a pre-redo snapshot and record it as the discarded attempt's end state.                                                                                                      |
+| Appendix checkpoint: close attempts still open at run end              | ⬜ not started | —                   | In endRun and stop, end active attempts with a final checkpoint and diff.                                                                                                         |
+| Appendix checkpoint: do not depend on the task's .gitignore            | ⬜ not started | —                   | Snapshot with ignore rules off (-c core.excludesFile= plus --force, or an explicit list), and clean files the agent created in ignored paths.                                     |
+| Appendix: real file dependency arcs in the views                       | ⬜ not started | —                   | Draw recorded arcs with evidence paths in both views, after 2.prereq.file-deps.                                                                                                   |
+| Server hardening: bind 127.0.0.1 (also item 3 must-change)             | ⬜ not started | —                   | One-line fix, plus an optional VCM_HOST.                                                                                                                                          |
+| Server hardening: check Host/Origin (also item 3 must-change)          | ⬜ not started | —                   | Allowlist Host and Origin, require application/json, validate run ids, and add the guest token.                                                                                   |
+| Server hardening: limit request bodies                                 | ⬜ not started | —                   | Cap the body (413) and set a small maxPayload.                                                                                                                                    |
+| Server hardening: shut down cleanly                                    | ⬜ not started | —                   | On a signal: stop runs, close attempts, end traces, dispose sessions, close WS and HTTP.                                                                                          |
+| Appendix (later): fork a run from a recorded state (RQ3 matched-state) | ⬜ not started | —                   | Copy the session file and a checkpoint into a new run and resume it. Cut for the deadline.                                                                                        |
+| Appendix (later): a redo preview                                       | ❔ unclear     | main + feat/subgoal | Confirm the meaning. The likely meaning is a dry run of a selective redo or repair, showing which modules re-run, which are kept and what happens to files, before it is applied. |
 
 ## Plan constraints
 
-| Item | Status | Where | What is left |
-|---|---|---|---|
-| Plan constraint: finish protocol-changing items, and freeze items 1/5/6, before recording study traces | ⬜ not started | — | Pick the protocol (merge subgoal or not), then record and freeze the traces used for walkthroughs and the baseline. |
+| Item                                                                                                   | Status         | Where | What is left                                                                                                        |
+| ------------------------------------------------------------------------------------------------------ | -------------- | ----- | ------------------------------------------------------------------------------------------------------------------- |
+| Plan constraint: finish protocol-changing items, and freeze items 1/5/6, before recording study traces | ⬜ not started | —     | Pick the protocol (merge subgoal or not), then record and freeze the traces used for walkthroughs and the baseline. |
 
 ## Tasks
 
-| Item | Status | Where | What is left |
-|---|---|---|---|
-| tasks/README: check that the untouched repo fails the hidden tests and a reference solution passes | ⬜ not started | — | Commit a reference solution and a check script for every task used in the baseline. |
+| Item                                                                                               | Status         | Where | What is left                                                                        |
+| -------------------------------------------------------------------------------------------------- | -------------- | ----- | ----------------------------------------------------------------------------------- |
+| tasks/README: check that the untouched repo fails the hidden tests and a reference solution passes | ⬜ not started | —     | Commit a reference solution and a check script for every task used in the baseline. |
 
 ## Evidence
 
@@ -318,4 +318,4 @@ Each item's file:line evidence, by id:
 - WHERE normalized: features from before the merge base that are unchanged on subgoal are marked 'both' instead of 'main'. Affected ids: 6.plan.live, 6.open.bash-edits, 6.open.log-parity, 2.prereq.file-deps, 3.controls, 3.open.other-harnesses, 4.1.time, analysis.compliance, and 5.page/5.module-outcomes/5.flags/5.tests-verified-vs-claimed/5.files-and-dependencies/5.drill-down. 'subgoal' now means only on the unmerged branch.
 - Deduplicated: 3.must.server-bind-origin merged into appendix.server-hardening.bind and .host-origin; 4.metrics.nasa-tlx merged into study.questionnaires; 6.open.symbol-extraction merged into 6.plan.grouping.
 - appendix.server-hardening.host-origin evidence: the WS subscribe message also passes an unvalidated runId into manager.trace (main main.ts:89), so the path issue exists over WS as well as HTTP.
-- Everything else checked against the cited code held. Done and partial items I re-read at the cited lines: 6.plan.live, 6.open.bash-edits, 6.open.log-parity, all item 2 partials, appendix.validator.*, 3.after-plan-hold, 3.controls, 3.panel-entry.*, 4.1.*, milestone.7.public-tasks, analysis.compliance, 5.*, known.boundary-stop-fix (e0db0b8 is an ancestor of both refs). Not-started items I spot-checked with my own greps on both refs: thinking, guest APIs, clearQueue, listen host/verifyClient/maxPayload/signals, study/ and analysis/ files, ast/tree-sitter, fork/matched-state, trust/calibrat, run_tests.
+- Everything else checked against the cited code held. Done and partial items I re-read at the cited lines: 6.plan.live, 6.open.bash-edits, 6.open.log-parity, all item 2 partials, appendix.validator._, 3.after-plan-hold, 3.controls, 3.panel-entry._, 4.1._, milestone.7.public-tasks, analysis.compliance, 5._, known.boundary-stop-fix (e0db0b8 is an ancestor of both refs). Not-started items I spot-checked with my own greps on both refs: thinking, guest APIs, clearQueue, listen host/verifyClient/maxPayload/signals, study/ and analysis/ files, ast/tree-sitter, fork/matched-state, trust/calibrat, run_tests.

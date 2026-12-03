@@ -16,11 +16,17 @@ Nothing here is implemented yet unless it says so. Each item quotes the original
   - the plan overview (bde9da7);
   - five skins: Vaporwave plus PRs #3–#6;
   - the skin hooks' server snapshot (#2);
-  - Now-bar popovers kept inside the window (#8).
+  - Now-bar popovers kept inside the window (#8);
+  - the start-screen skin chooser (#10);
+  - the expanded run summary in both views (#11) and its module map (#14);
+  - the five skins' styling of the goal UI (#12);
+  - frontend fixes (#13);
+  - the study harness (#15).
 - **Not merged:** `feat/subgoal` adds hierarchical goal planning, goal repair (a dependsOn-only
   version of item 2), plan validation, the Harbor SWE-bench evaluation and the midway report. It
   also changes the protocol: BFS planning, the module gate on by default, and two direct calls
-  before a plan. PR #7 against it fixes the goal UI.
+  before a plan. PR #7 against it fixes the goal UI and adds the goal tree to the Log view.
+  Branch `merge/subgoal-main` already resolves its conflicts with today's main.
 
 Terms used below:
 
@@ -48,9 +54,13 @@ Status on 12-03, from [plan-status.md](plan-status.md):
 - **Item 2:** partly covered by `feat/subgoal`'s goal repair. It decides what is affected from
   `dependsOn` only and keeps the files.
 - **Item 3:** not started, apart from what host mode already has.
-- **Item 4:** the with-protocol arm exists (the Harbor eval and `record.ts`). The no-protocol arm, the
-  study materials and the analysis are not started.
-- **Item 5:** a summary card exists, and its expansion is in progress (week-plan B-summary-*).
+- **Item 4:** the with-protocol arm exists (the Harbor eval and `record.ts`). The study harness is
+  done (#15; design.md §9.1). The no-protocol arm, the study materials and the analysis are not
+  started.
+- **Item 5:** done as an expanded summary card (#11, #14; design.md §6.1, §6.2, §6.3). It has an
+  outcome line, a module map, each module's outcome, interventions, dependencies, flags and the
+  files. Each module drills down to its card, and a Run summary button leads back. The Log ends
+  with the same facts in its own rows.
 - **Item 6:** per-action diffs exist. Live snippets and symbol grouping are not started.
 
 Suggested order: decide item 4 first, because it decides what the study needs. Then items 1, 5
