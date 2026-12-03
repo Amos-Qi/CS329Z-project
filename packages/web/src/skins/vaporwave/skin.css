@@ -41,6 +41,8 @@
 	--primary: rgba(1, 205, 254, 0.12);
 	--btn2-fg: #8ae9ff;
 	--btn2-border: rgba(1, 205, 254, 0.55);
+	/* a goal breadcrumb's edge: the secondary button's, made 3:1 or more on --card in light */
+	--crumb-edge: var(--btn2-border);
 	--ok: #05ffa1;
 	--ok-fg: #5dffc0;
 	--ok-soft: rgba(5, 255, 161, 0.14);
@@ -148,6 +150,7 @@
 	--primary: rgba(0, 136, 184, 0.1);
 	--btn2-fg: #005f82;
 	--btn2-border: rgba(0, 136, 184, 0.55);
+	--crumb-edge: #0088b8;
 	--ok: #00965f;
 	--ok-fg: #007a4d;
 	--ok-soft: rgba(0, 150, 95, 0.14);
@@ -256,6 +259,156 @@ body::after {
 }
 .ovb[aria-current="true"] {
 	box-shadow: inset 0 0 18px var(--act-soft);
+}
+
+/* ---------- Goal tree: the user's request in the overview, a goal's details in the card ---------- */
+/* the overview's level is an inset, as the boxes inside a card are: a darker well, one hairline */
+.ov-level {
+	background: var(--inset);
+}
+/* by day the well's tint, under a hovered row's --hair, takes the module rows' glyphs below 3:1 and their
+   ids below 4.5:1: the level keeps only its hairline, and its rows hover a step lighter than elsewhere
+   (glyphs 3.1:1 or more and ids 5.1:1, on the scanlines too) */
+[data-theme="light"] .ov-level {
+	background: transparent;
+}
+[data-theme="light"] :is(.ovb, .ov-root-select):not([aria-current="true"]):hover {
+	background: rgba(122, 47, 214, 0.07);
+}
+/* the request row takes the module rows' edges, so the current box keeps its width as it moves between
+   them; the label steps in instead, to start where the request's text and the rows' glyphs do */
+.ov-root-select {
+	width: 100%;
+	margin: 0 0 8px;
+}
+.ov-level-label {
+	padding-left: 11px;
+}
+/* a phone has no width for a frame inside the overview's frame: the rows get it back */
+@media (max-width: 768px) {
+	.ov-level {
+		padding: 0;
+		border: 0;
+		background: none;
+	}
+}
+/* the current goal glows from inside its --act edge, as the overview's current module does; a folder
+   row's id sits close to that edge, so its glow is tighter (the pink id keeps 4.5:1 in light) */
+.ov-root-select[aria-current="true"] {
+	box-shadow: inset 0 0 18px var(--act-soft);
+}
+.goal-folder-select[aria-current="true"] {
+	box-shadow: inset 0 0 12px var(--act-soft);
+}
+/* the ancestors read as a path: compact mono chips (the .btn.sm height) joined by a quiet slash. Each
+   chip but the last keeps the gap after it as its margin, with the slash in it, so a trail that wraps
+   ends its line with a slash (never starts one) */
+.goal-breadcrumbs {
+	gap: 6px 0;
+}
+.goal-breadcrumbs .btn {
+	position: relative;
+	height: 28px;
+	padding: 0 10px;
+	border-color: var(--crumb-edge);
+	font-family: var(--font-mono);
+	font-size: 12px;
+	letter-spacing: 0;
+}
+.goal-breadcrumbs > .btn:not(:last-child) {
+	margin-right: 18px;
+}
+/* The slash belongs to the gap, not the chip: it is drawn at the end of a box from the chip's middle,
+   which turns back about that middle as the chip lifts, tilts and snaps, on the chip's own timing, so it
+   stays still. (Empty alt text: the slash is drawn, never read into the link's name.) */
+.goal-breadcrumbs > .btn:not(:last-child)::before {
+	content: "/" / "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 50%;
+	width: calc(50% + 14.2px);
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	color: var(--muted-fg);
+	text-shadow: none;
+	transform-origin: 0 50%;
+	transition: inherit;
+	pointer-events: none;
+}
+.goal-breadcrumbs > .btn:hover::before {
+	translate: 0 2px;
+	rotate: 0.6deg;
+}
+.goal-breadcrumbs > .btn:not(:disabled):not([aria-disabled="true"]):active::before {
+	translate: -3px -3px;
+	rotate: 0deg;
+}
+/* the folder navigator: the evidence column's neon seam above it, and down each nested level */
+.goal-folders {
+	border-top: 1px solid transparent;
+	border-image: linear-gradient(90deg, var(--edge-a), var(--edge-b)) 1;
+}
+.goal-folders li > ul {
+	border-left: 1px solid transparent;
+	border-image: linear-gradient(180deg, var(--edge-a), var(--edge-b)) 1;
+}
+/* folder rows drift right on hover, as the card's other rows do; the heading's chevron lights up */
+.goal-folder-heading,
+.goal-folder-select {
+	transition: var(--float);
+}
+.goal-folder-heading {
+	font-weight: 700;
+}
+.goal-folder-heading:hover,
+.goal-folder-select:hover {
+	translate: 3px 0;
+}
+.goal-folder-heading .i {
+	transition: color 400ms var(--ease);
+}
+.goal-folder-heading:hover .i {
+	color: var(--accent-fg);
+}
+/* the folder heading is a toggle, as an .ib: it takes the buttons' glitch snap (down-right, the glow
+   drops and the label splits pink/cyan, so a press still shows with Motion off). The request and folder
+   rows are rows, as .ovb and the card's: they only drift and glow, and never press */
+.goal-folder-heading:active {
+	translate: 3px 3px;
+	box-shadow: none;
+	text-shadow:
+		-2px 0 var(--pink),
+		2px 0 var(--cyan);
+	transition-duration: 0s;
+}
+.goal-breadcrumbs .btn:not(:disabled):not([aria-disabled="true"]):active {
+	translate: 3px 3px;
+}
+/* forced colours draw every row's transparent edge and drop the fill and glow that mark the current
+   goal: the other rows lose their edge, the current one takes the system's Highlight, doubled */
+@media (forced-colors: active) {
+	.ovb:not([aria-current="true"]),
+	.ov-root-select:not([aria-current="true"]),
+	.goal-folder-select:not([aria-current="true"]),
+	.goal-folder-heading {
+		border-color: Canvas;
+	}
+	/* (the hover fill is forced away too: the edge comes back instead) */
+	:is(.ovb, .ov-root-select, .goal-folder-select):not([aria-current="true"]):hover,
+	.goal-folder-heading:hover {
+		border-color: CanvasText;
+	}
+	.ovb[aria-current="true"],
+	.ov-root-select[aria-current="true"],
+	.goal-folder-select[aria-current="true"] {
+		border-color: Highlight;
+	}
+	:is(.ovb, .ov-root-select, .goal-folder-select)[aria-current="true"]:not(:focus-visible) {
+		outline: 1px solid Highlight;
+		outline-offset: 0;
+	}
 }
 
 /* ---------- Vaporwave skin: surfaces, type, controls, motion ---------- */
@@ -982,9 +1135,20 @@ select.field option {
 	animation: drift-in 500ms var(--ease) backwards;
 	animation-delay: calc(var(--i, 0) * 70ms + 120ms);
 }
+/* the user's request leads them; a folder's rows drift in as it opens (and with the card). The row
+   drifts, not its li: a nested list is inside its parent's li, so two li that mount together would add
+   their drifts up */
+.ov-root-select {
+	animation: drift-in 500ms var(--ease) 50ms backwards;
+}
+.goal-folder-row {
+	animation: drift-in 500ms var(--ease) backwards;
+}
 .ov-ghost,
 .ov-ghost *,
-.ov-ghost .ovr {
+.ov-ghost .ovr,
+.ov-ghost .ov-root-select,
+.work > .card-ghost .goal-folder-row {
 	animation: none;
 }
 .home > :nth-child(2) {
