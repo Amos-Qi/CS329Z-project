@@ -12,18 +12,24 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
 	type BoundaryKind,
+	type GoalEdit,
 	isTestCommand,
 	type ModuleVersion,
+	type PlanVersion,
 	type ValidationResult,
 	writesFiles,
 } from "@vcm/protocol";
 import { Type } from "typebox";
 import { captureArgs, contentText, fileChangesFor, parseTestRun, preview, stripAnsi } from "./capture.ts";
+import { goalEditIsUnchanged, repairGoalPlan } from "./goal-repair.ts";
 import type { BoundaryDecision, ModulesExtensionOptions, ModulesHost } from "./host.ts";
+import { buildLivePlan } from "./live-plan.ts";
+import type { PlanNodeDecision } from "./plan-tree.ts";
 import { MODULE_PROTOCOL } from "./prompt.ts";
-import { formatModule, ModuleStore } from "./store.ts";
+import { formatModule, ModuleStore, type PlannedGoalInput } from "./store.ts";
 
 export { captureArgs, contentText, preview, stripAnsi } from "./capture.ts";
+export { goalEditIsUnchanged } from "./goal-repair.ts";
 export type {
 	BoundaryDecision,
 	BoundaryRequest,
@@ -31,16 +37,26 @@ export type {
 	ModulesExtensionOptions,
 	ModulesHost,
 } from "./host.ts";
+export {
+	AgentPlanTreeNode,
+	buildAgentPlanTree,
+	buildPlanNodePrompt,
+	type PlanNodeContext,
+	type PlanNodeDecision,
+	type PlanNodeDecomposer,
+	type PlanNodeSpec,
+	type PlanTreeOptions,
+} from "./plan-tree.ts";
 export { MODULE_PROTOCOL } from "./prompt.ts";
-export { formatModule, ModuleStore, type PlannedModuleInput } from "./store.ts";
+export { formatModule, ModuleStore, type PlannedGoalInput, type PlannedModuleInput } from "./store.ts";
 
 export const MODULE_TOOLS = new Set(["plan_modules", "start_module", "finish_module"]);
 const EDIT_TOOLS = new Set(["edit", "write"]);
 
 const UNASSIGNED_REMINDER =
 	"[modules] Note: no module is active, so this action is recorded as unassigned. Call start_module before working on a module.";
-const UNPLANNED_REMINDER =
-	"[modules] Note: there is no module plan yet, so this change is recorded outside any module. Call plan_modules, then start_module, before changing files.";
+const PLAN_REQUIRED =
+	"[modules] This request needs more than two tool calls. Break the remaining work into subgoals and call plan_modules, then start_module, before continuing.";
 const COMMAND_REMINDER =
 	"[modules] Note: change files with the edit and write tools, not with shell commands, so the overseer can review the diff.";
 const GATE_REASON =
@@ -54,27 +70,66 @@ const ModuleInput = Type.Object({
 	id: Type.Optional(
 		Type.String({ description: "Existing module id (e.g. M2) to keep or revise. Omit for a new module." }),
 	),
-	title: Type.String({ description: "Short name of the subgoal." }),
+	title: Type.String({
+		description:
+			"The smallest meaningful independently verifiable subgoal, named with a verb and object. Separate infrastructure from the features it supports.",
+	}),
 	label: Type.Optional(
 		Type.String({ description: "One or two words for the plan overview, e.g. 'Rounding'. Defaults to the title." }),
 	),
-	purpose: Type.String({ description: "Why this module exists and what it contributes to the task." }),
-	instructions: Type.String({ description: "Concrete steps you intend to follow." }),
+	purpose: Type.String({
+		description: "The single outcome this module delivers and how it contributes to the user's larger goal.",
+	}),
+	instructions: Type.String({
+		description: "Concrete steps serving only this module's one outcome, including focused verification.",
+	}),
 	inputs: Type.Optional(Type.Array(Type.String(), { description: "Files, facts or artifacts this module needs." })),
 	outputs: Type.Optional(Type.Array(Type.String(), { description: "Files or artifacts this module produces." })),
 	dependsOn: Type.Optional(Type.Array(Type.String(), { description: "Ids (or titles) of prerequisite modules." })),
-	validation: Type.Optional(Type.Array(Type.String(), { description: "How you will know the module is done." })),
+	validation: Type.Optional(
+		Type.Array(Type.String(), { description: "Observable criteria verifying this module's single outcome." }),
+	),
 	skills: Type.Optional(Type.Array(Type.String(), { description: "Names of skills this module uses, if any." })),
 });
 
-const PlanParams = Type.Object({
-	rationale: Type.String({ description: "Why the work is split this way, or what changed since the last plan." }),
-	modules: Type.Array(ModuleInput, {
-		minItems: 2,
-		maxItems: 7,
-		description: "All modules (2-7), in intended execution order.",
-	}),
+const GoalNodeSchema = Type.Object({
+	id: Type.Optional(Type.String()),
+	goal: Type.String({ minLength: 1 }),
+	description: Type.Optional(Type.String()),
+	input: Type.Optional(Type.Array(Type.String())),
+	output: Type.Optional(Type.Array(Type.String())),
+	moduleId: Type.Optional(Type.String({ description: "Leaf only: matching executable module id or title." })),
+	children: Type.Optional(Type.Array(Type.Ref("#/$defs/GoalNode"))),
 });
+
+const PlanParams = Type.Object(
+	{
+		rationale: Type.String({ description: "Why the work is split this way, or what changed since the last plan." }),
+		goal: Type.Optional(
+			Type.String({
+				minLength: 1,
+				description: "The user's full goal. The runtime recursively builds and checks the plan tree.",
+			}),
+		),
+		modules: Type.Optional(
+			Type.Array(ModuleInput, {
+				minItems: 1,
+				maxItems: 200,
+				description:
+					"Optional draft subgoals or existing modules to refine. The runtime checks each leaf and splits it further when needed; this is not a final flat plan.",
+			}),
+		),
+		tree: Type.Optional(
+			Type.Unsafe<PlannedGoalInput>(
+				Type.Ref("#/$defs/GoalNode", {
+					description:
+						"Goal hierarchy rooted at the user's request. Parent goals contain children; each leaf links to one module by moduleId or matching goal/title. Include every module exactly once.",
+				}),
+			),
+		),
+	},
+	{ $defs: { GoalNode: GoalNodeSchema } },
+);
 
 const StartParams = Type.Object({ id: Type.String({ description: "Module id from the current plan." }) });
 
@@ -128,6 +183,31 @@ function entryBeforeToolCall(ctx: ExtensionContext, toolCallId: string): string 
 export interface ModulesExtension {
 	factory: ExtensionFactory;
 	store: ModuleStore;
+	reviseGoal(edit: GoalEdit, signal?: AbortSignal): Promise<{ plan: PlanVersion; affected: string[] }>;
+}
+
+async function planningJson(
+	ctx: ExtensionContext,
+	prompt: string,
+	signal?: AbortSignal,
+	maxTokens = 4096,
+): Promise<unknown> {
+	if (!ctx.model) throw new Error("No model is configured for plan decomposition.");
+	const response = await ctx.modelRegistry.complete(
+		ctx.model,
+		{
+			messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+		},
+		{ signal, maxTokens },
+	);
+	if (response.stopReason === "error" || response.stopReason === "aborted")
+		throw new Error(response.errorMessage ?? "Planning was interrupted.");
+	return JSON.parse(
+		contentText(response.content)
+			.trim()
+			.replace(/^```(?:json)?\s*\n?/, "")
+			.replace(/\s*```$/, ""),
+	);
 }
 
 export function createModulesExtension(host: ModulesHost, options: ModulesExtensionOptions = {}): ModulesExtension {
@@ -142,6 +222,9 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 	// messages, so a boundary that stops the run aborts it (as the server does) and blocks whatever is
 	// left of the batch; cleared when the next run starts
 	let halted = false;
+	let directCalls = 0;
+	let userRequest: string | undefined;
+	let modelContext: ExtensionContext | undefined;
 
 	function halt(ctx: ExtensionContext) {
 		halted = true;
@@ -165,21 +248,37 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 	}
 
 	const factory: ExtensionFactory = (pi: ExtensionAPI) => {
-		pi.on("before_agent_start", (event) => {
+		pi.on("before_agent_start", (event, ctx) => {
+			modelContext = ctx;
 			halted = false;
+			if (event.messageType === "user") directCalls = 0;
+			if (event.messageType === "user" && userRequest === undefined) userRequest = event.prompt;
 			event.systemPromptOptions.sections.module_protocol = MODULE_PROTOCOL;
+			if (options.requirePlan)
+				event.systemPromptOptions.sections.benchmark_workflow =
+					"This benchmark requires a module plan. Call plan_modules with the user's full request before implementation, even for a simple fix. Read tools may inspect the repository before planning. Execute and verify all planned leaves through start_module and finish_module.";
 		});
 
 		pi.registerTool({
 			name: "plan_modules",
 			label: "Plan modules",
 			description:
-				"Declare or revise your module plan: the ordered list of task-specific subgoals you will work through. Call it after brief orientation and again whenever the plan changes.",
+				"For complex work, supply goal and rationale. The runtime builds a complete BFS plan tree, checking every subgoal until unsplittable, and returns executable leaf module ids. Optional modules/tree are drafts to refine, not final plans. Call again to revise the plan.",
 			promptSnippet: "plan_modules: declare or revise the ordered list of modules (subgoals)",
 			parameters: PlanParams,
 			executionMode: "sequential",
-			async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-				const plan = store.plan(params.modules, params.rationale, "agent");
+			async execute(_toolCallId, params, signal, onUpdate, ctx) {
+				const goal = userRequest ?? params.goal ?? params.tree?.goal;
+				if (!goal?.trim()) throw new Error("Provide the user's goal to build a plan tree.");
+				const refined = await buildLivePlan(
+					goal,
+					async ({ prompt }) => {
+						onUpdate?.({ content: text("Building the goal tree…"), details: undefined });
+						return (await planningJson(ctx, prompt, signal)) as PlanNodeDecision;
+					},
+					{ modules: params.modules, tree: params.tree, signal },
+				);
+				const plan = store.plan(refined.modules, params.rationale, "agent", refined.tree);
 				await checkpoint("after_plan", undefined);
 				const decision = await gate("after_plan", undefined, signal);
 				if (decision.action !== "continue") return halt(ctx);
@@ -210,7 +309,7 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			parameters: StartParams,
 			executionMode: "sequential",
 			async execute(toolCallId, params, signal, _onUpdate, ctx) {
-				if (!store.hasModule(params.id)) {
+				if (!store.hasModule(params.id) || !store.currentPlan?.moduleOrder.includes(params.id)) {
 					throw new Error(
 						`Unknown module "${params.id}". Known modules: ${store.currentPlan?.moduleOrder.join(", ") ?? "none (call plan_modules first)"}.`,
 					);
@@ -296,9 +395,19 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			if (halted) return { block: true, reason: HALTED_REASON, terminate: true };
 			if (MODULE_TOOLS.has(event.toolName) || event.parentToolCallId) return;
 			const input = event.input as Record<string, unknown>;
-			if (gateEdits && !store.activeAttemptId && EDIT_TOOLS.has(event.toolName)) {
+			const hasPlan = store.planVersion > 0;
+			if (options.requirePlan && !hasPlan && event.toolName !== "read")
+				return {
+					block: true,
+					reason: "[modules] Call plan_modules before implementation; this benchmark requires a plan.",
+				};
+			if (!hasPlan && directCalls >= 2) return { block: true, reason: PLAN_REQUIRED };
+			// Shell commands can write files too. Once a plan exists, every work tool must belong
+			// to a module instead of relying on the model to honor the prompt or shell heuristics.
+			if (gateEdits && hasPlan && !store.activeAttemptId) {
 				return { block: true, reason: GATE_REASON };
 			}
+			if (!hasPlan) directCalls++;
 			host.emit({
 				type: "action_started",
 				action: {
@@ -334,13 +443,12 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			});
 			const writes = EDIT_TOOLS.has(event.toolName) || (!!command && writesFiles(command));
 			if (remind && writes) {
-				const reminder = !store.activeAttemptId
-					? store.planVersion > 0
+				const reminder =
+					!store.activeAttemptId && store.planVersion > 0
 						? UNASSIGNED_REMINDER
-						: UNPLANNED_REMINDER
-					: event.toolName === "bash"
-						? COMMAND_REMINDER
-						: undefined;
+						: event.toolName === "bash"
+							? COMMAND_REMINDER
+							: undefined;
 				if (reminder) {
 					content = [...content, ...text(reminder)];
 					changed = true;
@@ -357,5 +465,64 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 		});
 	};
 
-	return { factory, store };
+	return {
+		factory,
+		store,
+		async reviseGoal(edit, signal) {
+			const current = store.currentPlan;
+			if (!current || current.version !== edit.planVersion)
+				throw new Error("The plan changed. Reopen the goal before saving.");
+			if (!modelContext) throw new Error("No agent model is available for goal repair.");
+			const ctx = modelContext;
+			const modules = current.moduleOrder.map((id) => {
+				const version = store.latest(id) as ModuleVersion;
+				return { ...version, id: version.moduleId };
+			});
+			const tree = current.tree ?? {
+				id: "root",
+				goal: userRequest ?? "User request",
+				description: "",
+				input: [],
+				output: [],
+				children: modules.map((module) => ({
+					id: `goal-${module.id}`,
+					goal: module.title,
+					description: module.instructions,
+					input: module.inputs,
+					output: module.outputs,
+					moduleId: module.id,
+					children: [],
+				})),
+			};
+			if (goalEditIsUnchanged(tree, edit)) return { plan: current, affected: [] };
+			const revised = await repairGoalPlan(
+				tree,
+				modules,
+				edit,
+				{
+					review: (prompt) => planningJson(ctx, prompt, signal, 8192),
+					decompose: async ({ prompt }) => (await planningJson(ctx, prompt, signal)) as PlanNodeDecision,
+				},
+				signal,
+			);
+			if (
+				store.currentPlan?.version !== current.version ||
+				modules.some((module) => store.latest(module.id)?.version !== module.version)
+			) {
+				throw new Error("The plan changed during repair. Reopen the goal before saving.");
+			}
+			signal?.throwIfAborted();
+			const touched = new Set(revised.affected);
+			if (store.activeAttempt) touched.add(store.activeAttempt.moduleId);
+			const plan = store.plan(
+				revised.modules,
+				`Goal ${edit.nodeId} contract revised; related workflow adapted`,
+				"user",
+				revised.tree,
+			);
+			store.invalidateModules(touched, `Goal ${edit.nodeId} changed; recompute affected results`);
+			userRequest = revised.tree.goal;
+			return { plan, affected: [...touched] };
+		},
+	};
 }

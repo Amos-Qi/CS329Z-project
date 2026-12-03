@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	type FauxResponseStep,
+	fauxAssistantMessage,
+	fauxText,
 	type RegisterFauxProviderOptions,
 	registerFauxProvider,
 } from "@earendil-works/pi-ai/compat";
@@ -20,6 +22,7 @@ import {
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import type { PlanNodeDecision } from "./plan-tree.ts";
 
 export interface FauxSession {
 	session: AgentSession;
@@ -35,6 +38,11 @@ export interface FauxSessionOptions {
 	sessionDir?: string;
 	/** Faux provider options, e.g. { tokensPerSecond } to make streaming take realistic time. */
 	faux?: RegisterFauxProviderOptions;
+	/** Isolated responses for the extension's planning API calls, separate from agent execution. */
+	planDecisions?: (PlanNodeDecision | Error)[];
+	/** Captures planning prompts for assertions about BFS traversal. */
+	planPrompts?: string[];
+	goalReviews?: (unknown | Error)[];
 }
 
 export async function createFauxSession(
@@ -73,11 +81,42 @@ export async function createFauxSession(
 
 	const agentDir = options.agentDir ?? join(dir, ".pi");
 	const settingsManager = SettingsManager.inMemory();
+	const planDecisions = options.planDecisions ? [...options.planDecisions] : undefined;
+	const goalReviews = options.goalReviews ? [...options.goalReviews] : undefined;
 	const resourceLoader = new DefaultResourceLoader({
 		cwd: dir,
 		agentDir,
 		settingsManager,
-		extensionFactories: [{ name: "vcm-modules", factory: extension }],
+		extensionFactories: [
+			{ name: "vcm-modules", factory: extension },
+			{
+				name: "faux-plan-model",
+				factory: (pi) => {
+					pi.on("before_agent_start", (_event, ctx) => {
+						const complete = ctx.modelRegistry.complete.bind(ctx.modelRegistry);
+						ctx.modelRegistry.complete = async (model, context, requestOptions) => {
+							const prompt = context.messages.at(-1)?.content;
+							if (typeof prompt === "string" && prompt.startsWith("Revise this goal tree with minimal changes.")) {
+								requestOptions?.signal?.throwIfAborted();
+								let review = goalReviews ? goalReviews.shift() : { updates: [] };
+								if (typeof review === "function") review = await review(prompt, requestOptions?.signal);
+								if (review === undefined) throw new Error("No scripted goal review remains.");
+								if (review instanceof Error) throw review;
+								return fauxAssistantMessage(fauxText(JSON.stringify(review)));
+							}
+							if (typeof prompt !== "string" || !prompt.includes("Assess only the current node."))
+								return complete(model, context, requestOptions);
+							requestOptions?.signal?.throwIfAborted();
+							options.planPrompts?.push(prompt);
+							const decision = planDecisions ? planDecisions.shift() : { splittable: false };
+							if (!decision) throw new Error("No scripted plan decision remains.");
+							if (decision instanceof Error) throw decision;
+							return fauxAssistantMessage(fauxText(JSON.stringify(decision)));
+						};
+					});
+				},
+			},
+		],
 		noSkills: true,
 		noPromptTemplates: true,
 		noThemes: true,

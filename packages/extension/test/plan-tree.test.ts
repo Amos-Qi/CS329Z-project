@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { buildAgentPlanTree, type PlanNodeDecision, type PlanNodeSpec } from "../src/plan-tree.ts";
+import { PLAN_TREE_RULES } from "../src/prompt.ts";
+
+function spec(goal: string): PlanNodeSpec {
+	return { goal, description: `Deliver ${goal}`, input: [], output: [goal] };
+}
+
+describe("BFS agent plan tree", () => {
+	it("returns an unsplittable request as the root leaf", async () => {
+		const root = await buildAgentPlanTree("Add two numbers", async ({ node, prompt }) => {
+			expect(node.goal).toBe("Add two numbers");
+			expect(prompt).toContain(PLAN_TREE_RULES);
+			return { splittable: false };
+		});
+		expect(root.isLeaf).toBe(true);
+		expect(root.getLeaves()).toEqual([root]);
+	});
+
+	it("assesses every node in BFS order and continues past leaves", async () => {
+		const visited: string[] = [];
+		const root = await buildAgentPlanTree(spec("Build app"), async ({ node, ancestors, prompt }) => {
+			visited.push(node.goal);
+			if (node.goal === "Build app") return { splittable: true, children: [spec("UI"), spec("Storage")] };
+			if (node.goal === "Storage") return { splittable: true, children: [spec("Save"), spec("Load")] };
+			if (node.goal === "Save") {
+				expect(ancestors.map((ancestor) => ancestor.goal)).toEqual(["Build app", "Storage"]);
+				expect(prompt).toContain('"rootGoal":"Build app"');
+			}
+			return { splittable: false };
+		});
+		expect(visited).toEqual(["Build app", "UI", "Storage", "Save", "Load"]);
+		expect(root.status).toBe("branch");
+		expect(root.getLeaves().map((node) => node.goal)).toEqual(["UI", "Save", "Load"]);
+		expect(root.children[1]?.children[0]).toMatchObject({ id: "root.2.1", parentId: "root.2", depth: 2 });
+		const serialized = JSON.parse(JSON.stringify(root));
+		expect(serialized.children[1].children[1].output).toEqual(["Load"]);
+	});
+
+	it.each([
+		{ splittable: true, children: [] },
+		{ splittable: true, children: [spec("Only child")] },
+		{ splittable: true, children: [spec("Valid"), { ...spec("Invalid"), input: "not an array" }] },
+		{ splittable: false, children: [spec("Unexpected")] },
+		{ splittable: "yes" },
+	])("rejects malformed model decisions: %j", async (decision) => {
+		await expect(buildAgentPlanTree("Task", async () => decision as PlanNodeDecision)).rejects.toThrow();
+	});
+
+	it.each([{ children: [spec(" task "), spec("Other")] }, { children: [spec("Same goal"), spec(" same   GOAL ")] }])(
+		"rejects repeated ancestor and sibling goals",
+		async ({ children }) => {
+			await expect(buildAgentPlanTree("Task", async () => ({ splittable: true, children }))).rejects.toThrow(
+				"Repeated",
+			);
+		},
+	);
+
+	it("rejects a repeated ancestor deeper in the tree", async () => {
+		await expect(
+			buildAgentPlanTree("Root task", async ({ node }) => ({
+				splittable: true,
+				children: node.depth === 0 ? [spec("Child"), spec("Other")] : [spec("Root task"), spec("New")],
+			})),
+		).rejects.toThrow("Repeated");
+	});
+
+	it("fails on limits rather than labeling unfinished nodes as leaves", async () => {
+		const split = async (): Promise<PlanNodeDecision> => ({ splittable: true, children: [spec("One"), spec("Two")] });
+		await expect(buildAgentPlanTree("Task", split, { maxDepth: 0 })).rejects.toThrow("maxDepth");
+		await expect(buildAgentPlanTree("Task", split, { maxNodes: 2 })).rejects.toThrow("maxNodes");
+		const leaf = await buildAgentPlanTree("Task", async () => ({ splittable: false }), { maxDepth: 0, maxNodes: 1 });
+		expect(leaf.isLeaf).toBe(true);
+	});
+
+	it("stops between model calls when aborted", async () => {
+		const controller = new AbortController();
+		const visited: string[] = [];
+		await expect(
+			buildAgentPlanTree(
+				"Task",
+				async ({ node, signal }) => {
+					visited.push(node.goal);
+					expect(signal).toBe(controller.signal);
+					controller.abort(new Error("User stopped planning"));
+					return { splittable: true, children: [spec("One"), spec("Two")] };
+				},
+				{ signal: controller.signal },
+			),
+		).rejects.toThrow("User stopped planning");
+		expect(visited).toEqual(["Task"]);
+	});
+});

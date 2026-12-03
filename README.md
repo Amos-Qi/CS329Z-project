@@ -87,6 +87,105 @@ For a live run with a real model, pick `snake-game` (a browser Snake game with a
 built from a near-empty repo) and the configured OpenRouter model; it needs `OPENROUTER_API_KEY` in `.env`.
 With a key set, it is the default task on the Home page.
 
+## Try module planning with your own prompt
+
+The model first assesses the request: simple requests needing 0–2 ordinary tool calls run directly;
+complex requests become modules. Each module should deliver one clear, verifiable subgoal. Several
+reads, edits and tests can belong to that same subgoal. This judgment uses the configured model,
+so use the **model** agent when testing your prompt; the scripted demo uses a fixed plan.
+
+1. Make a separate development task, starting with the near-empty Snake workspace:
+
+   ```bash
+   cp -R tasks/snake-game tasks/prompt-check
+   ```
+
+2. Edit `tasks/prompt-check/task.yaml`: set `id: prompt-check`, choose a `title`, replace the
+   entire `prompt: |` block with your own request, and remove the Snake-specific `notes`.
+   Keep `source.path: repo`, or point it at a local project you want the agent to work on.
+   Set `test_command` to the appropriate verification command for that project. The server copies
+   this source into a fresh run workspace. For a JavaScript project, keep a `package.json` in the
+   source so npm commands do not fall through to the harness's scripts.
+
+3. Set `OPENROUTER_API_KEY` and `VCM_MODEL` in `.env`, then run:
+
+   ```bash
+   npm run dev
+   ```
+
+4. Open http://localhost:5173 (refresh if you just added the task), select your task and the
+   configured **model** agent, enable **Pause after plan**, and start a new run. Inspect the
+   plan overview: each module's title, purpose, instructions, outputs, dependencies and validation
+   should describe one outcome. Stop the run after inspection, or continue to test execution.
+   The pause occurs after the first plan, before any module starts; up to two orientation calls
+   may already have run. A simple request should finish directly without creating a plan or pausing.
+
+For example, try “Build a browser to-do app that can add, complete and delete tasks, remembers
+tasks after reload, and has automated tests.” Look for separate, specific outcomes such as
+“Add a task”, “Complete a task”, “Delete a task”, and “Persist tasks across reloads”, with focused
+validation for each. Avoid modules such as “Implement the whole app”. The model may choose
+different boundaries depending on the source project.
+
+Each run records plans in `runs/<run-id>/trace.jsonl` as `plan_version` events, so you can compare
+repeated runs or prompt revisions. To test the simple route, try “What is 17 × 23? Answer only.”
+Offline `npm test` checks runtime behavior with scripted responses; it does not evaluate a real
+model's choice of subgoals. Live model runs use your configured API account.
+
+## Building a plan tree in code
+
+`packages/extension/src/plan-tree.ts` exports `AgentPlanTreeNode` and `buildAgentPlanTree`.
+The root is the user's request. A FIFO queue assesses every node: split nodes enqueue their
+children; unsplittable nodes become leaves. Reaching a leaf continues the queue rather than
+returning early. The returned tree contains only assessed nodes, and `tree.getLeaves()` returns
+the smallest modules. Nodes include `goal`, `description`, `input`, `output`, `id`, `parentId`,
+`depth`, `children`, and `status`, and can be serialized with `JSON.stringify(tree)`.
+
+Supply an asynchronous model callback that sends the provided `prompt` to your model and
+returns its parsed JSON decision. The prompt shares `PLAN_TREE_RULES` with `MODULE_PROTOCOL`:
+
+- Leaf: `{ "splittable": false }`.
+- Branch: `{ "splittable": true, "children": [...] }`, with at least two smaller subgoals.
+  Each child has `goal` and `description` strings and `input` and `output` arrays of strings.
+
+Call `buildAgentPlanTree(userRequest, decompose, { maxDepth: 8, maxNodes: 200, signal })`.
+The callback receives the current node, ancestor context, decision prompt, and abort signal.
+Malformed decisions, repeated ancestor/sibling goals, and limit violations fail explicitly;
+limits never turn unfinished goals into leaves.
+
+Live planning now calls this builder automatically inside `plan_modules({ goal, rationale })`.
+Each queued goal is assessed through the session's configured model until all leaves are
+unsplittable. Optional `modules`/`tree` arguments seed a draft; their leaves are still assessed,
+so a flat draft cannot bypass recursive refinement. `live-plan.ts` maps completed leaves into
+the existing execution store, preserves dependencies and orders prerequisites before consumers.
+Parents are grouping goals; only leaves are executable. There is no seven-leaf cap on the
+completed tree (the builder's size and depth limits still apply).
+
+The plan is recorded and the review boundary reached only after the full tree is ready.
+Continue resumes implementation through the executable leaves. After planning, work tools require
+an active module by default, including shell commands. A model response ending while leaves are
+unfinished reports an error instead of successful completion. Generated files live in that run's
+`runs/<run-id>/workspace/` directory.
+The first UI container shows the request root and its direct children (`M1`, `M2`, …).
+Click any node to show its details and **Change** control in the detail card. Expand its
+**Submodules** section to browse deeper goals as nested folders. Folder arrows expand or collapse
+children; clicking a goal selects it while keeping its branch visible. Ancestor buttons return to
+the root or a parent. The overview always stays at root and depth one.
+The top relation bar shows only root-level subgoals
+(`M1`, `M2`, …), with descendant progress and cross-parent dependencies summarized there.
+Older flat traces remain visible beneath the original request. Leaf rows keep selection controls.
+Tree edges describe decomposition; `dependsOn` separately describes prerequisites. Execution
+remains sequential. Node assessments make additional model requests; their usage is not yet
+included in pi's execution-session statistics.
+
+In a live run, select the root, a parent, or a leaf and use **Change** in its detail card to edit its
+goal, description, inputs, and outputs. Saving reviews related contracts, rebuilds changed subtrees,
+and rewires prerequisites and consumers. Unrelated branches and workspace files are retained;
+affected completed work is invalidated so it can be rerun. Execution pauses before the revised
+workflow starts for review. A failed or stopped repair leaves the previous plan intact, and edits
+from an outdated plan must be reopened before saving. Repairs use the configured model.
+
+Run the offline builder tests with `npm test -- packages/extension/test/plan-tree.test.ts`.
+
 ## What is done, and what is next
 
 Done (docs/milestone.md items 1–6): the module protocol with reminders and a 2–7 module plan, capture of
@@ -104,3 +203,14 @@ planted guide), the model bake-off (`npm run record -- --model <id>` across 2–
   import extensions and erasable syntax only (no enums, namespaces or constructor parameter properties).
 - Tests that need an agent use `createFauxSession()` from `@vcm/extension/testing` with scripted responses.
 - Never commit `.env` or `runs/`.
+
+## SWE-bench with Harbor
+
+Run one SWE-bench task through the module planner and implementation agent, then evaluate it with
+Harbor's verifier. See [the setup and run guide](evals/harbor/README.md) for prerequisites, commands,
+and output artifacts. The launcher accepts one exact registry task name or one local Harbor task.
+
+```bash
+uv sync --project evals/harbor --frozen
+npm run bench:swebench -- --task YOUR_TASK_NAME --model PROVIDER/MODEL_ID --dry-run
+```

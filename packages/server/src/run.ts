@@ -11,6 +11,7 @@ import {
 	contentText,
 	createModulesExtension,
 	formatModule,
+	goalEditIsUnchanged,
 	MODULE_TOOLS,
 	type ModuleStore,
 	preview,
@@ -19,7 +20,9 @@ import {
 import {
 	type AuditReport,
 	type ClientMessage,
+	type GoalEdit,
 	type InterventionKind,
+	isLive,
 	type ModuleEdit,
 	normalizePath,
 	type RunControlState,
@@ -39,6 +42,11 @@ export interface RunOptions {
 	variant?: Variant;
 	createSession: SessionFactory;
 	pauseAfterPlan?: boolean;
+	/** Benchmark mode: work directly in the environment's prepared repository, without copying it. */
+	workspace?: string;
+	/** Preserve an external benchmark's exact instruction as the user prompt. */
+	prompt?: string;
+	requirePlan?: boolean;
 	/** Block edit/write outside a module (the extension's light gate). */
 	gateEdits?: boolean;
 }
@@ -65,17 +73,22 @@ export class Run {
 	private baseline = "";
 	private running: Promise<void> | undefined;
 	private revising = false;
+	private goalRepairAbort: AbortController | undefined;
+	private readonly extension: ReturnType<typeof createModulesExtension>;
 	private stopRequested = false;
+	private readonly promptOverride: string | undefined;
 	private interventions = 0;
 	/** Steered notes and corrections not yet delivered to the agent: intervention id → steered text. */
 	private readonly steered = new Map<string, string>();
 
 	private constructor(options: RunOptions, extension: ReturnType<typeof createModulesExtension>, trace: TraceStore) {
+		this.extension = extension;
 		this.runId = options.runId;
 		this.task = options.task;
 		this.variant = options.variant;
 		this.runDir = options.runDir;
-		this.workspace = join(options.runDir, "workspace");
+		this.workspace = options.workspace ?? join(options.runDir, "workspace");
+		this.promptOverride = options.prompt;
 		this.rawFile = join(options.runDir, "raw.jsonl");
 		this.trace = trace;
 		this.store = extension.store;
@@ -113,11 +126,11 @@ export class Run {
 				diffCheckpoints: (from, to) => (run as Run).checkpointer.diff(from, to),
 				rewriteToolResult: makeRewriter(options.variant),
 			},
-			{ gateEdits: options.gateEdits },
+			{ gateEdits: options.gateEdits ?? true, requirePlan: options.requirePlan },
 		);
 		run = new Run(options, extension, trace);
 
-		await prepareWorkspace(options.task, options.variant, run.workspace);
+		if (!options.workspace) await prepareWorkspace(options.task, options.variant, run.workspace);
 		run.baseline = await run.checkpointer.init();
 		const { session, model } = await options.createSession({
 			taskId: options.task.id,
@@ -179,6 +192,7 @@ export class Run {
 	}
 
 	get prompt(): string {
+		if (this.promptOverride !== undefined) return this.promptOverride;
 		const base =
 			this.variant?.kind === "prompt_override" && this.variant.prompt ? this.variant.prompt : this.task.prompt;
 		return `${base.trim()}\n\nThe repository is in the current directory. Run the tests with \`${this.task.testCommand}\`.`;
@@ -202,6 +216,12 @@ export class Run {
 	/** Resolves when the current agent work (including any revision) has settled. */
 	async settled(): Promise<void> {
 		while (this.running) await this.running;
+	}
+
+	/** Export the implementation against the initial workspace, including newly created files. */
+	async implementationPatch(): Promise<string> {
+		const end = await this.checkpointer.snapshot("implementation-result");
+		return this.checkpointer.patch(this.baseline, end);
 	}
 
 	private runPrompt(text: string): void {
@@ -230,6 +250,10 @@ export class Run {
 
 	/** Audit, stats and run_ended. A Stop wins over the error an aborted model call reports. */
 	private async endRun(error: string | undefined): Promise<void> {
+		const next = this.store.nextUnfinishedModule();
+		if (!error && !this.stopRequested && next) {
+			error = `The agent stopped before completing the plan. Next unfinished module: ${next}. Planned modules must be started and finished through the module tools.`;
+		}
 		this.trace.append({ type: "audit", report: await this.audit() });
 		this.writeStats();
 		const stopped = this.stopRequested;
@@ -299,6 +323,7 @@ export class Run {
 				this.notifyControl();
 				return;
 			case "resume":
+				if (this.goalRepairAbort) throw new Error("Wait for the current goal revision before continuing.");
 				for (const edit of message.edits ?? []) {
 					if (this.store.changes(edit))
 						this.intervention("edit_instructions", { moduleId: edit.moduleId, note: edit.note });
@@ -307,7 +332,10 @@ export class Run {
 				this.gate.decide(message.boundaryId, { action: "continue", edits: message.edits, note: message.note });
 				return;
 			case "edit":
+				if (this.goalRepairAbort) throw new Error("Wait for the current goal revision before editing instructions.");
 				return this.edit(message.edits, message.note);
+			case "edit_goal":
+				return this.editGoal(message.edit);
 			case "note":
 				return this.note(message.text, message.moduleId);
 			case "revise":
@@ -333,6 +361,7 @@ export class Run {
 	async stop(): Promise<void> {
 		// also seen by a redo that is still setting up: it then ends the run instead of prompting
 		this.stopRequested = true;
+		this.goalRepairAbort?.abort(new Error("Goal revision stopped"));
 		this.intervention("stop");
 		this.gate.pauseAtBoundary = false;
 		this.gate.pauseAfterPlan = false;
@@ -341,6 +370,59 @@ export class Run {
 		await this.session.abort();
 		await this.settled();
 		this.notifyControl();
+	}
+
+	/** Replan contracts, retaining files and unrelated completed work rather than rewinding everything. */
+	async editGoal(edit: GoalEdit): Promise<void> {
+		const plan = this.store.currentPlan;
+		if (this.revising) throw new Error("A revision is already in progress.");
+		if (!isLive(reduceTrace(this.trace.events))) throw new Error("Goal changes require a live run.");
+		if (!plan || plan.version !== edit.planVersion) throw new Error("The plan changed. Reopen the goal before saving.");
+		if (plan.tree && goalEditIsUnchanged(plan.tree, edit)) return;
+		this.revising = true;
+		this.stopRequested = false;
+		const abort = new AbortController();
+		this.goalRepairAbort = abort;
+		this.notifyControl();
+		let failure: unknown;
+		try {
+			const pending = this.gate.current;
+			if (pending) this.gate.decide(pending.boundaryId, { action: "revise" });
+			if (this.session.isStreaming) await this.session.abort();
+			await this.settled();
+			abort.signal.throwIfAborted();
+			await this.extension.reviseGoal(edit, abort.signal);
+			this.intervention("edit_instructions", {
+				moduleId: edit.nodeId,
+				note: `Goal ${edit.nodeId} contract revised; related workflow repaired`,
+			});
+		} catch (error) {
+			failure = error;
+		} finally {
+			// An interrupted unrelated module also needs to finish, but its definition and files are kept.
+			const active = this.store.activeAttempt;
+			if (active && !this.session.isStreaming)
+				this.store.endAttempt(active.attemptId, { status: "abandoned", summary: "Interrupted for goal revision" });
+			this.goalRepairAbort = undefined;
+			this.revising = false;
+			this.notifyControl();
+		}
+		if (this.stopRequested) {
+			await this.endRun(undefined);
+			return;
+		}
+		if (!this.session.isStreaming) {
+			this.gate.pauseAfterPlan = false;
+			this.gate.pauseAtBoundary = true;
+			const current = this.store.currentPlan;
+			const next = this.store.nextUnfinishedModule();
+			this.runPrompt(`[Overseer] ${failure ? "The goal revision failed; keep the previous plan." : "The goal and related workflow have been revised. The new plan is authoritative."}
+Current goal: ${current?.tree?.goal ?? this.prompt}
+Plan v${current?.version}: ${JSON.stringify(current?.tree)}
+The workspace files were retained. Reuse valid work and update or remove obsolete affected artifacts.
+Do not repeat completed, unaffected modules. ${next ? `Call start_module with id "${next}" first; it will pause for review.` : "Check the final result."}`);
+		}
+		if (failure) throw failure;
 	}
 
 	/**
@@ -492,6 +574,7 @@ export class Run {
 	}
 
 	dispose(): void {
+		this.goalRepairAbort?.abort();
 		this.session.dispose();
 	}
 }

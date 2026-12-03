@@ -29,6 +29,7 @@ import {
 	useState,
 } from "react";
 import { plural } from "../model/format.ts";
+import { topGoalId, topLevelPlan } from "../model/goal-navigation.ts";
 import {
 	type ModView,
 	type Panel,
@@ -618,13 +619,14 @@ function useTrackDraw(svgRef: RefObject<SVGSVGElement | null>, measured: boolean
 // ---- the line -------------------------------------------------------------------------------
 
 /** `<section class="metro" id="metro">` with `#stations` (stations carry `data-k="st-<id>"`). */
-export function Metro({ panel, ui }: MetroProps) {
+export function Metro({ panel: sourcePanel, ui }: MetroProps) {
+	const panel = topLevelPlan(sourcePanel);
 	const ids = panel.ids;
 	const cols = ids.length || EMPTY_COLS;
 	const { metroRef, stationsRef, geo } = useGeometry(cols);
 	const svgRef = useRef<SVGSVGElement>(null);
-	const sel = ui.s.sel;
-	const k = redoTarget(ui.s);
+	const sel = topGoalId(sourcePanel, ui.s.goalPath?.[0] ?? ui.s.sel);
+	const k = topGoalId(sourcePanel, redoTarget(ui.s));
 	const cut = k && ids.includes(k) ? k : null;
 	const rel = relSet(panel, sel);
 	const stationIds: SelId[] = [PRE, ...ids];
@@ -640,7 +642,10 @@ export function Metro({ panel, ui }: MetroProps) {
 	};
 	const pos = (x: number, dy = 0) => (g ? { left: x - g.ox, top: g.y + dy - g.oy } : undefined);
 	/** The station a slot's `after` names (null = after the before-plan station; unknown → the line's end). */
-	const stationAt = (after: ModuleId | null) => (after === null ? PRE : ids.includes(after) ? after : lastId);
+	const stationAt = (after: ModuleId | null) => {
+		const id = topGoalId(sourcePanel, after);
+		return id === null ? PRE : ids.includes(id) ? id : lastId;
+	};
 
 	const decision = panel.now.decision;
 	const heldAt = decision ? stationAt(decision.after) : null;
@@ -800,7 +805,11 @@ export function Metro({ panel, ui }: MetroProps) {
 								status={shownStatus(panel, k, id)}
 								current={sel === id}
 								related={rel ? (rel.has(id) ? " rel" : " dim") : ""}
-								onSelect={ui.selectMod}
+								onSelect={(id) => {
+									const goal = sourcePanel.overview?.tree.children.find((node) => (node.moduleId ?? node.id) === id);
+									if (goal?.children.length) ui.openGoal(goal.id);
+									else ui.selectMod(goal?.moduleId ?? id);
+								}}
 							/>
 							{after(id)}
 						</Fragment>

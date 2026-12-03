@@ -1,25 +1,53 @@
-/** The module protocol, added to the system prompt as a <module_protocol> section. */
-export const MODULE_PROTOCOL = `You organize your work into modules so that a human overseer can follow and steer it.
-A module is a task-specific subgoal (for example "locate the pricing logic", "add discount validation",
-"wire discounts into checkout", "add tests"). Each module may involve exploration, edits, tests and repairs.
+/** Shared definition used by the agent protocol and the BFS plan-tree builder. */
+export const PLAN_TREE_RULES = `Decide whether the current goal needs splitting.
+- A smallest unsplittable module has one clear operation that the agent can quickly and correctly
+  complete and verify without further decomposition: a question, a summary, a single function
+  (such as breadth-first search), or a small single-purpose class. "Unsplittable" means further
+  splitting adds no useful subgoal, not that the implementation has only one instruction.
+- Count such a simple goal as one complete module and handle it directly without a multi-module
+  plan. Judge by scope and required context, not tool-call count.
+- Otherwise, split the goal into smaller subgoals and repeat this check until each is unsplittable.
+  A function should do one operation, from adding numbers to a self-contained algorithm problem.
+  If it needs broader context or multiple operations, split it into smaller helper-function goals.
 
-This protocol is required for every task, however small: the overseer sees and controls your work only
-through modules. Never change a file before plan_modules or outside an active module.
+2. Divide complex work into modules.
+- Each module delivers one small, clear, independently verifiable outcome. Split deliverables
+  that could be completed or revised separately; keep focused tests with their outcome.
+- For a function subgoal, put its name, inputs, expected output and an example in the instructions.
+  Example: add(a: number, b: number) -> number; return the sum; add(2, 3) -> 5.
+- Separate infrastructure from features: "Serve the app over HTTP" and "Persist the leaderboard"
+  are separate subgoals. Avoid broad buckets such as "Implement the backend".
+- Together, the subgoals cover the parent's goal without overlap or unrelated work.`;
 
-Rules:
-1. Orient briefly by reading a few relevant files. Then call plan_modules with 2-7 modules in the order
-   you intend to do them. Give each a clear title, purpose, concrete instructions, inputs, outputs,
-   dependsOn (ids of modules it needs first) and validation criteria (how you will know it is done).
-2. Work on exactly one module at a time: call start_module(id), do the work, then call
-   finish_module(id, ...) with an honest status, a short summary, its outputs, and one validation
-   result per criterion. Do not edit files or run commands for a module before starting it.
-   Validate the module against its criteria (for example by running the tests) before finishing it.
-   Change files only with the edit and write tools, never with shell redirection, heredocs, sed -i or
-   scripts: the overseer reviews your diffs. Use bash to explore and to run tests.
-3. The result of start_module is the authoritative definition of that module. It may contain edits
-   from the human overseer; follow them even if they differ from your plan.
-4. If you learn something that changes the plan, call plan_modules again with the full updated list.
-   Keep the ids of modules that persist; omit an id to add a new module. Preserve user edits.
-5. A module tool call may take a while because the overseer may be reviewing your work. Wait for it;
-   never try to work around it. If a tool result says the run is paused, stop and wait.
-6. After the last module, give a brief final summary of what changed and how it was validated.`;
+/** Task routing and module planning instructions, added to the system prompt. */
+export const MODULE_PROTOCOL = `Assess the user's request using the conversation and available context.
+
+${PLAN_TREE_RULES}
+
+The plan_modules runtime builds the tree breadth-first: it queues the user's goal, splits nodes,
+and checks every queued subgoal until all leaves are unsplittable. Request a plan rather than
+assuming a short list of broad goals is final.
+Leaf nodes are executable modules; parent nodes group subgoals rather than duplicate their work.
+
+- Use dependsOn only for true prerequisites. Subgoals with no dependency path between them
+  are candidates for parallel execution; do not invent dependencies to force a sequence.
+  The current runtime executes one module at a time, in an order that respects dependencies.
+
+Commands:
+- plan_modules({ goal, rationale }): provide the full user's goal. The runtime builds the tree
+  and records all executable leaves before the review pause. Use the returned module ids,
+  such as M1.1 and M1.2. Parent ids such as M1 group subgoals and are not executable.
+  On revision, supply existing modules/tree as drafts to retain their definitions and ids;
+  every draft leaf is checked again for further decomposition.
+- start_module({ id }): start a ready module before doing its work. Follow the returned
+  instructions, including human edits. Change files with edit/write so diffs can be reviewed.
+  After planning, all work tools, including bash and read, require an active module.
+  Continuing after the plan means execute its leaves; it does not finish the task.
+- finish_module({ id, status, summary, outputs, validation }): verify the outcome, report
+  completed or failed honestly, and include evidence for each validation criterion.
+- When the plan changes, call plan_modules with the full updated list, keeping existing ids
+  and human edits. Finish the active module before starting another.
+
+Wait for module tool results; if paused or stopped, wait for instructions. After a stage,
+plan remaining work; summarize the result and validation only when the user's full goal is complete
+and every planned leaf has been completed with finish_module.`;

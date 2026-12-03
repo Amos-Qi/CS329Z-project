@@ -1410,6 +1410,7 @@ describe("UiStore: editors stay true to the run", () => {
 		armPause: () => true,
 		continueRun: () => true,
 		change: (id, text) => sent.push(`change ${id} ${text}`) > 0,
+		changeGoal: () => false,
 		correct: (id, text) => sent.push(`correct ${id} ${text}`) > 0,
 		note: (text) => sent.push(`note ${text}`) > 0,
 		redo: (id) => sent.push(`redo ${id}`) > 0,
@@ -1560,7 +1561,10 @@ describe("UiStore: editors stay true to the run", () => {
 	it("j/k on the open overview's header walk its rows", () => {
 		const b = trace().start().plan(["M1", "M2", "M3"]).hold("after_plan");
 		const store = ui(panelOf(b.events, { control: LIVE }));
-		const header = { closest: (q: string) => (q === "#planOv" ? {} : null) } as unknown as Element;
+		const overview = {
+			querySelectorAll: () => ["M1", "M2", "M3"].map((id) => ({ dataset: { id }, closest: () => null })),
+		};
+		const header = { closest: (q: string) => (q === "#planOv" ? overview : null) } as unknown as Element;
 		store.move(1, header);
 		// the selection was M1 (the module about to run): the next row, focus on it
 		expect(store.state).toMatchObject({ sel: "M2", focus: ["ov-M2"] });
