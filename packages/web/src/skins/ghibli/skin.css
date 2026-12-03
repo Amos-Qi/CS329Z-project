@@ -44,7 +44,8 @@
 	--fg: #f3e7cd;
 	--fg-2: #dfd2b6;
 	--muted-fg: #cbc0a8;
-	--accent-fg: #f0b896;
+	/* the ids' peach (and terracotta by day): AA on the row fills too (hover, current), not only on the paper */
+	--accent-fg: #f2bf9f;
 	/* --primary: the fill of ordinary buttons; --btn-bg is the main action ("journey" button) */
 	--primary: rgba(243, 231, 205, 0.06);
 	--primary-h: rgba(133, 205, 202, 0.14);
@@ -151,7 +152,7 @@
 	--fg: #5a4a3a;
 	--fg-2: #66543f;
 	--muted-fg: #6c5944;
-	--accent-fg: #93502f;
+	--accent-fg: #8a4b2c;
 	--primary: rgba(255, 251, 240, 0.72);
 	--primary-h: rgba(255, 253, 246, 0.95);
 	--btn-bg: linear-gradient(180deg, #3e7c76 0%, #3a7464 100%);
@@ -315,6 +316,7 @@ body::after {
 .when,
 .ov-f,
 .vers .vh2,
+.sk-d,
 #tip {
 	font-size: 13px;
 }
@@ -371,10 +373,10 @@ body::after {
 	inset: -12px;
 	z-index: -1;
 }
-/* only with a mouse (a tap would leave it lifted), never while you type in it, and not the Runs card,
-   whose rows would slide under the pointer */
+/* only with a mouse (a tap would leave it lifted), never while you type in it, and not the Runs card
+   or the skin chooser's, whose rows and tiles would slide under the pointer */
 @media (hover: hover) and (pointer: fine) {
-	.hcard:not(:has(.rl)):hover:not(:focus-within) {
+	.hcard:not(:has(.rl, .sk-l)):hover:not(:focus-within) {
 		translate: 0 -6px;
 		rotate: -0.8deg;
 		scale: 1.01;
@@ -719,8 +721,171 @@ button.frow,
 .ovb[aria-current="true"] {
 	box-shadow: 0 0 0 3px var(--act-soft);
 }
+/* the skin chooser's chosen tile on Home, as the overview's current row */
+.skb:has(:checked) {
+	box-shadow:
+		inset 0 0 0 1px var(--act),
+		0 0 0 3px var(--act-soft);
+}
 .lr.cur .lrb {
 	box-shadow: inset 4px 0 0 var(--act);
+}
+/* narrow: the plan's rows (a tree run's top goals) drop the goal column, so their titles keep their width
+   (base.css), and the Change column too while no row has a Change button (once one has, it gets its
+   column back, so it stays inside the card) */
+@media (max-width: 768px) {
+	.ov-l {
+		grid-template-columns: 34px auto minmax(0, 1fr) 0 auto auto auto 0 0;
+	}
+	.ov-l:has(> .ovr > .ib) {
+		grid-template-columns: 34px auto minmax(0, 1fr) 0 auto auto auto 0 32px;
+	}
+}
+/* a phone: the goal comes back on a second line under the title, beside the facts (base.css). Every row
+   keeps that line at the version chip's height */
+@media (max-width: 480px) {
+	.ovb {
+		grid-template-rows: auto minmax(26px, auto);
+	}
+}
+
+/* ---------- Goal tree: the overview's level, the goal contract and its folders ---------- */
+/* the overview's one level is a well drawn in pencil: the wells' round hairline but no fill, so the
+   overview's paper shows through (a deeper sheet inside it would frame the frame) */
+.ov-level {
+	border: 1.5px solid var(--hair);
+	border-radius: 16px;
+}
+/* the request is a row like the plan's rows below it, on the same edges (the base pulls it out to the
+   label, which put its ring on the well's line): the label moves in to its text instead */
+.ov-level-label {
+	padding-left: 11px;
+}
+.ov-root-select {
+	width: 100%;
+	margin: 0 0 6px;
+}
+.ov-root-select,
+.goal-folder-heading,
+.goal-folder-select {
+	border-radius: 12px;
+	transition:
+		background-color 300ms var(--ease),
+		border-color 300ms var(--ease),
+		box-shadow 300ms var(--ease);
+}
+/* in the card its rows take the card's own hover (--muted, as the files and steps); the overview's stays
+   --hair, as its rows */
+.goal-folder-heading:hover,
+.goal-folder-select:hover {
+	background: var(--muted);
+}
+.ov-root-select[aria-current="true"],
+.goal-folder-select[aria-current="true"] {
+	box-shadow: 0 0 0 3px var(--act-soft);
+}
+/* (no press of their own: the request and folder rows are rows, as .ovb and the card's files and steps,
+   which do not press; the crumbs and the folder toggles are .btn and .ib, and press as every button) */
+/* by night the overview's --hair hover takes its rows' quiet text (the goal, the subgoal count) under
+   4.5:1: its rows hover a step softer there (4.9:1), still a clear step from the paper */
+:root:not([data-theme="light"]) :is(.ovb, .ov-root-select):not([aria-current="true"]):hover {
+	background: rgba(243, 231, 205, 0.08);
+}
+/* the ancestors are small round chips, the size of the small buttons, with a soft chevron after each but
+   the last. The chevron sits in the chip's margin, so a trail that wraps ends its line with one (never
+   starts a line with one in the card's padding) */
+.goal-breadcrumbs {
+	gap: 6px 0;
+}
+.goal-breadcrumbs > .btn {
+	position: relative;
+	height: 28px;
+	padding: 0 12px;
+	font-size: 13px;
+}
+.goal-breadcrumbs > .btn:not(:last-child) {
+	margin-right: 20px;
+}
+/* The chevron belongs to the gap, not the chip: it is drawn at the end of a box from the chip's middle,
+   which turns back about that middle as the chip lifts, tilts and grows (or settles, pressed), on the
+   chip's own timing, so it stays still */
+.goal-breadcrumbs > .btn:not(:last-child)::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 50%;
+	width: calc(50% + 16.5px);
+	background: var(--muted-fg);
+	mask:
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.5 1.5L7 5 3.5 8.5' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+		right center / 10px 10px no-repeat;
+	transform-origin: 0 50%;
+	transition: inherit;
+	pointer-events: none;
+}
+.goal-breadcrumbs > .btn:not(:disabled):not([aria-disabled="true"]):hover::before {
+	translate: 0 2px;
+	rotate: -0.8deg;
+	scale: calc(1 / 1.01);
+}
+.goal-breadcrumbs > .btn:not(:disabled):not([aria-disabled="true"]):active::before {
+	translate: none;
+	rotate: none;
+	scale: calc(1 / 0.98);
+}
+/* (with the chips' grow, reduced motion stops the turn back) */
+@media (prefers-reduced-motion: reduce) {
+	.goal-breadcrumbs > .btn::before {
+		scale: none !important;
+	}
+}
+:root[data-motion="off"] .goal-breadcrumbs > .btn::before {
+	scale: none !important;
+}
+/* the goal card: its trail sits right under the title, as a path to it */
+.cm > .ch + .goal-details {
+	margin-top: 0;
+}
+/* a soft fold above the folders, as the card's other divider */
+.goal-folders {
+	border-top: 2px solid var(--hair);
+}
+/* nested levels hang a 2px rail from the middle of the 32px toggle (only nested: the top list has none) */
+.goal-folders ul ul {
+	margin-left: 15px;
+	padding-left: 2px;
+	border-left: 2px solid var(--hair-2);
+}
+@media (forced-colors: active) {
+	/* forced colours keep background images: the sky and the paper would stay under the system colours
+	   (and the rows' Canvas edges would be drawn on them), so the page and its surfaces drop them */
+	body,
+	.card,
+	.hcard,
+	.ov,
+	.ll,
+	.rawt {
+		background-image: none;
+	}
+	/* forced colours draw every row's transparent edge, so the current one would not stand out: hide the
+	   resting edges and outline the current row (the plan's rows too, so the overview reads one way) */
+	:is(.ovb, .ov-root-select, .goal-folder-select):not([aria-current="true"]),
+	.goal-folder-heading {
+		border-color: Canvas;
+	}
+	:is(.ovb, .ov-root-select, .goal-folder-select)[aria-current="true"] {
+		border-color: Highlight;
+	}
+	:is(.ovb, .ov-root-select, .goal-folder-select)[aria-current="true"]:not(:focus-visible) {
+		outline: 1px solid Highlight;
+		outline-offset: 0;
+	}
+	/* (the breadcrumbs' chevron is a masked fill, which forcing would paint as Canvas) */
+	.goal-breadcrumbs > .btn:not(:last-child)::before {
+		forced-color-adjust: none;
+		background: CanvasText;
+	}
 }
 
 /* ---------- Harness bar (researcher chrome): a brown wooden pill with stitched edges ---------- */
@@ -939,6 +1104,9 @@ button.frow,
 .home > :nth-child(3) {
 	animation-delay: 240ms;
 }
+.home > :nth-child(4) {
+	animation-delay: 360ms;
+}
 .work > .card {
 	animation-delay: 100ms;
 }
@@ -951,6 +1119,10 @@ button.frow,
 }
 .pop {
 	animation: ghibli-pop 500ms var(--ease) backwards;
+}
+/* a folder that opens fades in under its heading */
+.goal-folders ul {
+	animation: ghibli-fade 400ms var(--ease) backwards;
 }
 #tip,
 .toast {

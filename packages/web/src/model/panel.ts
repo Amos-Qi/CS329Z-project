@@ -29,6 +29,7 @@ import {
 	displayStatus,
 	type Flag,
 	fileStats,
+	type InterventionKind,
 	isLive,
 	isTest,
 	lastEnded,
@@ -510,10 +511,120 @@ export interface PlanOverview {
 	rows: OverviewRow[];
 }
 
+/** How a module ended, for the run summary's counts and plain words (SUMMARY_OUTCOME). */
+export type SummaryOutcome = "verified" | "claimed" | "unfinished" | "failed" | "stopped" | "pending" | "replaced";
+
+/** A module's outcome in plain words (the summary's module rows). */
+export const SUMMARY_OUTCOME: Record<SummaryOutcome, string> = {
+	verified: "verified by tests",
+	claimed: "claimed by the agent",
+	unfinished: "never finished",
+	failed: "failed",
+	stopped: "stopped",
+	pending: "not started",
+	replaced: "replaced by a redo",
+};
+
+/** One module of the run summary: how it ended, in plain words and as facts. */
+export interface SummaryModule {
+	id: ModuleId;
+	title: string;
+	status: StationStatus;
+	outcome: SummaryOutcome;
+	/** The card row's outcome cell: SUMMARY_OUTCOME of `outcome` (`verified by tests`). */
+	cell: string;
+	/**
+	 * A finished module's done-when criteria the agent itself said were not met or gave no result for
+	 * (`1 criterion with no result`): a line each under the cell.
+	 */
+	open: string[];
+	/**
+	 * The outcome in words: `cell` and `open` (`verified by tests, 1 criterion with no result`), plus
+	 * `dropped from the plan` for a dropped module (the row's label and its log row).
+	 */
+	words: string;
+	/** A re-plan dropped it after it ran (its changes stay): listed after the plan's modules, under its own label. */
+	dropped: boolean;
+	/** Done-when criteria by where the result comes from (CriterionStatus): tests show it, only the agent says so, not met, no result. */
+	criteria: { verified: number; claimed: number; failed: number; unreported: number; total: number };
+	/** The shown attempt's latest test run, or null if it ran none (or a redo threw that attempt away). */
+	tests: { pass: number; fail: number } | null;
+	/** Every attempt, also the ones a redo replaced. */
+	attempts: number;
+	/** Your interventions about this module (a correction, a change, a redo from it). */
+	interventions: number;
+	flag: boolean;
+	/** `m:ss` from run start when its shown attempt ended (the log row's time); none for a replaced module. */
+	end?: string;
+	/** Accessible name: `M1 Discount model and registry, verified by tests` (`, flagged` when it is). */
+	label: string;
+	/** Plain-text twin of the facts: `Criteria: 2 verified by tests · tests 4 passed, 0 failed · 2 attempts`. */
+	desc: string;
+}
+
+/** One of your interventions in the run summary (state.interventions, in time order). */
+export interface SummaryIntervention {
+	id: string;
+	kind: InterventionKind;
+	icon: IconName;
+	/** The module it was about (a correction, a change, a redo), if any. */
+	moduleId?: ModuleId;
+	/** `Pause armed after M3`, `Pause removed`, `Note to the agent`, `Correction`, `Changed instructions`, `Redo`, `Stopped the agent`. */
+	what: string;
+	/** What you wrote with it, if anything. */
+	note?: string;
+	/** `m:ss` since run start when you sent it. */
+	t: string;
+	/** A note or correction that never reached the agent (no intervention_delivered). */
+	undelivered: boolean;
+}
+
+/**
+ * A recorded file dependency the plan did not declare: work that stays (no attempt a redo threw away)
+ * of `to` touched a file that work of `from` wrote last.
+ */
+export interface SummaryDependency {
+	from: ModuleId;
+	to: ModuleId;
+	/** The file that links them. */
+	via?: string;
+	/**
+	 * The declared chain that already orders them (`M1 → M2 → M3`), when there is one: the plan implies
+	 * the link without naming it. Absent: the plan does not order them at all (`not declared`).
+	 */
+	implied?: ModuleId[];
+}
+
 /** The run summary (finished, nothing selected). */
 export interface SummaryView {
 	status: RunStatus;
 	runClock: string;
+	/**
+	 * One line of plain words, only the non-zero parts (`outcomeParts` joined with ` · `):
+	 * `4 of 4 modules finished · 2 verified by tests · 2 claimed by the agent · 1 criterion not met · 1 redo`.
+	 */
+	outcome: string;
+	/** The parts of `outcome`, each one fact (the card keeps each on one line). */
+	outcomeParts: string[];
+	/**
+	 * Modules per outcome (the final plan's), redos that happened, and the done-when criteria of finished
+	 * modules the agent said were not met (`unmet`) or gave no result for (`unreported`).
+	 */
+	counts: Record<SummaryOutcome, number> & {
+		modules: number;
+		finished: number;
+		redos: number;
+		unmet: number;
+		unreported: number;
+	};
+	/** The final plan's modules in plan order, then dropped modules that ran (marked `dropped`). */
+	modules: SummaryModule[];
+	/** Every intervention you made, in time order. */
+	interventions: SummaryIntervention[];
+	/** Recorded file dependencies between modules that the plan did not declare, from the work that stays. */
+	dependencies: SummaryDependency[];
+	/** The plan's declared dependencies, [prerequisite, module] (shown next to recorded ones that differ). */
+	declared: [ModuleId, ModuleId][];
 	flags: Flag[];
 	/** Whole-run files: live attempts' fileStats summed per path, with the modules that changed them. */
 	files: { path: string; add: number; del: number; by: SelId[] }[];
@@ -1838,9 +1949,63 @@ class Builder {
 			addFiles(PRE, [{ path, ...diffStats(c.patch), patch: c.patch, diff: [] }]);
 		}
 		const list = [...files.values()];
+		const ids = planModules(state);
+		// the summary describes the result: the final plan's modules (one a redo replaced and that never ran
+		// again stays, as `replaced`), then a module a re-plan dropped after it ran, marked, since its changes
+		// are still in the workspace (as the whole-run files count them); one dropped before it ran, or whose
+		// work a redo took back, left nothing behind and is left out
+		const dropped = state.moduleOrder.filter((id) => {
+			const st = byId[id]?.status;
+			return !ids.includes(id) && !!st && st !== "pending" && st !== "replaced";
+		});
+		const modules = [...ids, ...dropped].flatMap((id) => {
+			const m = byId[id];
+			return m ? [this.summaryModule(m, !ids.includes(id))] : [];
+		});
+		const inPlan = modules.filter((m) => !m.dropped);
+		const count = (o: SummaryOutcome) => inPlan.filter((m) => m.outcome === o).length;
+		// the criteria of finished modules the agent itself said were not met or left without a result: a
+		// module stays verified or claimed (its glyph and the line say so), the words say what it left open
+		const finished = inPlan.filter((m) => m.outcome === "verified" || m.outcome === "claimed");
+		const counts = {
+			modules: inPlan.length,
+			finished: finished.length,
+			verified: count("verified"),
+			claimed: count("claimed"),
+			unfinished: count("unfinished"),
+			failed: count("failed"),
+			stopped: count("stopped"),
+			pending: count("pending"),
+			replaced: count("replaced"),
+			// redos that happened (each discarded a span of work), not redo requests
+			redos: state.discarded.length,
+			unmet: finished.reduce((n, m) => n + m.criteria.failed, 0),
+			unreported: finished.reduce((n, m) => n + m.criteria.unreported, 0),
+		};
+		const outcomeParts = [
+			counts.modules ? `${counts.finished} of ${plural(counts.modules, "module")} finished` : "No modules planned",
+			counts.verified ? `${counts.verified} verified by tests` : "",
+			counts.claimed ? `${counts.claimed} claimed by the agent` : "",
+			counts.unfinished ? `${counts.unfinished} never finished` : "",
+			counts.failed ? `${counts.failed} failed` : "",
+			counts.stopped ? `${counts.stopped} stopped` : "",
+			counts.replaced ? `${counts.replaced} replaced by a redo` : "",
+			counts.pending ? `${counts.pending} not started` : "",
+			...openCriteria(counts.unmet, counts.unreported),
+			counts.redos ? plural(counts.redos, "redo") : "",
+		].filter(Boolean);
+		const declared: [ModuleId, ModuleId][] = [];
+		for (const id of ids) for (const d of byId[id]?.deps ?? []) declared.push([d, id]);
 		return {
 			status: state.status,
 			runClock,
+			outcome: outcomeParts.join(" · "),
+			outcomeParts,
+			counts,
+			modules,
+			interventions: this.summaryInterventions(),
+			dependencies: this.summaryDependencies(),
+			declared,
 			flags: this.flags,
 			files: list,
 			total: {
@@ -1861,6 +2026,205 @@ class Builder {
 				: undefined,
 		};
 	}
+
+	/** One module row of the summary: its outcome and the facts behind it. */
+	private summaryModule(m: ModView, dropped: boolean): SummaryModule {
+		const shown = m.attempts.find((a) => a.current);
+		const outcome: SummaryOutcome =
+			m.status === "verified"
+				? "verified"
+				: m.status === "unverified"
+					? // the run completed while its attempt was still open: the agent never called finish_module
+						shown?.status === "running"
+						? "unfinished"
+						: "claimed"
+					: m.status === "failed"
+						? "failed"
+						: m.status === "stopped"
+							? "stopped"
+							: m.status === "replaced"
+								? "replaced"
+								: "pending";
+		const by = (st: CriterionStatus) => m.criteria.filter((c) => c.st === st).length;
+		const criteria = {
+			verified: by("verified"),
+			claimed: by("agent"),
+			failed: by("failed"),
+			unreported: by("unreported"),
+			total: m.criteria.length,
+		};
+		// a module a redo replaced (and that never ran again) left nothing: its card shows the thrown-away
+		// attempt's evidence, the summary does not count it as what the run came to
+		const replaced = outcome === "replaced";
+		const tests = m.tests && !replaced ? { pass: m.tests.pass, fail: m.tests.fail } : null;
+		const interventions = this.state.interventions.filter((i) => i.moduleId === m.id).length;
+		// a finished module: the criteria the agent itself said were not met or gave no result for
+		const open =
+			outcome === "verified" || outcome === "claimed" ? openCriteria(criteria.failed, criteria.unreported) : [];
+		const cell = SUMMARY_OUTCOME[outcome];
+		const said = [cell, ...open].join(", ");
+		const words = dropped ? `${said}, dropped from the plan` : said;
+		const crit = [
+			criteria.verified ? `${criteria.verified} verified by tests` : "",
+			criteria.claimed ? `${criteria.claimed} claimed by the agent` : "",
+			criteria.failed ? `${criteria.failed} not met` : "",
+			criteria.unreported ? `${criteria.unreported} with no result` : "",
+		].filter(Boolean);
+		const desc = [
+			crit.length ? `${criteria.total === 1 ? "criterion" : "criteria"}: ${crit.join(", ")}` : "",
+			tests ? `tests ${tests.pass} passed, ${tests.fail} failed` : "",
+			m.attempts.length > 1 ? plural(m.attempts.length, "attempt") : "",
+			interventions ? `${plural(interventions, "intervention")} by you` : "",
+		]
+			.filter(Boolean)
+			.join(" · ");
+		return {
+			id: m.id,
+			title: m.title,
+			status: m.status,
+			outcome,
+			cell,
+			open,
+			words,
+			dropped,
+			criteria,
+			tests,
+			attempts: m.attempts.length,
+			interventions,
+			flag: m.flag,
+			...(m.end !== undefined && !replaced ? { end: m.end } : {}),
+			label: `${m.id} ${m.title}, ${words}${m.flag ? ", flagged" : ""}`,
+			desc: desc.charAt(0).toUpperCase() + desc.slice(1),
+		};
+	}
+
+	/**
+	 * Recorded file dependencies of the work that stays, the reducer's rule (a module touched a file
+	 * another module wrote last) replayed over the trace without the attempts a redo threw away: the
+	 * workspace went back to before them, so what they wrote is gone and what they read no longer
+	 * matters. state.dependencies keeps every link ever seen (the line's arcs draw those). A link the
+	 * plan declares directly is left out, as there; one the declared chain already orders says so.
+	 */
+	private summaryDependencies(): SummaryDependency[] {
+		const state = this.state;
+		const gone = (attemptId: string | null | undefined) =>
+			!attemptId || state.attempts[attemptId]?.status === "invalidated";
+		const moduleOf = (attemptId: string) => state.attempts[attemptId]?.moduleId;
+		const writer = new Map<string, ModuleId>();
+		const found = new Map<string, SummaryDependency>();
+		for (const e of this.ctx.events) {
+			if (e.type === "action_started") {
+				const action = state.actions[e.action.actionId] ?? e.action;
+				if (gone(action.attemptId)) continue;
+				const to = moduleOf(action.attemptId as string);
+				const path = actionPath(state, action);
+				const from = path ? writer.get(path) : undefined;
+				if (!to || !path || !from || from === to) continue;
+				if (state.modules[to]?.latest.dependsOn.includes(from)) continue;
+				found.set(`${from}->${to}`, { from, to, via: path });
+			} else if (e.type === "action_ended" && !e.isError) {
+				const attemptId = state.actions[e.actionId]?.attemptId;
+				if (gone(attemptId)) continue;
+				const by = moduleOf(attemptId as string);
+				if (!by) continue;
+				for (const c of e.fileChanges ?? []) writer.set(normalizePath(state, c.path), by);
+			}
+		}
+		return [...found.values()].map((d) => {
+			const chain = declaredChain(state, d.from, d.to);
+			return chain ? { ...d, implied: chain } : d;
+		});
+	}
+
+	/** Every intervention in time order, in words; a pause says where it would hold (as the log's row does). */
+	private summaryInterventions(): SummaryIntervention[] {
+		const state = this.state;
+		const where = new Map<string, string>();
+		let active: string | null = null;
+		let planned = false;
+		for (const e of this.ctx.events) {
+			if (e.type === "plan_version") planned = true;
+			else if (e.type === "attempt_started") active = e.attempt.attemptId;
+			else if (e.type === "attempt_ended" && active === e.attemptId) active = null;
+			else if (e.type === "attempts_invalidated" && active && e.attemptIds.includes(active)) active = null;
+			else if (e.type === "intervention" && e.intervention.kind === "pause") {
+				const next = this.ctx.events.find((x) => x.seq > e.seq && x.type === "attempt_started");
+				const at = active
+					? `after ${state.attempts[active]?.moduleId ?? ""}`
+					: !planned
+						? "after plan"
+						: next?.type === "attempt_started"
+							? `before ${next.attempt.moduleId}`
+							: "";
+				where.set(e.intervention.interventionId, at.trim());
+			}
+		}
+		const WHAT: Record<InterventionKind, string> = {
+			pause: "Pause armed",
+			resume: "Pause removed",
+			edit_instructions: "Changed instructions",
+			note: "Note to the agent",
+			correct: "Correction",
+			revise: "Redo",
+			stop: "Stopped the agent",
+		};
+		const ICON: Record<InterventionKind, IconName> = {
+			pause: "pausestop",
+			resume: "pausestop",
+			edit_instructions: "edit",
+			note: "note",
+			correct: "note",
+			revise: "undo",
+			stop: "stop",
+		};
+		return state.interventions
+			.map((i) => ({ i, seq: this.interventionSeq.get(i.interventionId) ?? 0 }))
+			.sort((a, b) => a.seq - b.seq)
+			.map(({ i }): SummaryIntervention => {
+				const at = where.get(i.interventionId);
+				const note = i.note?.trim();
+				return {
+					id: i.interventionId,
+					kind: i.kind,
+					icon: ICON[i.kind],
+					...(i.moduleId ? { moduleId: i.moduleId } : {}),
+					what: at ? `${WHAT[i.kind]} ${at}` : WHAT[i.kind],
+					...(note ? { note } : {}),
+					t: this.rel(i.at),
+					undelivered: (i.kind === "note" || i.kind === "correct") && i.deliveredAt === undefined,
+				};
+			});
+	}
+}
+
+/** The done-when criteria a finished module left open, in words (`1 criterion not met`, `2 criteria with no result`). */
+function openCriteria(unmet: number, unreported: number): string[] {
+	const n = (k: number) => (k === 1 ? "1 criterion" : `${k} criteria`);
+	return [unmet ? `${n(unmet)} not met` : "", unreported ? `${n(unreported)} with no result` : ""].filter(Boolean);
+}
+
+/**
+ * The shortest chain of declared prerequisites from `from` to `to` (`[M1, M2, M3]`: M2 depends on M1, M3
+ * on M2), each module's latest definition; undefined when the plan does not order them.
+ */
+function declaredChain(state: RunState, from: ModuleId, to: ModuleId): ModuleId[] | undefined {
+	const back = new Map<ModuleId, ModuleId>([[from, from]]);
+	const queue: ModuleId[] = [from];
+	while (queue.length) {
+		const at = queue.shift() as ModuleId;
+		if (at === to) {
+			const chain: ModuleId[] = [to];
+			while (chain[0] !== from) chain.unshift(back.get(chain[0] as ModuleId) as ModuleId);
+			return chain;
+		}
+		for (const [m, module] of Object.entries(state.modules)) {
+			if (!back.has(m) && module.latest.dependsOn.includes(at)) {
+				back.set(m, at);
+				queue.push(m);
+			}
+		}
+	}
+	return undefined;
 }
 
 /** Plain-text twin of a station's one evidence graphic (the mockup's `evidenceText`). */

@@ -520,7 +520,8 @@ body:has(.home)::before {
 .det,
 .cq,
 .lred .redo,
-.rl {
+.rl,
+.ov-level {
 	background: var(--well);
 	border: 1px solid var(--hair-2);
 	border-radius: 16px;
@@ -530,6 +531,9 @@ body:has(.home)::before {
 .nq li,
 .step,
 .ovb,
+.ov-root-select,
+.goal-folder-heading,
+.goal-folder-select,
 .frow,
 .st {
 	border-radius: 12px;
@@ -996,20 +1000,17 @@ select.field option {
 	.s.failed::after {
 		background: Canvas;
 	}
-	/* the plan overview's and the Log's current rows */
-	.ovb:not([aria-current="true"]) {
+	/* the plan overview's and the goal folders' current rows (the Log's is marked in base.css) */
+	:is(.ovb, .ov-root-select, .goal-folder-select):not([aria-current="true"]),
+	.goal-folder-heading {
 		border-color: Canvas;
 	}
-	.ovb[aria-current="true"] {
+	:is(.ovb, .ov-root-select, .goal-folder-select)[aria-current="true"] {
 		border-color: Highlight;
 	}
-	.ovb[aria-current="true"]:not(:focus-visible) {
+	:is(.ovb, .ov-root-select, .goal-folder-select)[aria-current="true"]:not(:focus-visible) {
 		outline: 1px solid Highlight;
 		outline-offset: 0;
-	}
-	.lr.cur .lrb {
-		border-left: 3px solid Highlight;
-		padding-left: 9px;
 	}
 }
 
@@ -1057,7 +1058,10 @@ select.field option {
 .step,
 button.frow,
 .st,
-.ovb {
+.ovb,
+.ov-root-select,
+.goal-folder-heading,
+.goal-folder-select {
 	transition:
 		background-color 500ms var(--ease),
 		border-color 500ms var(--ease);
@@ -1066,6 +1070,9 @@ button.frow,
 button.rlb:active,
 button.lrb:active,
 button.ovb:active,
+button.ov-root-select:active,
+button.goal-folder-heading:active,
+button.goal-folder-select:active,
 button.step:active,
 button.frow:not([aria-disabled="true"]):active,
 .st:active .st-dot,
@@ -1073,9 +1080,103 @@ button.frow:not([aria-disabled="true"]):active,
 	background: var(--press-2);
 	transition-duration: 120ms;
 }
-/* the plan overview's current row takes the selected wash, so a hovered row never looks as chosen */
-.ovb[aria-current="true"] {
+/* the current row (a module, the user's request, a goal in a card's folders) takes the selected wash,
+   so a hovered row never looks as chosen */
+.ovb[aria-current="true"],
+.ov-root-select[aria-current="true"],
+.goal-folder-select[aria-current="true"] {
 	background: var(--sel-bg);
+}
+/* the log's end-summary title and captions sit on the bare paper, where a peach wash can bloom under
+   them: on the light paper the heading blue and the second ink fall under AA there, so they take the
+   body ink, the same pigment at full strength */
+[data-theme="light"] .lsum-h h2,
+[data-theme="light"] .lsum > .lab {
+	color: var(--fg);
+}
+
+/* the skin chooser's chosen tile on Home takes the blue wash, as the overview's current row */
+.skb:has(:checked) {
+	background: var(--sel-bg);
+}
+
+/* ---------- Goals: the overview's request, a card's goal contract and its folders ---------- */
+/* the request row keeps the module rows' edges, so a current or hovered request lines up with them
+   (base pulls it out by its padding); the label steps in to meet its text instead */
+.ov-root-select {
+	width: 100%;
+	margin-inline: 0;
+}
+.ov-level-label {
+	padding-inline-start: 11px;
+}
+/* a goal's ancestors: small paper chips like the link chips, ids in the reading face, a soft chevron
+   between them (in a gap wide enough that a focus ring never touches it); 30px like a small button */
+.goal-breadcrumbs {
+	gap: 6px 0;
+}
+.goal-breadcrumbs > .btn {
+	height: 30px;
+	padding: 0 14px;
+	border-color: transparent;
+	background: var(--muted);
+	color: var(--fg-2);
+	font: 500 13px / 1 var(--font-ui);
+	font-variant-numeric: tabular-nums;
+	letter-spacing: normal;
+}
+.goal-breadcrumbs > .btn:hover {
+	background: var(--fill-h);
+}
+/* (a press takes the selected wash: the neutral press is barely a step past this hover in light) */
+.goal-breadcrumbs > .btn:active {
+	background: var(--sel-bg-a);
+	color: var(--sel-fg);
+}
+/* each chip but the last keeps the gap after it as its margin, with the chevron in it, so a trail that
+   wraps ends its line with a chevron (never starts one in the card's margin) */
+.goal-breadcrumbs > .btn:not(:last-child) {
+	margin-right: 20px;
+}
+.goal-breadcrumbs > .btn:not(:last-child)::before {
+	content: "";
+	position: absolute;
+	left: calc(100% + 7px);
+	top: calc(50% - 5px);
+	width: 10px;
+	height: 10px;
+	background: var(--muted-fg);
+	mask:
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.5 1.5L7 5 3.5 8.5' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+		center / contain no-repeat;
+	pointer-events: none;
+}
+/* (after the rule above, which it has to beat: the chevron is a masked fill, which forcing would paint
+   as Canvas, so it opts out and takes the text colour) */
+@media (forced-colors: active) {
+	.goal-breadcrumbs > .btn:not(:last-child)::before {
+		forced-color-adjust: none;
+		background: CanvasText;
+	}
+}
+/* the folder heading is a quiet heading, at the weight the skin gives row titles */
+.goal-folder-heading {
+	font-weight: 500;
+}
+/* by night the card's --hair is a shade from the card's own wash, so a hovered folder row or heading
+   would not change: they take the card chips' hover, as the overview's rows step up on their darker well
+   (by day --hair shows, and --fill-h is too near the selected wash). :where() keeps it at the base
+   hover's weight, so the press above still wins */
+:where(:root:not([data-theme="light"]))
+	:is(.goal-folder-heading, .goal-folder-select):where(:not([aria-current="true"])):hover {
+	background: var(--fill-h);
+}
+/* an empty contract entry reads as a gentle invitation, like the other empty states */
+.goal-contract dd:not(:has(ul)) {
+	font-family: var(--font-display);
+	font-style: italic;
+	font-size: 16px;
+	color: var(--muted-fg);
 }
 
 /* ---------- Harness bar (researcher chrome): a pill of deep ink in both themes ---------- */
@@ -1153,6 +1254,12 @@ button.frow:not([aria-disabled="true"]):active,
 	height: 46px;
 	padding: 0 30px;
 }
+/* on the narrowest phones Start keeps its place beside Pause after plan */
+@container hrow (max-width: 260px) {
+	.home .hrow .btn.primary {
+		padding: 0 18px;
+	}
+}
 @media (max-width: 768px) {
 	.home {
 		padding-inline: 16px;
@@ -1190,56 +1297,20 @@ button.frow:not([aria-disabled="true"]):active,
 	.toast {
 		bottom: calc(var(--harness-h, 64px) + 12px);
 	}
-	/* Home's runs: the name keeps the first line; model and date go under it */
-	.rlb {
-		grid-template-columns: 20px minmax(0, 1fr) auto;
-		row-gap: 2px;
-		padding-top: 8px;
-		padding-bottom: 8px;
-	}
-	.rlb > :first-child {
-		grid-row: 1 / span 2;
-		align-self: start;
-	}
-	.rlb .nm {
-		grid-column: 2 / -1;
-	}
-	.rlb .tm {
-		grid-row: 2;
-		min-width: 0;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-	/* the open plan overview: drop the goal column, so module titles keep their width */
-	.ov-l {
-		grid-template-columns: 34px auto minmax(0, 1fr) 0 auto auto auto 0 32px;
-		column-gap: 8px;
-	}
-	.ov-g {
-		visibility: hidden;
-	}
+	/* (the open plan overview's rows drop their goal column here, in base.css) */
 }
-/* on a phone the goal comes back on its own line under the title, and the facts under it */
+/* on a phone the goal comes back on its own line under the title (base.css), across the row, and the
+   facts go under it */
 @media (max-width: 480px) {
-	.ovb {
-		padding-block: 4px;
-		row-gap: 0;
-	}
 	.ovb > .ov-node {
 		grid-row: 1 / span 3;
 	}
-	/* (the rail between glyphs assumes rows of equal height: when any row has facts, every row keeps
-	   a facts line, as tall as the tallest fact, the 26px version chip) */
+	/* (when any row has facts, every row keeps a facts line, as tall as the tallest fact, the 26px
+	   version chip, so the rows keep one height and the rail between glyphs meets them) */
 	.ov-l:has(.ov-f:not(:empty)) .ovb {
 		grid-template-rows: auto auto minmax(26px, auto);
 	}
-	.ov-t {
-		grid-column: 3 / 8;
-	}
 	.ov-g {
-		visibility: visible;
-		grid-row: 2;
 		grid-column: 3 / 9;
 	}
 	.ovb > .ov-f:nth-child(5) {
@@ -1308,6 +1379,9 @@ button.frow:not([aria-disabled="true"]):active,
 .home > :nth-child(3) {
 	animation-delay: 240ms;
 }
+.home > :nth-child(4) {
+	animation-delay: 360ms;
+}
 .work > .card {
 	animation-delay: 100ms;
 }
@@ -1324,6 +1398,10 @@ button.frow:not([aria-disabled="true"]):active,
 #tip,
 .toast {
 	animation: watercolor-bleed 300ms var(--ease) backwards;
+}
+/* a goal folder that opens bleeds in like the skin's other arrivals */
+.goal-folders ul {
+	animation: watercolor-bleed 500ms var(--ease) backwards;
 }
 
 /* reduced motion (final.css stops every animation, transition, translate and rotate): no press scale

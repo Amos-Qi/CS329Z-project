@@ -412,6 +412,14 @@ body {
 	border-color: var(--edge-h);
 	box-shadow: var(--glow-soft-h);
 }
+/* the log's end-summary title and captions sit on the bare field, not on glass: the field dims around
+   their letters, so a particle drifting under one never takes its contrast */
+.lsum-h,
+.lsum > .lab {
+	text-shadow:
+		0 0 3px var(--bg),
+		0 0 6px var(--bg);
+}
 /* the plan overview opens and closes, so its glass also brightens like the brief's hovered card */
 .ov:hover {
 	background: var(--glass-h);
@@ -888,8 +896,144 @@ button.frow,
 		0 0 0 1px var(--btn-edge),
 		0 0 18px var(--act-soft);
 }
+/* the skin chooser's chosen tile on Home glows as the overview's current row does */
+.skb:has(:checked) {
+	box-shadow:
+		inset 0 0 0 1px var(--act),
+		0 0 18px var(--act-soft);
+}
 .lr.cur .lrb {
 	box-shadow: inset 2px 0 0 var(--act);
+}
+
+/* ---------- Goals: the request, the contract and the folder navigator ---------- */
+/* the overview's level is a well, as every box inside a card */
+.ov-level {
+	background: var(--well);
+	border-color: var(--hair);
+	border-radius: 12px;
+}
+/* the request is a row like the goals under it: their corners, their glow when its card is shown, and
+   their edges (not pulled out to the well's hairline), so the lit boxes line up down the well; its label
+   steps in to the request's text, over the goals' nodes */
+.ov-root-select {
+	width: 100%;
+	margin: 0 0 8px;
+	border-radius: 10px;
+}
+.ov-level-label {
+	padding-left: 11px;
+}
+.ov-root-select,
+.goal-folder-heading,
+.goal-folder-select {
+	transition:
+		background-color 200ms var(--ease),
+		border-color 200ms var(--ease),
+		box-shadow 200ms var(--ease);
+}
+.goal-folder-heading,
+.goal-folder-select {
+	border-radius: 10px;
+}
+.ov-root-select[aria-current="true"],
+.goal-folder-select[aria-current="true"] {
+	box-shadow:
+		0 0 0 1px var(--btn-edge),
+		0 0 18px var(--act-soft);
+}
+/* (no press of their own: they are rows, as the overview's .ovb beside them and the card's rows, which do
+   not press; a current one keeps its glow under the pointer, as a current .ovb does) */
+/* in a module's card the goal is its own band, under the module's hairline */
+.cbody + .goal-details {
+	margin-top: 2px;
+	padding-top: 16px;
+	border-top: 1px solid var(--hair);
+}
+/* the ancestors are a trail of id chips (a chip's corners at a small button's height), linked by chevrons
+   drawn in the gap, outside each button's name and hit area. Each chip but the last keeps that gap as its
+   margin, with the chevron in it, so a trail that wraps ends its line with one (never starts a line with
+   one in the card's padding) */
+.goal-breadcrumbs {
+	gap: 6px 0;
+}
+.goal-breadcrumbs > .btn:not(:last-child) {
+	margin-right: 20px;
+}
+.goal-breadcrumbs > .btn {
+	position: relative;
+	height: 28px;
+	padding: 0 10px;
+	border-radius: 8px;
+	border-color: var(--control-border);
+	font-size: 12px;
+	color: var(--accent-fg);
+	font-variant-numeric: tabular-nums slashed-zero;
+}
+/* (a press drops the glow, as every .btn here: no tint of its own) */
+.goal-breadcrumbs > .btn:not(:last-child)::before {
+	content: "";
+	position: absolute;
+	left: calc(100% + 7px);
+	top: calc(50% - 4px);
+	width: 8px;
+	height: 8px;
+	background: var(--muted-fg);
+	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M2.75 1.25 5.5 4 2.75 6.75' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	mask-repeat: no-repeat;
+	mask-size: contain;
+	pointer-events: none;
+}
+.goal-description {
+	color: var(--fg-2);
+}
+.goal-contract dt {
+	margin-bottom: 4px;
+}
+/* inputs and outputs are points: their bullets take the data blue; an empty side says so quietly */
+.goal-contract li::marker {
+	color: var(--act);
+}
+.goal-contract dd:not(:has(ul)) {
+	color: var(--muted-fg);
+}
+/* the folders' band takes the card's own hairline, as between the card and its evidence */
+.goal-folders {
+	border-top-color: var(--hair);
+}
+/* the goal editor holds four fields where the module editors hold one: a little more air between them */
+.ov-goal-editor {
+	gap: 12px;
+}
+/* a goal id in the editor's heading keeps its case (ids like n-M1 are case-sensitive) */
+.ov-goal-editor > .lab .mono {
+	text-transform: none;
+	letter-spacing: normal;
+}
+/* forced colours draw every row's transparent edge and drop the glow that marks the current one, in the
+   overview (a module or the request) and in the folders alike: the other rows lose their edge (it comes
+   back on hover, as the hover fill is forced away), the current one takes the system's Highlight, doubled */
+@media (forced-colors: active) {
+	:is(.ovb, .ov-root-select, .goal-folder-select):not([aria-current="true"]),
+	.goal-folder-heading {
+		border-color: Canvas;
+	}
+	:is(.ovb, .ov-root-select, .goal-folder-select):not([aria-current="true"]):hover,
+	.goal-folder-heading:hover {
+		border-color: CanvasText;
+	}
+	:is(.ovb, .ov-root-select, .goal-folder-select)[aria-current="true"] {
+		border-color: Highlight;
+	}
+	:is(.ovb, .ov-root-select, .goal-folder-select)[aria-current="true"]:not(:focus-visible) {
+		outline: 1px solid Highlight;
+		outline-offset: 0;
+	}
+	/* (the chevron is a masked fill, which forcing would paint as Canvas) */
+	.goal-breadcrumbs > .btn:not(:last-child)::before {
+		forced-color-adjust: none;
+		background: CanvasText;
+	}
 }
 
 /* ---------- Harness bar (researcher chrome): a floating glass pill ---------- */
@@ -996,27 +1140,6 @@ button.frow,
 	.ch h2 {
 		font-size: 17px;
 	}
-	/* Home's runs: the name keeps the first line; model and date go under it */
-	.rlb {
-		grid-template-columns: 20px minmax(0, 1fr) auto;
-		row-gap: 2px;
-		padding-top: 8px;
-		padding-bottom: 8px;
-	}
-	.rlb > :first-child {
-		grid-row: 1 / span 2;
-		align-self: start;
-	}
-	.rlb .nm {
-		grid-column: 2 / -1;
-	}
-	.rlb .tm {
-		grid-row: 2;
-		min-width: 0;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
 	/* a toast sits above the harness bar, which wraps taller here */
 	.toast {
 		bottom: calc(var(--harness-h, 64px) + 12px);
@@ -1093,6 +1216,9 @@ button.frow,
 }
 .home > :nth-child(3) {
 	animation-delay: 180ms;
+}
+.home > :nth-child(4) {
+	animation-delay: 270ms;
 }
 .work > .card {
 	animation-delay: 80ms;

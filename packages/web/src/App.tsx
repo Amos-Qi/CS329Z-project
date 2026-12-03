@@ -2,10 +2,18 @@
  * App shell: Home when no run is open; otherwise one RunPanel (keyed by run id, so its UI state
  * starts fresh) that wires connection → reduceTrace → buildPanel → components.
  *
- * URL state: `?run=<id>&view=modules|log|raw&t=<seq>&study=1`. `run` changes push a history entry
- * (the browser's back button returns to the runs list); `view` and `t` are replaced in place.
- * `t` is the replay position: the seq of the last event shown (absent = follow the live end).
- * `study=1` hides the view switch, so the condition is fixed by the URL.
+ * URL state (route.ts): `?run=<id>&view=modules|log|raw&t=<seq>`, plus the study parameters. `run`
+ * changes push a history entry (the browser's back button returns to the runs list); `view` and `t`
+ * are replaced in place. `t` is the replay position: the seq of the last event shown (absent = follow
+ * the live end).
+ *
+ * Study mode (`&study=1&probe=<seq>&pid=P03&trace=T2`, optionally `&skin=<id>&theme=light|dark`): the
+ * condition is fixed by the URL (no view switch, no Raw view), the skin and theme are pinned (no skin
+ * switch, theme toggle or Home chooser, and no `t` key), the replay never passes the probe (replay.ts)
+ * until the facilitator presses Ctrl+Shift+Enter (nothing on screen says so; logged as `reveal`), and
+ * the study strip (StudyStrip) logs what the participant does (study.ts). A probe that cannot be used
+ * (none, or past the run's end) holds the replay at the first event instead, and nothing is logged
+ * (studyHold). The Runs button is hidden too: the study parameters would ride along into another run.
  *
  * Replay: the panel renders `reduceTrace(events up to t)` with `now` = that event's time and
  * `replaying` set, so every control is hidden as in a finished run.
@@ -15,7 +23,7 @@
  * confirmation's inertness, focus leaving a non-modal popover) and the state announcements.
  */
 
-import { isLive, reduceTrace, type TraceEvent } from "@vcm/protocol";
+import { isLive, reduceTrace } from "@vcm/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRun } from "./api.ts";
 import { Harness, type ReplayControl } from "./components/Harness.tsx";
@@ -26,10 +34,13 @@ import { Work } from "./components/ModuleCard.tsx";
 import { NowBar } from "./components/NowBar.tsx";
 import { PlanOverview } from "./components/PlanOverview.tsx";
 import { RawView } from "./components/RawView.tsx";
+import { StudyStrip } from "./components/StudyStrip.tsx";
 import { useControls } from "./controls.ts";
-import { clock } from "./model/format.ts";
 import { buildPanel } from "./model/panel.ts";
+import { playStep, positionAt, replayControl, replayWindow } from "./replay.ts";
+import { parseRoute } from "./route.ts";
 import { THEME_KEY, type Theme, useUi, type View } from "./state/ui.ts";
+import { StudyLog, studyHold, studySetup } from "./study.ts";
 import { LiveRegions, resetRegions, toast, useWaiting } from "./ui/announce.tsx";
 import { IconSprite } from "./ui/icons.tsx";
 import { hideTip, installTooltips } from "./ui/tooltip.ts";
@@ -51,25 +62,7 @@ function shownTheme(): Theme {
 	return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
 }
 
-interface Route {
-	runId?: string;
-	view: View;
-	/** Replay position (seq), if any. */
-	t?: number;
-	study: boolean;
-}
-
-function readRoute(): Route {
-	const p = new URLSearchParams(location.search);
-	const view = p.get("view");
-	const t = Number.parseInt(p.get("t") ?? "", 10);
-	return {
-		runId: p.get("run") || undefined,
-		view: view === "log" || view === "raw" ? view : "modules",
-		t: Number.isFinite(t) && t >= 0 ? t : undefined,
-		study: p.get("study") === "1",
-	};
-}
+const readRoute = () => parseRoute(location.search);
 
 /** Sets (string) or removes (undefined) URL parameters, keeping the others (e.g. `study`). */
 function writeUrl(patch: Record<string, string | undefined>, push = false): void {
@@ -123,6 +116,8 @@ export function App() {
 					initialView={route.view}
 					initialT={route.t}
 					study={route.study}
+					probe={route.probe}
+					log={studySetup(route)}
 					onBack={back}
 				/>
 			) : (
@@ -135,7 +130,7 @@ export function App() {
 	);
 }
 
-/** Home plus the harness bar (theme only). */
+/** Home plus the harness bar (theme only; nothing to switch in study mode). */
 function HomePage({ study, onOpen }: { study: boolean; onOpen: (runId: string) => void }) {
 	const [theme, setTheme] = useState(shownTheme);
 	const toggle = useCallback(() => {
@@ -144,16 +139,17 @@ function HomePage({ study, onOpen }: { study: boolean; onOpen: (runId: string) =
 		setTheme(next);
 	}, []);
 	useEffect(() => {
+		if (study) return;
 		const onKey = (e: KeyboardEvent) => {
 			if (shortcutOff(e) || e.key !== "t") return;
 			toggle();
 		};
 		document.addEventListener("keydown", onKey);
 		return () => document.removeEventListener("keydown", onKey);
-	}, [toggle]);
+	}, [toggle, study]);
 	return (
 		<>
-			<Home onOpen={onOpen} />
+			<Home onOpen={onOpen} study={study} />
 			<Harness study={study} theme={theme} onTheme={toggle} />
 		</>
 	);
@@ -167,26 +163,34 @@ interface RunPanelProps {
 	/** Replay position from the URL (seq of the last event shown). */
 	initialT?: number;
 	study: boolean;
+	/** Study mode: the replay never passes this seq until the facilitator's reveal. */
+	probe?: number;
+	/** Study mode: the log's setup, or why nothing is logged. */
+	log?: ReturnType<typeof studySetup>;
 	onBack: () => void;
 }
 
-/** Number of events up to and including seq `at` (events are in seq order). */
-function countUpTo(events: readonly TraceEvent[], at: number): number {
-	return events.findLastIndex((e) => e.seq <= at) + 1;
-}
-
-/** Playback pace: the real gap between two events, kept readable (never a blur, never a long wait). */
-const PLAY_MIN_MS = 300;
-const PLAY_MAX_MS = 1200;
-
-function RunPanel({ runId, initialView, initialT, study, onBack }: RunPanelProps) {
+function RunPanel({ runId, initialView, initialT, study, probe, log: logSetup, onBack }: RunPanelProps) {
 	const connection = useRun(runId);
 	const events = useMemo(() => connection.events.filter(Boolean), [connection.events]);
+	const [studyLog] = useState(() => (logSetup && "setup" in logSetup ? new StudyLog(logSetup.setup) : undefined));
+	// whether the run had ended when its trace arrived (the server sends the whole trace, then the control
+	// state): kept from the first control state, as a dropped socket clears it
+	const [ended, setEnded] = useState<boolean>();
+	useEffect(() => {
+		if (connection.control) setEnded((was) => was ?? !connection.control?.live);
+	}, [connection.control]);
 
-	// replay position: seq of the last event shown, or null to follow the end
-	const [at, setAt] = useState<number | null>(initialT ?? null);
+	// replay position: seq of the last event shown, or null to follow the end; held at the probe (or, for a
+	// probe that cannot be used, the first event) until revealed
+	const [revealed, setRevealed] = useState(false);
+	const hold = study ? studyHold(probe, events, ended) : undefined;
+	const limitAt = hold && !revealed ? hold.at : undefined;
+	// the log starts once the trace is here, and never for a probe that cannot be used
+	const activeLog = ended !== undefined && !hold?.problem ? studyLog : undefined;
+	const [at, setAt] = useState<number | null>(initialT ?? (study ? probe : undefined) ?? null);
 	const [playing, setPlaying] = useState(false);
-	const count = at === null ? events.length : countUpTo(events, at);
+	const { count, limit } = replayWindow(events, at, limitAt);
 	const shown = useMemo(() => (count >= events.length ? events : events.slice(0, count)), [events, count]);
 	const replaying = count < events.length;
 
@@ -220,13 +224,52 @@ function RunPanel({ runId, initialView, initialT, study, onBack }: RunPanelProps
 	// what this run said does not carry over to Home
 	useEffect(() => resetRegions, []);
 
+	// ---- replay ----
+	// the timer reads the newest events without restarting each time a live event arrives
+	const eventsRef = useRef(events);
+	useEffect(() => {
+		eventsRef.current = events;
+	});
+	useEffect(() => {
+		if (!playing) return;
+		const step = playStep(eventsRef.current, count, limit);
+		if (!step) {
+			setPlaying(false);
+			return;
+		}
+		const id = setTimeout(() => setAt(step.at), step.delay);
+		return () => clearTimeout(id);
+	}, [playing, count, limit]);
+
+	// the facilitator's reveal: from where the replay stands, on to the end (once)
+	const revealRef = useRef({ revealed, count, seq: shown.at(-1)?.seq });
+	useEffect(() => {
+		revealRef.current = { revealed, count, seq: shown.at(-1)?.seq };
+	});
+	const reveal = useCallback(() => {
+		const now = revealRef.current;
+		if (now.revealed) return;
+		setRevealed(true);
+		activeLog?.log("reveal", { seq: now.seq ?? null });
+		// hold the position (a clamped "end" may be stored as null), then play on
+		setAt(positionAt(eventsRef.current, now.count - 1, now.count));
+		dismissPop();
+		setPlaying(eventsRef.current.length > now.count);
+	}, [activeLog, dismissPop]);
+
 	// ---- global keyboard, click outside a popover ----
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
+			// the facilitator's key: lift the probe clamp and play on to the end (logged; nothing on screen says so)
+			if (study && e.key === "Enter" && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey) {
+				e.preventDefault();
+				reveal();
+				return;
+			}
 			keydown(e);
-			if (e.defaultPrevented || shortcutOff(e)) return;
+			if (e.defaultPrevented || shortcutOff(e) || study) return;
 			if (e.key === "t") toggleTheme();
-			else if (e.key === "v" && !study) {
+			else if (e.key === "v") {
 				const k = (document.activeElement as HTMLElement | null)?.dataset?.k;
 				setView(view === "modules" ? "log" : "modules", k);
 			}
@@ -241,7 +284,7 @@ function RunPanel({ runId, initialView, initialT, study, onBack }: RunPanelProps
 			document.removeEventListener("keydown", onKey);
 			document.removeEventListener("click", onClick);
 		};
-	}, [keydown, dismissPop, setView, toggleTheme, study, view]);
+	}, [keydown, dismissPop, setView, toggleTheme, study, view, reveal]);
 
 	// ---- URL: view and replay position ----
 	useEffect(() => {
@@ -266,57 +309,17 @@ function RunPanel({ runId, initialView, initialT, study, onBack }: RunPanelProps
 		}
 	}, [connection.connected]);
 
-	// ---- replay ----
-	// the timer reads the newest events without restarting each time a live event arrives
-	const eventsRef = useRef(events);
-	useEffect(() => {
-		eventsRef.current = events;
+	const replay: ReplayControl | undefined = replayControl({
+		events,
+		count,
+		limit,
+		playing,
+		// the server holds the run, so new events can still arrive at the end
+		live: !!connection.control?.live,
+		setAt,
+		setPlaying,
+		dismissPop,
 	});
-	useEffect(() => {
-		if (!playing) return;
-		const list = eventsRef.current;
-		const cur = list[count - 1];
-		const next = list[count];
-		if (!next) {
-			setPlaying(false);
-			return;
-		}
-		const gap = cur ? next.t - cur.t : 0;
-		const id = setTimeout(
-			() => setAt(count + 1 >= eventsRef.current.length ? null : next.seq),
-			Math.min(PLAY_MAX_MS, Math.max(PLAY_MIN_MS, gap)),
-		);
-		return () => clearTimeout(id);
-	}, [playing, count]);
-
-	const start = events[0]?.t ?? 0;
-	const replay: ReplayControl | undefined = events.length
-		? {
-				length: events.length,
-				pos: Math.max(0, count - 1),
-				atEnd: !replaying,
-				playing,
-				clock: clock((lastT ?? start) - start),
-				// the server holds the run, so new events can still arrive at the end
-				live: !!connection.control?.live,
-				seek: (p) => {
-					setPlaying(false);
-					dismissPop();
-					setAt(p >= events.length - 1 ? null : (events[Math.max(0, p)]?.seq ?? null));
-				},
-				play: () => {
-					if (events.length < 2) return;
-					dismissPop();
-					if (!replaying) setAt(events[0]?.seq ?? null);
-					setPlaying(true);
-				},
-				pause: () => setPlaying(false),
-				toLive: () => {
-					setPlaying(false);
-					setAt(null);
-				},
-			}
-		: undefined;
 
 	return (
 		<>
@@ -334,6 +337,15 @@ function RunPanel({ runId, initialView, initialT, study, onBack }: RunPanelProps
 					<RawView events={shown} />
 				)}
 			</main>
+			{study ? (
+				<StudyStrip
+					ui={ui}
+					probe={probe}
+					seq={shown.at(-1)?.seq}
+					log={activeLog}
+					problem={hold?.problem ?? (logSetup && "problem" in logSetup ? logSetup.problem : undefined)}
+				/>
+			) : null}
 			<Harness ui={ui} study={study} onBack={onBack} replay={replay} />
 		</>
 	);

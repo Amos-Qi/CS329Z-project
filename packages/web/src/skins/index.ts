@@ -10,7 +10,9 @@
  * there picks the skin before the first paint; applySkin() switches by moving that media attribute,
  * so every rule keeps the precedence it had when all of this was one stylesheet. The choice comes
  * from `?skin=<id>` (remembered, then dropped from the address), else the remembered one, else
- * DEFAULT_SKIN, and is shown as `data-skin` on <html>.
+ * DEFAULT_SKIN, and is shown as `data-skin` on <html>. Study mode (`?study=1`) pins it instead: the
+ * `?skin=` given, else DEFAULT_SKIN, never the remembered one; it is not remembered, and it stays in
+ * the address, so a reload keeps it.
  */
 
 import { useSyncExternalStore } from "react";
@@ -41,11 +43,13 @@ export function skinById(id: string | null | undefined): Skin | undefined {
 /**
  * The skin to start with, the same choice index.html's script made: `?skin=` (remembered, then
  * dropped from the address, so it never rides along into history entries the app pushes), else the
- * remembered one, else the default.
+ * remembered one, else the default. In study mode, `?skin=` or the default, kept in the address and
+ * not remembered (a skin remembered on this machine never carries into a session).
  */
 export function initialSkin(): string {
 	const url = new URL(location.href);
 	const asked = url.searchParams.get("skin");
+	if (url.searchParams.get("study") === "1") return skinById(asked) ? (asked as string) : DEFAULT_SKIN;
 	if (asked !== null) {
 		url.searchParams.delete("skin");
 		history.replaceState(history.state, "", url);
