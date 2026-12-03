@@ -45,6 +45,7 @@ export function NowBar({ panel, ui }: NowBarProps) {
 
 	useStopModal(pop === "stop", stopPopRef);
 	useFocusClose(ui, noteCtlRef, flagCtlRef);
+	useKeepPopInView(pop, nowRef);
 	useAnnounceState(panel);
 	useStateChange(
 		nowRef,
@@ -637,6 +638,33 @@ function useStopModal(open: boolean, popRef: RefObject<HTMLDivElement | null>): 
 			for (const el of inert) el.inert = false;
 		};
 	});
+}
+
+/** How close an anchored popover may come to the window's edge (the narrow layout's gutter). */
+const POP_GUTTER = 16;
+
+/**
+ * An open popover hangs from its trigger's right edge (base.css `.pop`), so a trigger near the left
+ * of the bar (the flag pill on a finished run) would push it off-screen: shift it back inside the
+ * window by what overflows. It moves through `right`, not a transform, because final.css turns
+ * `translate` off under reduced motion. The narrow layout pins popovers with `position: fixed`
+ * (final.css), so only an absolute one is moved.
+ */
+function useKeepPopInView(pop: string | null | undefined, nowRef: RefObject<HTMLElement | null>): void {
+	useLayoutEffect(() => {
+		const el = pop ? nowRef.current?.querySelector<HTMLElement>(".pop") : null;
+		if (!el) return;
+		const fit = () => {
+			el.style.removeProperty("right");
+			if (getComputedStyle(el).position !== "absolute") return;
+			const box = el.getBoundingClientRect();
+			const over = Math.max(0, POP_GUTTER - box.left) - Math.max(0, box.right - (window.innerWidth - POP_GUTTER));
+			if (over) el.style.right = `${-over}px`;
+		};
+		fit();
+		window.addEventListener("resize", fit);
+		return () => window.removeEventListener("resize", fit);
+	}, [pop, nowRef]);
 }
 
 /**
