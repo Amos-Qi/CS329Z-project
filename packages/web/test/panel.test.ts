@@ -8,7 +8,11 @@ import {
 	type TraceEvent,
 	type TraceEventBody,
 } from "@vcm/protocol";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { LogView } from "../src/components/LogView.tsx";
+import { RunSummary } from "../src/components/ModuleCard.tsx";
 import type { Controls } from "../src/controls.ts";
 import {
 	capLines,
@@ -22,7 +26,16 @@ import {
 	seconds,
 } from "../src/model/format.ts";
 import { buildPanel, type Panel, PRE, redoPreview, shownStatus, slotLabel } from "../src/model/panel.ts";
-import { defaultRow, editorOn, initialUi, overviewOpen, UiStore, visibleEvents } from "../src/state/ui.ts";
+import {
+	bindActions,
+	defaultRow,
+	editorOn,
+	initialUi,
+	overviewOpen,
+	type Ui,
+	UiStore,
+	visibleEvents,
+} from "../src/state/ui.ts";
 
 const T0 = 1_000_000;
 const WS = "/ws";
@@ -1027,6 +1040,337 @@ function modVersion(moduleId: string, version: number, instructions: string): Mo
 	};
 }
 
+/**
+ * A finished run for the summary: M1 verified; M2 claimed (no test after its edit), with a correction
+ * that reached the agent; a note that never did; a pause armed in M3; M3 redone once and then verified.
+ * Both M3 attempts read a file M1 wrote, but M3 declares only M2: one recorded dependency the plan does
+ * not declare, which its chain M1 → M2 → M3 already orders.
+ */
+function summaryRun() {
+	const b = trace()
+		.start()
+		.plan(["M1", "M2", "M3"], { M2: ["M1"], M3: ["M2"] });
+	b.begin("M1").write("shop/discounts.py", "a = 1\n").test(4).finish("M1");
+	b.begin("M2").read("shop/discounts.py").edit("shop/cart.py");
+	const correction = b.intervene("correct", { moduleId: "M2", note: "Round half up" });
+	b.deliver(correction).finish("M2");
+	b.intervene("note", { note: "Check the contributing guide first" });
+	b.begin("M3").read("shop/discounts.py").edit("shop/cart.py");
+	b.intervene("pause");
+	b.test(3).finish("M3");
+	b.intervene("revise", { moduleId: "M3", attemptId: "M3.1", note: "Truncated cents" });
+	b.invalidate(["M3.1"]).begin("M3", 2).read("shop/discounts.py").edit("shop/cart.py").test(4);
+	b.finish("M3", undefined, 2).audit(0).end();
+	return b;
+}
+
+/** Appends an attempt end with the agent's own results (the builder's finish() always reports met). */
+function endAttempt(
+	b: ReturnType<typeof trace>,
+	attemptId: string,
+	status: "completed" | "failed",
+	validation: { criterion: string; met: boolean | null }[],
+) {
+	const seq = b.events.length;
+	b.events.push({ type: "attempt_ended", attemptId, status, validation, seq, t: T0 + 1000 * seq });
+}
+
+describe("buildPanel: the run summary", () => {
+	const b = summaryRun();
+	const panel = panelOf(b.events);
+	const summary = panel.summary!;
+
+	it("one outcome line of plain words: only the non-zero parts", () => {
+		expect(summary.outcome).toBe("3 of 3 modules finished · 2 verified by tests · 1 claimed by the agent · 1 redo");
+		expect(summary.counts).toMatchObject({ modules: 3, finished: 3, verified: 2, claimed: 1, failed: 0, redos: 1 });
+	});
+
+	it("each final-plan module: verified by tests vs claimed by the agent, tests, attempts, interventions", () => {
+		expect(summary.modules.map((m) => [m.id, m.status, m.outcome, m.words])).toEqual([
+			["M1", "verified", "verified", "verified by tests"],
+			["M2", "unverified", "claimed", "claimed by the agent"],
+			["M3", "verified", "verified", "verified by tests"],
+		]);
+		const [m1, m2, m3] = summary.modules;
+		expect(m1).toMatchObject({ criteria: { verified: 1, claimed: 0, total: 1 }, tests: { pass: 4, fail: 0 } });
+		expect(m1).toMatchObject({ attempts: 1, interventions: 0, dropped: false });
+		// claimed: the agent says its criterion is met, no test after its last edit shows it
+		expect(m2).toMatchObject({ criteria: { verified: 0, claimed: 1 }, tests: null, interventions: 1, flag: true });
+		expect(m2?.label).toBe("M2 Module M2, claimed by the agent, flagged");
+		expect(m2?.desc).toBe("Criterion: 1 claimed by the agent · 1 intervention by you");
+		expect(m3).toMatchObject({ attempts: 2, interventions: 1, tests: { pass: 4, fail: 0 } });
+		expect(m3?.desc).toBe(
+			"Criterion: 1 verified by tests · tests 4 passed, 0 failed · 2 attempts · 1 intervention by you",
+		);
+		expect(m3?.end).toBe(panel.byId.M3?.end);
+	});
+
+	it("every intervention in time order; a note that never reached the agent says so", () => {
+		expect(summary.interventions.map((i) => [i.kind, i.moduleId, i.what, i.note, i.undelivered, i.icon])).toEqual([
+			["correct", "M2", "Correction", "Round half up", false, "note"],
+			["note", undefined, "Note to the agent", "Check the contributing guide first", true, "note"],
+			["pause", undefined, "Pause armed after M3", undefined, false, "pausestop"],
+			["revise", "M3", "Redo", "Truncated cents", false, "undo"],
+		]);
+		const at = b.events.find((e) => e.type === "intervention")!.t;
+		expect(summary.interventions[0]?.t).toBe(clock(at - T0));
+	});
+
+	it("recorded file dependencies the plan did not declare, with the declared ones beside them", () => {
+		expect(summary.dependencies).toEqual([
+			{ from: "M1", to: "M3", via: "shop/discounts.py", implied: ["M1", "M2", "M3"] },
+		]);
+		expect(summary.declared).toEqual([
+			["M1", "M2"],
+			["M2", "M3"],
+		]);
+		// one the plan does not order at all
+		const u = trace().start().plan(["M1", "M2"]);
+		u.begin("M1").write("a.py", "a = 1\n").test(1).finish("M1").begin("M2").read("a.py").edit("b.py");
+		u.test(1).finish("M2").end();
+		expect(panelOf(u.events).summary?.dependencies).toEqual([{ from: "M1", to: "M2", via: "a.py" }]);
+	});
+
+	it("only the work that stays: no dependency or evidence from an attempt a redo threw away", () => {
+		const r = trace().start().plan(["M1", "M2", "M3"]);
+		r.begin("M1").write("a.py", "a = 1\n").test(1).finish("M1");
+		r.begin("M2").edit("b.py").test(1).finish("M2");
+		r.begin("M3").read("a.py").edit("c.py").test(2).finish("M3");
+		r.intervene("revise", { moduleId: "M3", attemptId: "M3.1" });
+		r.invalidate(["M3.1"]).begin("M3", 2).edit("c.py").test(2).finish("M3", undefined, 2).end();
+		// the reducer keeps every link it saw (the line's arcs); the summary only what the result has
+		expect(reduceTrace(r.events).dependencies.filter((d) => d.kind === "recorded")).toHaveLength(1);
+		expect(panelOf(r.events).summary?.dependencies).toEqual([]);
+
+		// a module a redo replaced and that never ran again: no tests, no time, no criteria from that attempt
+		const g = trace().start().plan(["M1", "M2"]);
+		g.begin("M1").write("a.py", "a = 1\n").test(1).finish("M1").begin("M2").read("a.py").edit("b.py").test(3);
+		g.finish("M2").intervene("revise", { moduleId: "M2", attemptId: "M2.1" });
+		g.invalidate(["M2.1"]).end();
+		const gone = panelOf(g.events);
+		expect(gone.byId.M2?.tests).not.toBeNull();
+		const m2 = gone.summary?.modules.find((m) => m.id === "M2");
+		expect(m2).toMatchObject({ outcome: "replaced", tests: null, criteria: { verified: 0, claimed: 0, total: 1 } });
+		expect(m2?.end).toBeUndefined();
+		expect(gone.summary?.dependencies).toEqual([]);
+		expect(gone.summary?.outcome).toBe("1 of 2 modules finished · 1 verified by tests · 1 replaced by a redo · 1 redo");
+	});
+
+	it("criteria not met and with no result; a stopped module and one not started", () => {
+		const s = trace().start().plan(["M1", "M2", "M3"]);
+		s.begin("M1").edit("a.py").test(2);
+		endAttempt(s, "M1.1", "completed", [{ criterion: "M1 works", met: false }]);
+		s.begin("M2").edit("b.py").test(1);
+		endAttempt(s, "M2.1", "completed", []);
+		s.begin("M3").edit("c.py");
+		s.intervene("stop");
+		s.end("aborted");
+		const stopped = panelOf(s.events).summary!;
+		// tests passed after the last edit, so verified; the words say what the agent itself left open
+		expect(stopped.modules.map((m) => [m.id, m.outcome, m.criteria.failed, m.criteria.unreported, m.words])).toEqual([
+			["M1", "verified", 1, 0, "verified by tests, 1 criterion not met"],
+			["M2", "verified", 0, 1, "verified by tests, 1 criterion with no result"],
+			["M3", "stopped", 0, 0, "stopped"],
+		]);
+		expect(stopped.modules.map((m) => [m.cell, m.open])).toEqual([
+			["verified by tests", ["1 criterion not met"]],
+			["verified by tests", ["1 criterion with no result"]],
+			["stopped", []],
+		]);
+		const card = renderToStaticMarkup(
+			createElement(RunSummary, {
+				panel: panelOf(s.events),
+				ui: { ...bindActions(new UiStore()), s: { ...new UiStore().state, sel: null } },
+				summary: stopped,
+			}),
+		);
+		expect(card).toMatch(
+			/<span class="ov-g">verified by tests<span class="sum-open">1 criterion not met<\/span><\/span>/,
+		);
+		expect(stopped.modules[0]?.label).toBe("M1 Module M1, verified by tests, 1 criterion not met");
+		expect(stopped.outcome).toBe(
+			"2 of 3 modules finished · 2 verified by tests · 1 stopped · 1 criterion not met · 1 criterion with no result",
+		);
+		expect(stopped.outcomeParts).toHaveLength(5);
+		expect(stopped.counts).toMatchObject({ finished: 2, unmet: 1, unreported: 0 + 1 });
+		expect(stopped.interventions.map((i) => i.what)).toEqual(["Stopped the agent"]);
+		const open = trace().start().plan(["M1", "M2"]).begin("M1").edit("a.py").end();
+		const unfinished = panelOf(open.events).summary!;
+		expect(unfinished.outcome).toBe("0 of 2 modules finished · 1 never finished · 1 not started");
+		expect(unfinished.interventions).toEqual([]);
+		expect(unfinished.dependencies).toEqual([]);
+	});
+
+	it("a module a re-plan dropped after it ran is listed after the plan's, marked; one dropped unrun is left out", () => {
+		const r = trace().start().plan(["M1", "M2", "M3"]);
+		r.begin("M1").edit("a.py").test(1).finish("M1");
+		r.plan(["M1", "M4"], {}, 2).begin("M4").edit("d.py").test(1).finish("M4").end();
+		const replanned = panelOf(r.events).summary!;
+		expect(replanned.modules.map((m) => [m.id, m.dropped])).toEqual([
+			["M1", false],
+			["M4", false],
+		]);
+		const d = trace().start().plan(["M1", "M2"]);
+		d.begin("M1").edit("a.py").test(1).finish("M1").begin("M2").edit("b.py").test(1).finish("M2");
+		d.plan(["M1"], {}, 2).end();
+		const dropped = panelOf(d.events).summary!;
+		expect(dropped.modules.map((m) => [m.id, m.dropped, m.cell, m.words])).toEqual([
+			["M1", false, "verified by tests", "verified by tests"],
+			["M2", true, "verified by tests", "verified by tests, dropped from the plan"],
+		]);
+		expect(dropped.outcome).toBe("1 of 1 module finished · 1 verified by tests");
+	});
+});
+
+describe("RunSummary and the log's end summary (server render)", () => {
+	const store = new UiStore();
+	const ui = (): Ui => ({ ...bindActions(store), s: { ...store.state, sel: null } });
+	const html = (panel: Panel) =>
+		renderToStaticMarkup(createElement(RunSummary, { panel, ui: ui(), summary: panel.summary! }));
+	const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+	it("the outcome, the modules as plan overview rows, interventions, dependencies, then flags, in that order", () => {
+		const panel = panelOf(summaryRun().events);
+		const out = html(panel);
+		const at = (needle: string) => {
+			const i = out.indexOf(needle);
+			expect(i, needle).toBeGreaterThan(-1);
+			return i;
+		};
+		const order = [
+			at('class="sum-out"'),
+			at('id="sumModsH"'),
+			at('id="sumIvH"'),
+			at('id="sumDepH"'),
+			at('id="sumFlagH"'),
+		];
+		expect(order).toEqual([...order].sort((a, b) => a - b));
+		expect(text(out)).toContain("3 of 3 modules finished · 2 verified by tests · 1 claimed by the agent · 1 redo");
+		// the plan overview's row markup, so every skin draws them
+		const rows = out.match(/<li class="ovr[^"]*" data-id="M\d"/g) ?? [];
+		expect(rows).toHaveLength(3);
+		for (const cls of ['class="ov-l sum-l"', 'class="ovb"', 'class="ov-node"', 'class="cid"', 'class="ov-t"']) {
+			expect(out).toContain(cls);
+		}
+		expect(out).toMatch(/<span class="ov-g">claimed by the agent/);
+		expect(out).toContain('aria-label="M3 Module M3, verified by tests"');
+		expect(out).toContain('class="sx ok"');
+		expect(out).toContain('class="sx say"');
+		expect(text(out)).toContain("2 attempts");
+		// interventions: four, the undelivered note marked
+		expect(out.match(/<li[^>]*aria-label="\d+:\d\d, /g)).toHaveLength(4);
+		expect(out.match(/class="sum-nd"/g)).toHaveLength(1);
+		expect(text(out)).toContain("Pause armed after M3");
+		expect(text(out)).toContain("Redo: Truncated cents");
+		expect(text(out)).toMatch(/M1 → to M3 via shop\/discounts\.py implied by M1 → M2 → M3/);
+		expect(out).not.toContain(">not declared<");
+		expect(text(out)).toContain("Declared in the plan: M1 → M2 · M2 → M3");
+		// each part of the outcome on one line; the line breaks after a part's dot
+		expect(out.match(/<span class="sum-op">/g)).toHaveLength(4);
+		expect(out).toContain(
+			'<span class="sum-op">1 claimed by the agent\u00a0·</span> <span class="sum-op">1 redo</span>',
+		);
+	});
+
+	it("a module a re-plan dropped: after the plan's, under its own label, off the rail", () => {
+		const d = trace().start().plan(["M1", "M2"]);
+		d.begin("M1").edit("a.py").test(1).finish("M1").begin("M2").edit("b.py").test(1).finish("M2");
+		d.plan(["M1"], {}, 2).end();
+		const out = html(panelOf(d.events));
+		const label = out.indexOf('<li class="sum-drop" aria-hidden="true"');
+		expect(label).toBeGreaterThan(out.indexOf('data-id="M1"'));
+		expect(label).toBeLessThan(out.indexOf('data-id="M2"'));
+		expect(out).toMatch(/<li class="ovr ran dropped" data-id="M2"/);
+		expect(out).toContain('aria-label="M2 Module M2, verified by tests, dropped from the plan"');
+		// with no dropped module there is no label
+		expect(html(panelOf(summaryRun().events))).not.toContain("sum-drop");
+	});
+
+	it("a dependency the plan does not order says so", () => {
+		const u = trace().start().plan(["M1", "M2"]);
+		u.begin("M1").write("a.py", "a = 1\n").test(1).finish("M1").begin("M2").read("a.py").edit("b.py");
+		u.test(1).finish("M2").end();
+		const out = html(panelOf(u.events));
+		expect(text(out)).toMatch(/M1 → to M2 via a\.py not declared/);
+		expect(text(out)).toContain("The plan declared no dependencies");
+	});
+
+	it("no interventions is said, not left out; no dependencies section without recorded ones", () => {
+		const b = trace().start().plan(["M1"]).begin("M1").edit("a.py").test(1).finish("M1").end();
+		const out = html(panelOf(b.events));
+		expect(text(out)).toContain("No interventions");
+		expect(out).not.toContain('id="sumDepH"');
+		expect(out).not.toContain('id="sumFlagH"');
+	});
+
+	it("the Log view ends with the same facts in its own rows", () => {
+		const panel = panelOf(summaryRun().events);
+		const s = { ...store.state, view: "log" as const, sel: null };
+		const out = renderToStaticMarkup(createElement(LogView, { panel, ui: { ...ui(), s } }));
+		const end = out.slice(out.indexOf('class="lsum"'));
+		expect(out.indexOf('class="lsum"')).toBeGreaterThan(out.indexOf('id="logList"'));
+		const rows = end.match(/data-k="lr-sum:[^"]+"/g)?.map((k) => k.slice(11, -1));
+		expect(rows).toEqual([
+			"sum:out",
+			"sum:m:M1",
+			"sum:m:M2",
+			"sum:m:M3",
+			"sum:i:i1",
+			"sum:i:i2",
+			"sum:i:i3",
+			"sum:i:i4",
+			"sum:d:M1:M3",
+			"sum:d:declared",
+			"sum:fl:unverified:M2.1",
+			"sum:f:shop/discounts.py",
+			"sum:f:shop/cart.py",
+		]);
+		expect(text(end)).toContain("3 of 3 modules finished · 2 verified by tests · 1 claimed by the agent · 1 redo");
+		expect(text(end)).toContain("Module M2 · claimed by the agent");
+		expect(text(end)).toContain("Note to the agent: Check the contributing guide first not delivered");
+		expect(text(end)).toContain("M1 → M3 via shop/discounts.py · implied by M1 → M2 → M3");
+		expect(text(end)).toContain("Interventions 4");
+		// the card's title, then its groups; the flags and the whole-run files as in the card
+		expect(end).toMatch(/<header class="ch lsum-h"><svg class="g"[^>]*>.*?<\/svg><h2 id="lsumH"/);
+		for (const head of ["Modules", "Interventions", "Dependencies", "Flags", "Files"]) {
+			expect(end).toMatch(new RegExp(`<h3 class="lab" id="lsum\\w+">${head}`));
+		}
+		expect(text(end)).toContain("M2 claimed done without a passing test");
+		expect(end).toContain('data-k="la-sum:fl:unverified:M2.1"');
+		expect(end).toContain('aria-label="shop/cart.py, +');
+		expect(end).toMatch(/changed by M2 and M3"/);
+		expect(end).toContain('data-k="la-sum:f:shop/cart.py"');
+		expect(text(end)).toContain("Show M3 events");
+		// the outcome row keeps each part on one line, as the card's line does
+		expect(end).toContain('<span class="sum-op">1 redo</span>');
+	});
+
+	it("the log's end summary lists what the audit found", () => {
+		const b = trace().start().plan(["M1"]).begin("M1").edit("a.py").test(1).finish("M1");
+		b.events.push({
+			type: "audit",
+			report: {
+				missingActions: ["x1"],
+				unattributedChanges: [{ attemptId: null, path: "setup.cfg", patch: "@@ -1 +1 @@\n-a\n+b" }],
+				assignedActions: 3,
+				unassignedActions: 0,
+			},
+			seq: b.events.length,
+			t: T0 + 1000 * b.events.length,
+		} as TraceEvent);
+		b.end();
+		const panel = panelOf(b.events);
+		const s = { ...store.state, view: "log" as const, sel: null };
+		const out = renderToStaticMarkup(createElement(LogView, { panel, ui: { ...ui(), s } }));
+		const end = out.slice(out.indexOf('class="lsum"'));
+		expect(end).toContain('data-k="lr-sum:a:unattributed"');
+		expect(end).toContain('data-k="lr-sum:a:missing"');
+		expect(text(end)).toContain("1 unattributed change");
+		expect(text(end)).toContain("1 action missing from the trace");
+		expect(text(end)).toMatch(/Flags and audit|Audit/);
+	});
+});
+
 describe("UiStore: editors stay true to the run", () => {
 	// toasts use window timers; reconcile() reads the focused element
 	beforeAll(() => {
@@ -1197,5 +1541,103 @@ describe("UiStore: editors stay true to the run", () => {
 		store.move(1, header);
 		// folded: j/k move along the line as anywhere else
 		expect(store.state).toMatchObject({ sel: "M3", focus: ["st-M3"] });
+	});
+});
+
+describe("UiStore: the run summary at the end", () => {
+	beforeAll(() => {
+		vi.stubGlobal("window", globalThis);
+		vi.stubGlobal("document", { activeElement: null });
+	});
+	afterAll(() => vi.unstubAllGlobals());
+	const ENDED: RunControlState = { ...LIVE, live: true };
+	/** A store fed panels the way useUi does: set the panel, then reconcile. */
+	const watch = () => {
+		const store = new UiStore();
+		const show = (events: TraceEvent[], opts: { control?: RunControlState; replaying?: boolean } = {}) => {
+			store.panel = panelOf(events, { control: LIVE, ...opts });
+			store.reconcile();
+		};
+		return { store, show };
+	};
+
+	it("a live run you watch ends: the card you picked makes way for the summary, once", () => {
+		const b = trace().start().plan(["M1", "M2"]).begin("M1").edit("a.py").test(1).finish("M1").begin("M2");
+		const { store, show } = watch();
+		show(b.events);
+		store.selectMod("M1");
+		expect(store.sel()).toBe("M1");
+		b.edit("b.py").test(1).finish("M2").end();
+		// the server still holds the session after the end (redo works), so control stays live
+		show(b.events, { control: ENDED });
+		expect(store.panel?.summary).toBeDefined();
+		expect(store.state).toMatchObject({ sel: null, pinned: false });
+		expect(store.sel()).toBeNull();
+		// once: picking a module afterwards sticks through later updates
+		store.selectMod("M2");
+		show(b.events, { control: ENDED });
+		show(b.events, { control: undefined });
+		expect(store.sel()).toBe("M2");
+	});
+
+	it("not for a run that had ended when it opened, nor at the end of a replay", () => {
+		const b = trace().start().plan(["M1"]).begin("M1").edit("a.py").test(1).finish("M1").end();
+		const opened = watch();
+		opened.show([]);
+		opened.show(b.events, { control: undefined });
+		opened.store.selectMod("M1");
+		opened.show(b.events, { control: undefined });
+		expect(opened.store.sel()).toBe("M1");
+
+		// watching live, then scrubbing back: reaching the end again is the replay's end, not the run's
+		const live = b.events.slice(0, -1);
+		const replay = watch();
+		replay.show(live);
+		replay.show(live.slice(0, 4), { replaying: true });
+		replay.store.selectMod("M1");
+		replay.show(b.events, { control: ENDED });
+		expect(replay.store.sel()).toBe("M1");
+	});
+
+	it("a redo after the end makes the run live again: its next end brings the summary forward too", () => {
+		const b = trace().start().plan(["M1", "M2"]).begin("M1").edit("a.py").test(1).finish("M1").begin("M2");
+		const { store, show } = watch();
+		show(b.events);
+		b.edit("b.py").test(1).finish("M2").audit(0).end();
+		show(b.events, { control: ENDED });
+		store.selectMod("M2");
+		b.intervene("revise", { moduleId: "M2", attemptId: "M2.1" });
+		b.invalidate(["M2.1"]).begin("M2", 2);
+		show(b.events, { control: ENDED });
+		expect(store.panel?.summary).toBeUndefined();
+		store.selectMod("M2");
+		b.edit("b.py").test(1).finish("M2", undefined, 2).audit(0).end();
+		show(b.events, { control: ENDED });
+		expect(store.panel?.summary).toBeDefined();
+		expect(store.sel()).toBeNull();
+	});
+
+	it("not while an editor is open: what you type stays in front of you", () => {
+		const b = trace().start().plan(["M1", "M2"]).begin("M1").edit("a.py");
+		const { store, show } = watch();
+		show(b.events);
+		store.openEditor("correct", "M1");
+		store.setEditorField("text", "Round half up");
+		b.test(1).finish("M1").end();
+		show(b.events, { control: ENDED });
+		expect(store.sel()).toBe("M1");
+		expect(store.state.editor?.text).toBe("Round half up");
+	});
+
+	it("the Now bar's Run summary: back to the summary card, or to the log's end summary", () => {
+		const b = trace().start().plan(["M1"]).begin("M1").edit("a.py").test(1).finish("M1").end();
+		const { store, show } = watch();
+		show(b.events, { control: undefined });
+		store.selectMod("M1");
+		store.showSummary();
+		expect(store.state).toMatchObject({ sel: null, pinned: true, focus: ["__fallback"] });
+		store.setView("log");
+		store.showSummary();
+		expect(store.state.focus).toEqual(["lsum"]);
 	});
 });

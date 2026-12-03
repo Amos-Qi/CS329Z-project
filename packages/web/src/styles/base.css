@@ -1619,6 +1619,328 @@ button.frow[aria-disabled="true"]:hover {
 	gap: 8px 18px;
 	align-items: center;
 }
+/* ---------- Run summary: the outcome, the modules, your interventions, recorded dependencies ---------- */
+.sum-out {
+	margin: 0;
+	color: var(--fg-2);
+}
+/* one fact per part: the line breaks after a part's dot, never inside a part (`· 1` / `redo`) */
+.sum-op {
+	white-space: nowrap;
+}
+.sum-sec .lab .mono,
+.lsum .lab .mono {
+	font-weight: 500;
+}
+.sum-sec .empty {
+	margin: 0;
+}
+/* the summary's modules are the plan overview's rows (so every skin draws them), without its Change
+   column and with one more facts column; a skin's narrow-screen overview rules are for the overview */
+.card.sum .cm {
+	container-type: inline-size;
+}
+/* the outcome is never cut (its column is as wide as its words); a title the row has no room for
+   wraps to a second line instead of losing its end, and the row grows */
+.card.sum .ov-l {
+	margin: 0;
+	grid-template-columns: 34px auto minmax(0, max-content) auto auto auto auto auto minmax(0, 1fr);
+	column-gap: 10px;
+}
+.card.sum .ovb {
+	grid-column: 1 / -1;
+}
+.card.sum .ov-t {
+	white-space: normal;
+}
+.card.sum .ov-g {
+	visibility: visible;
+}
+.src .sx.bad {
+	color: var(--bad-fg);
+}
+.ov-g .sum-fl {
+	display: inline-block;
+	margin-left: 6px;
+	vertical-align: -1px;
+	color: var(--warn-fg);
+}
+/* a line under the outcome for each criterion the agent left open (the row grows; the rail follows) */
+.ov-g .sum-open {
+	display: block;
+	font-size: 12px;
+	line-height: 16px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+/* the rail joins glyph to glyph whatever the rows' heights (an outcome on two lines, a stacked row):
+   into each row from its top to its glyph, out of each row from its glyph to its bottom, solid once
+   the next module has started; --gc is where the glyph's centre sits in the row */
+.card.sum .ovr {
+	--gc: 50%;
+}
+.card.sum .ovr + .ovr::before {
+	top: -2px;
+	bottom: auto;
+	height: calc(var(--gc) - 8px);
+}
+.card.sum .ovr:not(:last-child)::after {
+	content: "";
+	position: absolute;
+	left: 16px;
+	top: calc(var(--gc) + 10px);
+	bottom: 0;
+	border-left: 2px dotted var(--pend-line);
+	pointer-events: none;
+}
+.card.sum .ovr:has(+ .ovr.ran)::after {
+	border-left-style: solid;
+	border-color: var(--line-done);
+}
+/* (and stops at the plan's last module) */
+.card.sum .ovr:has(+ .sum-drop)::after,
+.card.sum .ovr.dropped::after,
+.card.sum .ovr.dropped::before {
+	content: none;
+}
+.ov-f .src {
+	display: inline-flex;
+	gap: 4px;
+}
+/* the counts beside the source marks are text: the chip's text colour (the mark keeps the status colour) */
+.ov-f .sx .mono,
+.lrb .sx .mono {
+	font-size: 12px;
+	color: var(--fg-2);
+}
+.ov-f .pips + .tn {
+	font-size: 12px;
+}
+/* a narrow column (the card's half beside the files below about 1300px, a phone): each module on up
+   to three lines, id and title, then the outcome, then the facts; the glyph stays on the first line.
+   (One line needs about 760px with every fact column in use: below 720 the title would be cut.) */
+@container (max-width: 720px) {
+	.card.sum .ov-l {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+	.card.sum .ovr {
+		display: block;
+	}
+	.card.sum .ovb {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 2px 8px;
+		width: 100%;
+		min-height: 36px;
+		padding: 6px 8px 6px 42px;
+		position: relative;
+	}
+	.card.sum .ovb > .ov-node {
+		position: absolute;
+		left: 7px;
+		top: 8px;
+	}
+	.card.sum .ov-t {
+		flex: 1 1 0;
+		line-height: 22px;
+	}
+	.card.sum .ov-g {
+		flex: 1 0 100%;
+		white-space: normal;
+	}
+	.card.sum .ov-f:empty {
+		display: none;
+	}
+	.card.sum .ov-f {
+		margin-right: 4px;
+	}
+	/* the glyph sits on the first line (top 8px, 18px) */
+	.card.sum .ovr {
+		--gc: 17px;
+	}
+}
+/* modules a re-plan dropped after they ran: after the plan's, under their own label and off the rail
+   (they are not steps of the plan; their changes stay) */
+.card.sum .sum-drop {
+	grid-column: 1 / -1;
+	margin: 10px 0 2px;
+	padding-left: 8px;
+	color: var(--muted-fg);
+	font-size: 12px;
+}
+/* your interventions: icon, module, what (and your note, on one line), time; columns line up */
+.sum-iv {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: grid;
+	grid-template-columns: 16px auto minmax(0, 1fr) auto auto;
+	column-gap: 10px;
+	row-gap: 2px;
+}
+.sum-iv li {
+	grid-column: 1 / -1;
+	display: grid;
+	grid-template-columns: subgrid;
+	align-items: center;
+	min-height: 30px;
+	padding: 0 6px;
+	margin: 0 -6px;
+	border-radius: 6px;
+}
+.sum-ivt {
+	display: flex;
+	gap: 8px;
+	min-width: 0;
+	white-space: nowrap;
+}
+.sum-ivw {
+	flex: none;
+}
+.sum-ivn {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--muted-fg);
+}
+.sum-iv .tm {
+	font-size: 12px;
+	color: var(--muted-fg);
+}
+/* a note or correction that never reached the agent: an outline chip, in words (the edge in the text's
+   colour, which keeps 3:1 where --warn alone does not) */
+.sum-nd {
+	display: inline-flex;
+	align-items: center;
+	height: 22px;
+	padding: 0 8px;
+	border-radius: 999px;
+	border: 1px solid currentColor;
+	color: var(--warn-fg);
+	font-size: 12px;
+	white-space: nowrap;
+}
+.sum-dep {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+.sum-dep li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	min-height: 30px;
+}
+.sum-dep .fn {
+	overflow-wrap: anywhere;
+}
+/* a recorded link the plan's declared chain already orders: said in words, no chip */
+.sum-impl {
+	color: var(--muted-fg);
+	font-size: 12px;
+}
+.sum-decl {
+	margin: 6px 0 0;
+	color: var(--muted-fg);
+	font-size: 12px;
+}
+/* a narrow column: your note wraps under what it was instead of being cut to a word, "not delivered"
+   goes under it, and the time stays on the first line */
+@container (max-width: 600px) {
+	.sum-iv {
+		grid-template-columns: 16px auto minmax(0, 1fr) auto;
+	}
+	.sum-iv li {
+		align-items: start;
+		padding-block: 5px;
+	}
+	.sum-iv li > .i {
+		margin-top: 2px;
+	}
+	.sum-iv li > :nth-child(4) {
+		grid-row: 2;
+		grid-column: 3;
+		justify-self: start;
+		margin-top: 4px;
+	}
+	.sum-iv li > :nth-child(4):empty {
+		display: none;
+	}
+	.sum-iv li > .tm {
+		grid-row: 1;
+		grid-column: 4;
+		line-height: 20px;
+	}
+	.sum-ivt {
+		flex-wrap: wrap;
+		gap: 0 6px;
+		white-space: normal;
+		line-height: 20px;
+	}
+	.sum-ivn {
+		overflow: visible;
+	}
+}
+.lrb .sum-by {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: var(--muted-fg);
+}
+/* the Now bar's way back to the summary: on a phone its icon only (the name stays for screen readers),
+   so the bar keeps one line */
+@media (max-width: 480px) {
+	.now .btn.sumbtn {
+		padding: 0 8px;
+	}
+	.now .sumbtn .sumbtn-t {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+}
+/* the Log view's end summary, below the rows: the card's title (glyph and the skin's h2), then the
+   groups' captions. They sit on the page, not on a surface, so they take the stronger text colour */
+.lsum {
+	margin-top: 32px;
+}
+.lsum-h {
+	margin: 0 0 12px;
+	padding-left: 2px;
+}
+.lsum > .lab {
+	margin: 18px 0 8px;
+	color: var(--fg-2);
+}
+.lrb .src {
+	display: inline-flex;
+	gap: 4px;
+}
+/* a flag row's mark in the flag's colour, as the flags are drawn everywhere else */
+.lsum .lrb .ic.fl {
+	color: var(--warn-fg);
+}
+/* the end summary's lines are what the run came to: they wrap instead of being cut on a narrow screen */
+.lsum .lrb .sm2 {
+	white-space: normal;
+}
+.lsum .lrb .bdg {
+	flex-wrap: wrap;
+	row-gap: 4px;
+}
+.sum-att {
+	white-space: nowrap;
+}
 .redo {
 	display: flex;
 	flex-direction: column;

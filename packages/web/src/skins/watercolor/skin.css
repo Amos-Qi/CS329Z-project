@@ -1077,6 +1077,13 @@ button.frow:not([aria-disabled="true"]):active,
 .ovb[aria-current="true"] {
 	background: var(--sel-bg);
 }
+/* the log's end-summary title and captions sit on the bare paper, where a peach wash can bloom under
+   them: on the light paper the heading blue and the second ink fall under AA there, so they take the
+   body ink, the same pigment at full strength */
+[data-theme="light"] .lsum-h h2,
+[data-theme="light"] .lsum > .lab {
+	color: var(--fg);
+}
 
 /* ---------- Harness bar (researcher chrome): a pill of deep ink in both themes ---------- */
 .harness {

@@ -266,6 +266,11 @@ export interface UiActions {
 	selectMod(id: SelId, from?: string): void;
 	/** Shows the run summary (finished runs): nothing selected. */
 	clearSel(): void;
+	/**
+	 * The Now bar's "Run summary" (a run that ended): Modules shows the summary card in the card's place
+	 * (an open editor is kept as a draft) and focuses its title; Log focuses its end summary.
+	 */
+	showSummary(): void;
 	openEditor(kind: EditorKind, id: ModuleId, opts?: OpenEditorOptions): void;
 	/** Updates the open editor's text (`text`) or redo note (`note`). */
 	setEditorField(field: "text" | "note", value: string): void;
@@ -360,6 +365,10 @@ export class UiStore implements UiActions {
 	refocusTip = false;
 	/** The plan overview's default the last time the panel changed (followOverview). */
 	private lastExpand: boolean | undefined;
+	/** The last panel showed the live end of a run the agent was still on (followRunEnd). */
+	private watching = false;
+	/** The run summary has appeared since the run was last live (followRunEnd). */
+	private summarySeen = false;
 
 	constructor(init: Partial<UiState> = {}) {
 		this.state = initialUi(init);
@@ -473,6 +482,15 @@ export class UiStore implements UiActions {
 			evOpener: null,
 			focus: this.keys(sel && `st-${sel}`),
 		});
+	};
+
+	showSummary = (): void => {
+		const s = this.state;
+		if (!this.panel?.summary) return;
+		if (s.view === "modules") {
+			// "__fallback" lands on the shown card's title (nothing is selected: the summary's)
+			this.set({ ...this.stash(), sel: null, pinned: true, exp: null, evOpener: null, focus: ["__fallback"] });
+		} else if (s.view === "log") this.set({ focus: ["lsum"] });
 	};
 
 	openEditor = (kind: EditorKind, id: ModuleId, opts: OpenEditorOptions = {}): void => {
@@ -701,6 +719,34 @@ export class UiStore implements UiActions {
 		if (opens && this.state.ovFold !== null) this.set({ ovFold: null });
 	}
 
+	/**
+	 * A live run you were watching ended: a card you had picked makes way for the run summary, once per
+	 * end (selection back to the panel's default, which is the summary at the end; a redo after the end
+	 * makes the run live again, and its next end does it again). Not in a
+	 * replay (scrubbing back stops the watching, until you are at the live end again), not for a run that
+	 * had already ended when it opened (the summary shows there while nothing is picked), and not while
+	 * an editor is open, so what you are typing stays in front of you.
+	 */
+	private followRunEnd(): void {
+		const panel = this.panel;
+		if (!panel) return;
+		if (panel.replaying) {
+			this.watching = false;
+			return;
+		}
+		if (!panel.summary) {
+			this.watching = panel.live;
+			// live again (a redo after the end, or another run): its next end brings the summary forward too
+			if (panel.live) this.summarySeen = false;
+			return;
+		}
+		const first = !this.summarySeen;
+		this.summarySeen = true;
+		const s = this.state;
+		if (!first || !this.watching || s.editor || !s.pinned || s.sel === null) return;
+		this.set({ sel: null, pinned: false, exp: null, evOpener: null });
+	}
+
 	flagGo = (flag: Flag): void => {
 		const s = this.state;
 		if (s.view === "modules") {
@@ -811,7 +857,7 @@ export class UiStore implements UiActions {
 			}
 			return false;
 		}
-		if (s.lexp && (body || t.closest("#logList"))) {
+		if (s.lexp && (body || t.closest("#logList, .lsum"))) {
 			this.set({ lexp: null, focus: [`lr-${s.lexp}`] });
 			return true;
 		}
@@ -937,6 +983,7 @@ export class UiStore implements UiActions {
 
 	reconcile = (): void => {
 		this.followOverview();
+		this.followRunEnd();
 		const s = this.state;
 		const ed = s.editor;
 		const panel = this.panel;
@@ -1066,6 +1113,7 @@ const ACTION_NAMES: Record<keyof UiActions, true> = {
 	toggleTheme: true,
 	selectMod: true,
 	clearSel: true,
+	showSummary: true,
 	openEditor: true,
 	setEditorField: true,
 	closeEditor: true,

@@ -27,6 +27,7 @@ import { announce } from "../ui/announce.tsx";
 import { Icon, type IconName } from "../ui/icons.tsx";
 import { EASE, play } from "../ui/motion.ts";
 import { Glyph, Octagon, tipImg } from "../ui/primitives.tsx";
+import { SummaryButton } from "./ModuleCard.tsx";
 
 /** Props of NowBar: the shared PanelProps (the view comes from `ui.s.view`). */
 export type NowBarProps = PanelProps;
@@ -184,7 +185,9 @@ export function NowBar({ panel, ui }: NowBarProps) {
 						<span className="vsep" aria-hidden="true" />
 						<StopControl panel={panel} ui={ui} labelled={false} popRef={stopPopRef} />
 					</div>
-				) : null}
+				) : (
+					<SummaryButton panel={panel} ui={ui} />
+				)}
 			</>
 		);
 	}
