@@ -412,6 +412,14 @@ body {
 	border-color: var(--edge-h);
 	box-shadow: var(--glow-soft-h);
 }
+/* the log's end-summary title and captions sit on the bare field, not on glass: the field dims around
+   their letters, so a particle drifting under one never takes its contrast */
+.lsum-h,
+.lsum > .lab {
+	text-shadow:
+		0 0 3px var(--bg),
+		0 0 6px var(--bg);
+}
 /* the plan overview opens and closes, so its glass also brightens like the brief's hovered card */
 .ov:hover {
 	background: var(--glass-h);
