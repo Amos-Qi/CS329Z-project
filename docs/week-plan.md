@@ -22,28 +22,31 @@ Written 2026-12-03. It turns every open bullet of [next-steps.md](next-steps.md)
   - B-summary-model, B-summary-page and B-summary-log, the expanded end-of-run summary.
 - **Not merged:** `feat/subgoal`. The merge and its protocol knobs are the first decision below.
 
-## Status after the frontend pass (12/3, 05:00)
+## Status after the frontend pass (12/3, 06:00)
 
 Track B's frontend tasks that need neither backend changes nor a team decision are done. Each one was built, reviewed by an independent agent that tried to break it, fixed, and checked in all five skins, light and dark, at desktop and phone widths.
 
-| Task                                                                         | State                                                                                                                                               | Where                     |
-| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| U1 merge the skins                                                           | done (the merged branches still need deleting)                                                                                                      | #3–#6                     |
-| U2 goal UI fixes (contrast, current states, labels, editor, layout, roll-up) | done, waiting for the teammate                                                                                                                      | PR #7 into `feat/subgoal` |
-| U3 goal UI in all five skins                                                 | done (inert until `feat/subgoal` merges)                                                                                                            | #12                       |
-| U4 start-screen skin chooser                                                 | done                                                                                                                                                | #10                       |
-| B-summary-model / B-summary-page / B-summary-log                             | done: summary card and Log end summary                                                                                                              | #11                       |
-| B-summary-design-map                                                         | done: module map                                                                                                                                    | #14                       |
-| B-study-harness                                                              | done: clamp, reveal key, pinning, strip, `/api/study/log`                                                                                           | #15                       |
-| B-goal-log-parity                                                            | done: goal tree in the Log, read-only                                                                                                               | PR #7                     |
-| Frontend bugs found on the way                                               | done: popovers, phone overview rows, Home Start row, Vaporwave contrast and hero, forced colours                                                    | #8, #13                   |
-| S-merge-subgoal (help)                                                       | the conflicts with today's main are resolved: `merge/subgoal-main` = main + `feat/subgoal` + `fix/goal-ui`; check, 312/312 tests and the build pass | branch, no PR             |
+| Task                                                                         | State                                                                                                                                                             | Where                     |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| U1 merge the skins                                                           | done (the merged branches still need deleting)                                                                                                                    | #3–#6                     |
+| U2 goal UI fixes (contrast, current states, labels, editor, layout, roll-up) | done, waiting for the teammate                                                                                                                                    | PR #7 into `feat/subgoal` |
+| U3 goal UI in all five skins                                                 | done (inert until `feat/subgoal` merges)                                                                                                                          | #12                       |
+| U4 start-screen skin chooser                                                 | done                                                                                                                                                              | #10                       |
+| B-summary-model / B-summary-page / B-summary-log                             | done: summary card and Log end summary                                                                                                                            | #11                       |
+| B-summary-design-map                                                         | done: module map                                                                                                                                                  | #14                       |
+| B-study-harness                                                              | done: clamp, reveal key, pinning, strip, `/api/study/log`                                                                                                         | #15                       |
+| B-goal-log-parity                                                            | done: goal tree in the Log, read-only                                                                                                                             | PR #7                     |
+| Frontend bugs found on the way                                               | done: popovers, phone overview rows, Home Start row, Vaporwave contrast and hero, forced colours                                                                  | #8, #13                   |
+| Final review of all of the above (desktop, phone, a11y, code)                | done: study-log close/retry/ended fixes, Runs above the chooser, short-window bars, forced colours in base, phone fields and titles                               | #16                       |
+| S-merge-subgoal (help)                                                       | the conflicts with today's main are resolved: `merge/subgoal-main` = main (through #16) + `feat/subgoal` + `fix/goal-ui`; check, 315/315 tests and the build pass | branch, no PR             |
 
 Still open on Track B:
 - **Waiting for backend events:** B-thinking-views, B-live-snippets, B-symbol-groups, B-file-arcs, B-recheck-flags, B-repair-preview-ui, B-guest-panel, B-fork-entry.
 - **Waiting for a team decision:** B-verified-rule, B-optionA-replicas.
 - **Study content, not code:** B-probes, B-rubric, B-study-protocol, B-consent-questionnaires.
-- **Follow-up:** "Change goal…" should hide when `study=1`. It needs `feat/subgoal` to merge with main first.
+- **Handled by #16:** study mode is now always a replay, so "Change goal…" (which needs `panel.live`) is hidden with `study=1` once `feat/subgoal` merges. Checked on `merge/subgoal-main`.
+- **Left from the final review (low impact):** the Log end-summary rows that have nothing to expand are still buttons; the Raw view is cramped at 390px; the study reveal needs a hardware keyboard (`study/README.md` says so).
+- **Before real sessions:** start the server with `VCM_STUDY_DIR` set (the default is `~/vcm-study-logs`); the review's test logs were moved out of it.
 
 One line in the risks below is outdated: the Log now shows the goal tree read-only (on PR #7), not only the flat plan.
 
