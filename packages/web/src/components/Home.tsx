@@ -1,17 +1,20 @@
 /**
- * Home (no run selected): start a run (task, variant, agent, "Pause after plan") and the list of
- * runs (live first) to open for replay. Loads its own data through `api`. Few words, same visual
- * system (`.home`, `.hero`, `.hcard`, `.hrow`, `.rl`/`.rlb` in styles/base.css); the hero's art is
- * the skin's decoration (vaporwave draws a sunset in it), hidden from assistive tech.
+ * Home (no run selected): start a run (task, variant, agent, "Pause after plan"), the skin chooser
+ * (SkinPicker) and the list of runs (live first) to open for replay. Loads its own data through
+ * `api`. Few words, same visual system (`.home`, `.hero`, `.hcard`, `.hrow`, `.rl`/`.rlb`,
+ * `.sk-l`/`.skb` in styles/base.css); the hero's art is the skin's decoration (vaporwave draws a
+ * sunset in it), hidden from assistive tech.
  */
 
 import type { AgentKind, RunSummary, ServerInfo, TaskSummary } from "@vcm/protocol";
 import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api.ts";
 import type { GlyphStatus } from "../model/panel.ts";
+import { useSkin } from "../skins/index.ts";
 import { toast } from "../ui/announce.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { Glyph } from "../ui/primitives.tsx";
+import { SkinPicker } from "./SkinPicker.tsx";
 
 /** Props of Home. */
 export interface HomeProps {
@@ -70,6 +73,14 @@ export function Home({ onOpen }: HomeProps) {
 	const [agent, setAgent] = useState<AgentKind>();
 	const [pause, setPause] = useState<boolean>();
 	const [starting, setStarting] = useState(false);
+	// once the skin changes while Home is open (its chooser, or the harness bar's switch), the page
+	// changes look in place: `settled` stops the entrances, for good (back on the skin Home opened with,
+	// they would replay). useSkin() re-renders in the same task as the switch, and the update below
+	// re-runs this render before it commits, so the new skin's cards never start them.
+	const skin = useSkin();
+	const [openedWith] = useState(skin);
+	const [settled, setSettled] = useState(false);
+	if (!settled && skin !== openedWith) setSettled(true);
 
 	useEffect(() => {
 		let alive = true;
@@ -128,7 +139,7 @@ export function Home({ onOpen }: HomeProps) {
 	};
 
 	return (
-		<main id="main" className="home">
+		<main id="main" className={settled ? "home settled" : "home"}>
 			<header className="hero">
 				{/* decoration only: the sunset and the moving grid floor */}
 				<div className="hero-art" aria-hidden="true">
@@ -200,6 +211,8 @@ export function Home({ onOpen }: HomeProps) {
 					</div>
 				) : null}
 			</section>
+			{/* a preference, so after the page's own action (a phone shows Start on its first screen) */}
+			<SkinPicker />
 			<section className="hcard" aria-labelledby="hRuns">
 				<h2 id="hRuns">
 					<Icon name="history" size={16} />

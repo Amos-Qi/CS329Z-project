@@ -575,6 +575,12 @@ button.frow[aria-disabled="true"]:hover {
 		inset 0 0 0 1px var(--act),
 		inset 0 0 18px var(--act-soft);
 }
+/* the skin chooser's chosen tile on Home is lit as the log's current row is */
+.skb:has(:checked) {
+	box-shadow:
+		inset 0 0 0 1px var(--act),
+		inset 0 0 18px var(--act-soft);
+}
 /* glitch snap: a click jumps down-right with no easing, the glow drops and the label splits pink/cyan */
 .btn:not(:disabled):not([aria-disabled="true"]):active,
 .ib:not([aria-disabled="true"]):active,
@@ -986,6 +992,9 @@ select.field option {
 }
 .home > :nth-child(3) {
 	animation-delay: 240ms;
+}
+.home > :nth-child(4) {
+	animation-delay: 360ms;
 }
 .work > .card {
 	animation-delay: 120ms;

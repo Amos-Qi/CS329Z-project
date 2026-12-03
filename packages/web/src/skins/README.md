@@ -26,7 +26,11 @@ inline script picks the skin before the first paint, and a switch only moves tha
 
 The skin is chosen by `?skin=<id>` (remembered, then dropped from the address), then the remembered
 choice (`localStorage` `vcm-skin`), then `DEFAULT_SKIN` (`vaporwave`, in `skins/settings.ts`). The id is
-shown as `data-skin` on `<html>`. When there is more than one skin, the harness bar shows a skin switch.
+shown as `data-skin` on `<html>`. When there is more than one skin, the harness bar shows a skin switch
+and Home shows the chooser: its "Skin" card, a radio tile per skin with a mini preview, the skin's name
+and its blurb (`components/SkinPicker.tsx`). Picking one shows it at once and remembers it. The tiles
+sit in one row; where the row has under 700px (a phone, a narrow tablet) it folds into a row of
+previews with the chosen skin's name and blurb under it.
 
 In `npm run dev`, saving any of these CSS files swaps its `<style>` in place, without a reload. Adding
 or removing a skin, or editing a `skin.json`, reloads the page.
@@ -42,13 +46,38 @@ so no shared file changes and the branches merge without conflicts.
    ```json
    {
    	"label": "Paper",
+   	"blurb": "Ink on warm paper, quiet and plain",
    	"order": 1,
-   	"fonts": "https://fonts.googleapis.com/css2?family=…&display=swap"
+   	"fonts": "https://fonts.googleapis.com/css2?family=…&display=swap",
+   	"preview": {
+   		"dark": ["#1c1b19", "#262420", "#ece6da", "#7fb0c9", "#d9a066"],
+   		"light": ["#f6f1e7", "#fffdf8", "#2b2823", "#2f6f8f", "#b5702a"]
+   	},
+   	"motif": "hills"
    }
    ```
 
-   `label` is the name on the skin switch. `order` is its place in the list (vaporwave is 0).
-   `fonts` is an optional https stylesheet URL for its web fonts. Other keys are an error.
+   `label` is the name on the skin switch and the chooser. `order` is its place in the list (vaporwave
+   is 0). `fonts` is an optional https stylesheet URL for its web fonts. Other keys are an error.
+
+   `blurb`, `preview` and `motif` are for the chooser on Home. Only the chosen skin's CSS applies, so
+   the chooser cannot read another skin's tokens: it draws each tile from these. All three are
+   optional; without a `blurb` the tile shows only the name, without a `preview` it is drawn in a
+   neutral grey, and without a `motif` its sky has only the sun.
+   - `blurb`: one line under the name, saying what the look is. Sentence case, no full stop,
+     48 characters at most (`BLURB_MAX`). Tiles are 130 to 180px wide, so aim for two lines there
+     (about 40 characters). Join a hyphenated word that must not break with `\u2011`.
+   - `preview`: five colours per theme, `#rgb` or `#rrggbb`, from the skin's own tokens, in this order:
+     the page (`--bg`), a card (`--card`), its text (`--fg`), the accent (`--act` or the skin's
+     signature accent: the preview's metro line) and a second signature colour (the preview's sun).
+     The tests check that the first three are the skin's `--bg`, `--card` and `--fg` in each theme (a
+     token the light block leaves out counts with its `:root` value). The preview follows the page's
+     theme, and keeps its colours under forced colours, as a swatch does.
+   - `motif`: the picture in the preview's sky, after the skin's hero, drawn by `styles/base.css` in
+     the preview's colours: `grid` (a slatted sun setting behind a neon floor), `hills` (rolling hills,
+     the near one in the accent, under the sun), `nodes` (linked points round a glowing hub), `window`
+     (an app window with a progress stepper, no sun) or `wash` (soft pigment blooms). Pick the nearest;
+     a new picture is a change to the shared CSS (`MOTIFS` in `skins/settings.ts`).
 
 2. `src/skins/<id>/skin.css` starts with the tokens. Every token below goes in one flat `:root { … }`
    block, the dark theme, with `color-scheme: dark`. The ones that change go in a flat
@@ -62,7 +91,9 @@ so no shared file changes and the branches merge without conflicts.
    `https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap`.
    It then needs only the tokens added since: `--ease`, `--line-done` and the four motion tokens.
 3. Try it with `?skin=<id>` in both themes, with Motion on and off, at full width and at phone
-   width (768 px and below).
+   width (768 px and below). On Home, look at the chooser's tiles in your skin too, in both of their
+   layouts: they sit in its `.hcard`, and their text is `--fg` and `--muted-fg` on the card (and
+   `--fg-2` on the `--hair` and `--muted` fills of a hovered or chosen tile).
 4. `npm test` checks that the skin has a valid `skin.json` and defines every token the shared CSS and
    components read on `:root`, that it sets both colour schemes, and that its keyframe names do not
    clash with the shared ones.
@@ -90,6 +121,17 @@ so no shared file changes and the branches merge without conflicts.
   `seg-flash`, `mk-in`, `cut-in` and `pip-in`.
 - **Colour is never alone.** State shapes (glyphs, dashes, patterns) are in the base, so keep each
   state's colour distinct, and keep text at WCAG AA contrast on `--card` and `--bg`.
+- **Home** holds, in order, the hero, Start a run, the skin chooser (only with two or more skins) and
+  Runs, so an entrance staggered with `.home > :nth-child(n)` counts four. Once the skin changes while
+  Home is open (its chooser or the harness bar's switch), the page changes look in place:
+  `.home.settled` stops the entrances of its cards and of the runs list (`.home > *`, `.rl > li`), so
+  give Home's entrances to those and they will not replay. The chooser's chosen tile
+  (`.skb:has(:checked)`) speaks the current-row language (an `--act` edge on `--muted`); a skin may
+  dress it as it dresses its own current row. In the folded row the tile has no box of its own
+  (`display: contents`): there the chosen preview (`.skb:has(:checked) .sk-pv`) wears the `--act` edge.
+- **Shared narrow-screen fixes a skin may change** (for example Home's run rows going to two lines at
+  768 px and below) live in `base.css`, so a skin's own `@media` rule wins over them; the narrow layout
+  in `final.css` is for what no skin should change.
 - **Layout changes** are fine in CSS, within the rules above. A change that needs different markup
   touches shared components, so agree on it first.
 
