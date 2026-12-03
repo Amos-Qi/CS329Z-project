@@ -757,21 +757,7 @@ select.field option {
 	.s.failed::after {
 		background: Canvas;
 	}
-	/* the plan overview's and the Log's current rows */
-	.ovb:not([aria-current="true"]) {
-		border-color: Canvas;
-	}
-	.ovb[aria-current="true"] {
-		border-color: Highlight;
-	}
-	.ovb[aria-current="true"]:not(:focus-visible) {
-		outline: 1px solid Highlight;
-		outline-offset: 0;
-	}
-	.lr.cur .lrb {
-		border-left: 3px solid Highlight;
-		padding-left: 9px;
-	}
+	/* (the plan overview's and the Log's current rows are marked in base.css) */
 }
 
 /* ---------- Metro line: white stations on the canvas; the travelled line in slate ---------- */
@@ -1107,45 +1093,8 @@ button.goal-folder-select:active {
 	.toast {
 		bottom: calc(var(--harness-h, 64px) + 12px);
 	}
-	/* the open plan overview: drop the goal column, so module titles keep their width */
-	.ov-l {
-		grid-template-columns: 34px auto minmax(0, 1fr) 0 auto auto auto 0 32px;
-		column-gap: 8px;
-	}
-	.ov-g {
-		visibility: hidden;
-	}
-}
-/* on a phone the goal comes back on a second line under the title */
-@media (max-width: 480px) {
-	.ovb {
-		padding-block: 4px;
-		row-gap: 0;
-	}
-	/* (the glyph spans both lines, so it stays centred, where the rail between glyphs expects it) */
-	.ovb > .ov-node {
-		grid-row: 1 / span 2;
-	}
-	.ov-t {
-		grid-column: 3 / 8;
-	}
-	.ov-g {
-		visibility: visible;
-		grid-row: 2;
-		grid-column: 3 / 5;
-	}
-	.ovb > .ov-f:nth-child(5) {
-		grid-row: 2;
-		grid-column: 5;
-	}
-	.ovb > .ov-f:nth-child(6) {
-		grid-row: 2;
-		grid-column: 6;
-	}
-	.ovb > .ov-f:nth-child(7) {
-		grid-row: 2;
-		grid-column: 7;
-	}
+	/* (the open plan overview's rows drop their goal column here, and take it back on a second line on
+	   a phone, in base.css) */
 }
 
 /* a short landscape screen (a phone held sideways): the sketch is decoration, so it gives its height to the form */

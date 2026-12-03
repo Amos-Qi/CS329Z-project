@@ -130,8 +130,9 @@ so no shared file changes and the branches merge without conflicts.
   dress it as it dresses its own current row. In the folded row the tile has no box of its own
   (`display: contents`): there the chosen preview (`.skb:has(:checked) .sk-pv`) wears the `--act` edge.
 - **Shared narrow-screen fixes a skin may change** (for example Home's run rows going to two lines at
-  768 px and below) live in `base.css`, so a skin's own `@media` rule wins over them; the narrow layout
-  in `final.css` is for what no skin should change.
+  768 px and below, or the plan overview's rows dropping their goal column there and taking it back on
+  a second line at 480 px and below) live in `base.css`, so a skin's own `@media` rule wins over them;
+  the narrow layout in `final.css` is for what no skin should change.
 - **Layout changes** are fine in CSS, within the rules above. A change that needs different markup
   touches shared components, so agree on it first.
 
