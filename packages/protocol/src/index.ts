@@ -5,3 +5,4 @@ export * from "./messages.ts";
 export * from "./model.ts";
 export * from "./reduce.ts";
 export * from "./shell.ts";
+export * from "./study.ts";

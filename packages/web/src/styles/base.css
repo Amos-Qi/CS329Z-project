@@ -2659,6 +2659,128 @@ button.frow[aria-disabled="true"]:hover {
 	color: var(--bad-fg);
 }
 
+/* ---------- Study strip (study=1): probe, time, "I think there is an error", confidence ----------
+   A quiet bar along the bottom edge, the same surface as the Now bar. The harness bar moves up above
+   it (--study-h is the strip's height, set from script), and a toast above both. */
+.study {
+	position: fixed;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 45;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 8px 24px;
+	padding: 8px 16px;
+	background: var(--card);
+	color: var(--fg);
+	border-top: 1px solid var(--hair-2);
+	font-size: 14px;
+}
+.study ~ .harness {
+	bottom: calc(var(--study-h, 52px) + 8px);
+}
+.study ~ .toast {
+	bottom: calc(var(--harness-h, 112px) + 12px);
+}
+.study-at,
+.study-flag,
+.study-conf,
+.study-time,
+.study-noted,
+.study-warn {
+	display: inline-flex;
+	align-items: center;
+}
+.study-at {
+	gap: 12px;
+}
+.study-probe {
+	font-weight: 600;
+}
+.study-time {
+	gap: 5px;
+	color: var(--muted-fg);
+	font-size: 13px;
+}
+.study-flag {
+	gap: 10px;
+}
+.study-noted {
+	gap: 4px;
+	color: var(--ok-fg);
+	font-size: 12px;
+}
+.study-noted[data-on="false"] {
+	visibility: hidden;
+}
+/* on a narrow window the label goes above the scale, which stays whole: low, 1-5, high on one line */
+.study-conf {
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 4px 8px;
+}
+.study-scale {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+.study .fgrp {
+	flex-wrap: nowrap;
+}
+.study-conf-l {
+	color: var(--fg-2);
+	font-size: 13px;
+}
+.study-end {
+	color: var(--muted-fg);
+	font-size: 12px;
+}
+.study .fc {
+	position: relative;
+	min-width: 32px;
+	justify-content: center;
+	font-size: 13px;
+}
+/* the picked level also wears an --act bar under its number, whatever the skin does with the chip */
+.study .fc[aria-checked="true"]::after {
+	content: "";
+	position: absolute;
+	left: 9px;
+	right: 9px;
+	bottom: 3px;
+	height: 2px;
+	border-radius: 1px;
+	background: var(--act);
+}
+.study-warn {
+	flex-basis: 100%;
+	justify-content: center;
+	gap: 6px;
+	color: var(--warn-fg);
+	font-size: 12px;
+	text-align: center;
+}
+/* forced colours drop the fill and the inset ring that mark a picked chip, and the --act bar (a
+   background) with them: the system's selected colours take over, as in the skins that set their own
+   (:root is one class more than a skin's own chip rule, which would otherwise win here) */
+@media (forced-colors: active) {
+	:root .fc:is([aria-pressed="true"], [aria-checked="true"]) {
+		forced-color-adjust: none;
+		background: SelectedItem;
+		color: SelectedItemText;
+		box-shadow: none;
+	}
+	:root .fc:is([aria-pressed="true"], [aria-checked="true"]):focus-visible {
+		outline-color: Highlight;
+	}
+	.study .fc[aria-checked="true"]::after {
+		background: SelectedItemText;
+	}
+}
+
 /* ---------- Home (no run selected): start a run, open a recorded one ---------- */
 .home {
 	max-width: 880px;

@@ -161,6 +161,34 @@
 		border-radius: 14px;
 		bottom: 8px;
 	}
+	/* the study strip in rows: probe and time, the error button, the picker. "Noted" shares the first
+	   row at its end, so nothing moves when it shows */
+	.study {
+		display: grid;
+		grid-template-areas: "at" "err" "conf" "warn";
+		justify-items: center;
+		gap: 6px;
+		padding: 6px 12px;
+	}
+	.study-flag {
+		display: contents;
+	}
+	.study-at {
+		grid-area: at;
+	}
+	.study-noted {
+		grid-area: at;
+		justify-self: end;
+	}
+	.study-err {
+		grid-area: err;
+	}
+	.study-conf {
+		grid-area: conf;
+	}
+	.study-warn {
+		grid-area: warn;
+	}
 	.hg {
 		flex-wrap: wrap;
 		justify-content: center;

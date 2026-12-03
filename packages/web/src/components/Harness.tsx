@@ -1,10 +1,13 @@
 /**
  * The harness bar: the mockup's floating MOCKUP pill restyled as researcher chrome (`#harness`,
  * `.harness`, `.hg` groups, `.hb` buttons, `.scrub`). Back to runs, view switch (Modules / Log /
- * Raw; hidden in study mode), theme toggle, the skin switch (only when there is more than one skin),
- * the Motion switch (stops the skin's animations, as prefers-reduced-motion does), and the replay
- * scrubber (slider over trace positions, play/pause, step, jump to the end). Not part of either
- * condition.
+ * Raw), theme toggle, the skin switch (only when there is more than one skin), the Motion switch
+ * (stops the skin's animations, as prefers-reduced-motion does), and the replay scrubber (slider over
+ * trace positions, play/pause, step, jump to the end; with a study probe it ends at the probe). Not
+ * part of either condition.
+ *
+ * Study mode pins the condition and the look: no Runs button (the study parameters would ride along
+ * into another run), no view switch (so no Raw view), no theme toggle and no skin switch.
  *
  * Home renders it without a run (no `ui`): then only the theme toggle, the skin switch and the
  * Motion switch are shown, the theme driven by `theme`/`onTheme`.
@@ -40,7 +43,7 @@ export interface ReplayControl {
 export interface HarnessProps {
 	/** For the view switch (ui.s.view, ui.setView) and the theme toggle (ui.s.theme, ui.toggleTheme); absent on Home. */
 	ui?: Ui;
-	/** Study mode (`&study=1`): the view switch is hidden, the condition is fixed by the URL. */
+	/** Study mode (`&study=1`): the condition and the look are fixed by the URL, so Runs, the view switch, the theme toggle and the skin switch are hidden. */
 	study: boolean;
 	/** Back to Home (the runs list); absent on Home. */
 	onBack?: () => void;
@@ -62,14 +65,20 @@ export function Harness({ ui, study, onBack, replay, theme: homeTheme, onTheme }
 	const theme = ui?.s.theme ?? homeTheme ?? "dark";
 	const other = theme === "dark" ? "light" : "dark";
 	const still = useMotionOff();
-	const keys = ui ? `Keys: ${study ? "" : "v view · "}t theme · j/k move · Enter open · Esc back` : "Keys: t theme";
+	const keys = study
+		? ui
+			? "Keys: j/k move · Enter open · Esc back"
+			: undefined
+		: ui
+			? "Keys: v view · t theme · j/k move · Enter open · Esc back"
+			: "Keys: t theme";
 	return (
 		<section id="harness" className="harness" aria-label="Harness controls (not part of the product)">
-			{/* biome-ignore lint/a11y/noNoninteractiveTabindex: the mockup's tag takes focus so its key list shows on focus too */}
-			<span className="harness-tag" tabIndex={0} data-tip={keys}>
+			{/* the mockup's tag takes focus so its key list shows on focus too (no list, no tab stop) */}
+			<span className="harness-tag" tabIndex={keys ? 0 : undefined} data-tip={keys}>
 				Harness
 			</span>
-			{onBack ? (
+			{onBack && !study ? (
 				<button type="button" className="hb" onClick={onBack} data-k="hback">
 					<Icon name="list" size={14} />
 					Runs
@@ -93,17 +102,19 @@ export function Harness({ ui, study, onBack, replay, theme: homeTheme, onTheme }
 				</div>
 			) : null}
 			{replay ? <Scrubber replay={replay} /> : null}
-			<button
-				type="button"
-				className="hb"
-				data-k="htheme"
-				aria-label={`Theme: ${theme}. Switch to ${other}`}
-				onClick={ui ? ui.toggleTheme : onTheme}
-			>
-				<Icon name={theme === "dark" ? "moon" : "sun"} size={14} />
-				{theme === "dark" ? "Dark" : "Light"}
-			</button>
-			{SKINS.length > 1 ? <SkinSwitch /> : null}
+			{study ? null : (
+				<button
+					type="button"
+					className="hb"
+					data-k="htheme"
+					aria-label={`Theme: ${theme}. Switch to ${other}`}
+					onClick={ui ? ui.toggleTheme : onTheme}
+				>
+					<Icon name={theme === "dark" ? "moon" : "sun"} size={14} />
+					{theme === "dark" ? "Dark" : "Light"}
+				</button>
+			)}
+			{SKINS.length > 1 && !study ? <SkinSwitch /> : null}
 			<button
 				type="button"
 				className="hb"

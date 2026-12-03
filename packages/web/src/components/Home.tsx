@@ -1,9 +1,9 @@
 /**
  * Home (no run selected): start a run (task, variant, agent, "Pause after plan"), the skin chooser
- * (SkinPicker) and the list of runs (live first) to open for replay. Loads its own data through
- * `api`. Few words, same visual system (`.home`, `.hero`, `.hcard`, `.hrow`, `.rl`/`.rlb`,
- * `.sk-l`/`.skb` in styles/base.css); the hero's art is the skin's decoration (vaporwave draws a
- * sunset in it), hidden from assistive tech.
+ * (SkinPicker; left out in study mode, which pins the skin) and the list of runs (live first) to open
+ * for replay. Loads its own data through `api`. Few words, same visual system (`.home`, `.hero`,
+ * `.hcard`, `.hrow`, `.rl`/`.rlb`, `.sk-l`/`.skb` in styles/base.css); the hero's art is the skin's
+ * decoration (vaporwave draws a sunset in it), hidden from assistive tech.
  */
 
 import type { AgentKind, RunSummary, ServerInfo, TaskSummary } from "@vcm/protocol";
@@ -20,6 +20,8 @@ import { SkinPicker } from "./SkinPicker.tsx";
 export interface HomeProps {
 	/** Open a run (after starting one, or picking one from the list). */
 	onOpen: (runId: string) => void;
+	/** Study mode (`&study=1`): the skin is pinned, so the chooser is left out. */
+	study?: boolean;
 }
 
 /** How often the runs list refreshes while Home is open (live runs move on, new ones appear). */
@@ -64,7 +66,7 @@ function message(error: unknown): string {
 }
 
 /** `<main class="home">`. */
-export function Home({ onOpen }: HomeProps) {
+export function Home({ onOpen, study = false }: HomeProps) {
 	const [tasks, setTasks] = useState<TaskSummary[]>([]);
 	const [info, setInfo] = useState<ServerInfo>();
 	const [runs, setRuns] = useState<RunSummary[]>();
@@ -212,7 +214,7 @@ export function Home({ onOpen }: HomeProps) {
 				) : null}
 			</section>
 			{/* a preference, so after the page's own action (a phone shows Start on its first screen) */}
-			<SkinPicker />
+			{study ? null : <SkinPicker />}
 			<section className="hcard" aria-labelledby="hRuns">
 				<h2 id="hRuns">
 					<Icon name="history" size={16} />
