@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,6 +26,8 @@ export const config = {
 	thinkingLevel: (env("VCM_THINKING") ?? "medium") as "off" | "minimal" | "low" | "medium" | "high",
 	runsDir: envPath("VCM_RUNS_DIR") ?? join(repoRoot, "runs"),
 	tasksDir: envPath("VCM_TASKS_DIR") ?? join(repoRoot, "tasks"),
+	/** Study-mode logs, one `<pid>.jsonl` per participant: outside the repository, so participant data never lands in git. */
+	studyDir: envPath("VCM_STUDY_DIR") ?? join(homedir(), "vcm-study-logs"),
 	/** Prepended to PATH so the agent's bash tool finds python/pytest for the task repos. */
 	pythonBin: envPath("VCM_PYTHON_BIN") ?? (existsSync(defaultPythonBin) ? defaultPythonBin : undefined),
 	/** Pause automatically after the agent's first plan, so the overseer can review it. */

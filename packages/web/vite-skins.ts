@@ -138,8 +138,10 @@ function chooser(list: SkinOnDisk[]): string {
 	return `(() => {
 	const fonts = ${JSON.stringify(fonts).replace(/</g, "\\u003c")};
 	const known = (id) => typeof id === "string" && Object.hasOwn(fonts, id);
-	let id = new URLSearchParams(location.search).get("skin");
-	if (!known(id)) {
+	const query = new URLSearchParams(location.search);
+	let id = query.get("skin");
+	// study mode pins the skin: the one asked for, else the default, never a remembered one
+	if (!known(id) && query.get("study") !== "1") {
 		try {
 			id = localStorage.getItem(${JSON.stringify(SKIN_KEY)});
 		} catch {
