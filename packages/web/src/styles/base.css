@@ -1186,6 +1186,68 @@ textarea.field {
 	border-left-style: solid;
 	border-color: var(--line-done);
 }
+/* forced colours draw every row's transparent edge, so the current one would not stand out: the rows
+   at rest take the page's colour, and the current one a Highlight edge and outline (a skin's own rule
+   wins) */
+@media (forced-colors: active) {
+	.ovb:not([aria-current="true"]) {
+		border-color: Canvas;
+	}
+	.ovb[aria-current="true"] {
+		border-color: Highlight;
+	}
+	.ovb[aria-current="true"]:not(:focus-visible) {
+		outline: 1px solid Highlight;
+		outline-offset: 0;
+	}
+}
+/* narrow: the rows drop the goal column, so module titles keep their width (a skin's own @media rule
+   wins; the run summary's module list reuses these rows with its own, more specific, layout) */
+@media (max-width: 768px) {
+	.ov-l {
+		grid-template-columns: 34px auto minmax(0, 1fr) 0 auto auto auto 0 32px;
+		column-gap: 8px;
+	}
+	.ov-g {
+		visibility: hidden;
+	}
+}
+/* a phone: the goal comes back on a second line under the title, beside the facts, and the glyph spans
+   both lines. Every row is as tall as the tallest (a version chip is taller than a line of text), so
+   each glyph sits at the same place in its row and the rail between them still meets both */
+@media (max-width: 480px) {
+	.ov-l {
+		grid-auto-rows: 1fr;
+	}
+	.ovb {
+		align-self: stretch;
+		padding-block: 4px;
+		row-gap: 0;
+	}
+	.ovb > .ov-node {
+		grid-row: 1 / span 2;
+	}
+	.ov-t {
+		grid-column: 3 / 8;
+	}
+	.ov-g {
+		visibility: visible;
+		grid-row: 2;
+		grid-column: 3 / 5;
+	}
+	.ovb > .ov-f:nth-child(5) {
+		grid-row: 2;
+		grid-column: 5;
+	}
+	.ovb > .ov-f:nth-child(6) {
+		grid-row: 2;
+		grid-column: 6;
+	}
+	.ovb > .ov-f:nth-child(7) {
+		grid-row: 2;
+		grid-column: 7;
+	}
+}
 /* ---------- Module card (level 2) + evidence (level 3) ---------- */
 .work {
 	padding: 16px 20px calc(var(--harness-h, 56px) + 48px);
@@ -1851,6 +1913,266 @@ button.frow[aria-disabled="true"]:hover {
 	color: var(--muted-fg);
 	font-size: 12px;
 }
+/* the module map (SummaryMap): the modules in plan order, the plan's dependencies over them and the
+   links the files show under them; stacked as rows where a module would get under 120px, the plan's
+   lines in the left gutter and the files' in the right. The lines: declared solid in --fg-2, a file
+   link the plan orders dotted in --muted-fg, one it does not order dashed in --warn-fg */
+.smap {
+	position: relative;
+}
+.smap-band {
+	display: block;
+	position: relative;
+	overflow: visible;
+	pointer-events: none;
+}
+.smap-band > svg {
+	display: block;
+	overflow: visible;
+}
+.smap-e {
+	fill: none;
+	stroke-width: 1.5;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	transition: opacity 0.15s;
+}
+.smap-e.declared {
+	stroke: var(--fg-2);
+}
+.smap-e.ordered {
+	stroke: var(--muted-fg);
+	stroke-width: 2;
+	stroke-dasharray: 0.5 4.5;
+}
+.smap-e.undeclared {
+	stroke: var(--warn-fg);
+	stroke-width: 2;
+	stroke-dasharray: 6 4;
+}
+.smap-e .smap-a {
+	stroke-dasharray: none;
+}
+/* the lines of the module you point at or focus come forward, the others step back, only so far
+   that they keep 3:1 on every skin's card (0.75); the labels keep their full colour */
+.smap-e.on {
+	stroke-width: 2.75;
+}
+.smap-e.off {
+	opacity: 0.75;
+}
+.smap-l {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.smap-n {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	width: 100%;
+	height: 100%;
+	min-width: 0;
+	padding: 7px 10px 8px;
+	border: 1px solid var(--hair-2);
+	border-radius: 8px;
+	color: var(--fg);
+	transition:
+		background-color 0.15s,
+		border-color 0.15s;
+}
+.smap-n:hover {
+	background: var(--muted);
+}
+.smap-n:hover,
+.smap-n:focus-visible {
+	border-color: var(--fg-2);
+}
+.smap-l > .dropped .smap-n {
+	border-style: dashed;
+}
+.smap-h {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	line-height: 20px;
+}
+.smap-h .cid {
+	flex: none;
+	font-size: 13px;
+}
+.smap-t {
+	min-width: 0;
+	font-size: 13px;
+	line-height: 18px;
+	font-weight: 500;
+}
+.smap-dr,
+.smap-more,
+.smap-f {
+	font-size: 12px;
+	line-height: 16px;
+	color: var(--muted-fg);
+}
+.smap-fs {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+.smap-f {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+/* a file link's label: the file's name in the line's colour, under its lane (no line runs behind it);
+   a link the plan does not order wears its outline too (the others have no border at all: forced
+   colours would draw even a transparent one) */
+.smap-lb {
+	display: flex;
+	justify-content: center;
+	min-width: 0;
+}
+.smap-lb > .fn {
+	max-width: 100%;
+	padding: 0 7px;
+	border-radius: 999px;
+	color: var(--muted-fg);
+	font-size: 12px;
+	line-height: 16px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.smap-lb.undeclared > .fn {
+	padding: 0 6px;
+	border: 1px solid currentColor;
+	color: var(--warn-fg);
+}
+.smap-band > .smap-lb {
+	position: absolute;
+}
+.smap-band > .smap-lb > .fn {
+	pointer-events: auto;
+}
+/* wide: a column per module, the title under the id (two lines at most), a file a line; a declared
+   link between neighbours is an arrow in the gap between them */
+.smap-mid {
+	position: relative;
+}
+.smap-mid > .smap-band {
+	position: absolute;
+	left: 0;
+	top: 0;
+}
+.smap.wide .smap-l {
+	display: grid;
+	grid-template-columns: repeat(var(--smap-n, 4), minmax(0, 1fr));
+	gap: var(--smap-gap, 22px);
+}
+.smap.wide .smap-h {
+	flex-wrap: wrap;
+	row-gap: 0;
+}
+.smap.wide .smap-t {
+	order: 1;
+	flex: 1 0 100%;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+	/* (a word longer than the column breaks rather than being cut) */
+	overflow-wrap: anywhere;
+}
+.smap.wide .smap-fs {
+	margin-top: 4px;
+}
+/* stacked: a row per module (its height and gap come from SummaryMap), id and title on one line, the
+   files on the next, and the labels of the file links that come in at the row's end, beside their
+   arrows: they give way last (the module's own files are in the whole-run list too) */
+.smap-rows {
+	position: relative;
+}
+.smap-rows > .smap-band {
+	position: absolute;
+	left: 0;
+	top: 0;
+}
+.smap.rows .smap-l {
+	display: flex;
+	flex-direction: column;
+	gap: var(--smap-row-gap, 16px);
+}
+.smap.rows .smap-n {
+	height: var(--smap-row, 46px);
+	justify-content: center;
+	gap: 0;
+	padding: 3px 10px;
+}
+.smap.rows .smap-t {
+	flex: 1 1 auto;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.smap.rows .smap-fs {
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+	padding-left: 22px;
+}
+.smap.rows .smap-in {
+	display: flex;
+	flex: none;
+	gap: 4px;
+	max-width: calc(100% - 3em);
+	min-width: 0;
+	margin-left: auto;
+}
+/* (two labels short of room share it: a short one keeps its whole name, a long one is cut first) */
+.smap.rows .smap-in > .smap-lb {
+	flex: 1 1 0;
+	max-width: max-content;
+	justify-content: flex-end;
+}
+/* (inside the module's box, a link the plan orders wears a dotted outline, as its line, so its file
+   doesn't read as one more the module changed) */
+.smap.rows .smap-lb:not(.undeclared) > .fn {
+	padding: 0 6px;
+	border: 1px dotted currentColor;
+}
+.smap-key {
+	list-style: none;
+	margin: 8px 0 0;
+	padding: 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 16px;
+	color: var(--muted-fg);
+	font-size: 12px;
+}
+.smap-key li {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.smap-key svg {
+	display: block;
+	flex: none;
+}
+.smap-none {
+	margin: 8px 0 0;
+	color: var(--muted-fg);
+	font-size: 12px;
+}
+/* forced colours leave SVG strokes in the skin's colours (light ones on a forced light Canvas, under
+   the default dark theme): the lines take the text's colour, their dash patterns tell them apart */
+@media (forced-colors: active) {
+	.smap-e:is(.declared, .ordered, .undeclared) {
+		stroke: CanvasText;
+	}
+}
 /* a narrow column: your note wraps under what it was instead of being cut to a word, "not delivered"
    goes under it, and the time stays on the first line */
 @container (max-width: 600px) {
@@ -2129,6 +2451,14 @@ button.frow[aria-disabled="true"]:hover {
 }
 .lr.cur .lrb {
 	box-shadow: inset 3px 0 0 var(--act);
+}
+/* forced colours drop the shadow: the current row's bar becomes a Highlight edge (its width out of the
+   row's padding, so the row's text stays put) */
+@media (forced-colors: active) {
+	.lr.cur .lrb {
+		border-left: 3px solid Highlight;
+		padding-left: 9px;
+	}
 }
 .lr.open .lrb {
 	background: var(--muted);
@@ -2485,7 +2815,13 @@ button.frow[aria-disabled="true"]:hover {
 	flex-direction: column;
 	gap: 12px;
 }
+/* Start a run: the three selects, Pause after plan and Start on one line where the row has room (a
+   desktop's Home), the task (the first select, the longest text) taking most of the room left; on a
+   narrower row the task and its variant share the first line and the agent, the checkbox and Start go
+   on together under them, and on a phone each select has a line of its own (the row's width, not the
+   window's, so a skin's own padding counts) */
 .hrow {
+	container: hrow / inline-size;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 10px;
@@ -2493,8 +2829,26 @@ button.frow[aria-disabled="true"]:hover {
 }
 .hrow .field {
 	width: auto;
-	min-width: 180px;
-	flex: 1 1 180px;
+	min-width: 150px;
+	flex: 1 1 150px;
+}
+.hrow .field:first-child {
+	flex-grow: 3;
+}
+@container hrow (max-width: 780px) {
+	.hrow .field {
+		min-width: 0;
+		flex-basis: 30%;
+	}
+	.hrow .field:first-child {
+		flex-basis: 60%;
+	}
+}
+@container hrow (max-width: 440px) {
+	.hrow .field,
+	.hrow .field:first-child {
+		flex-basis: 100%;
+	}
 }
 select.field {
 	padding: 0 8px;

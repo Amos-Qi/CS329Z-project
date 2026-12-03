@@ -730,46 +730,22 @@ button.frow,
 .lr.cur .lrb {
 	box-shadow: inset 4px 0 0 var(--act);
 }
-/* narrow: the plan's rows (a tree run's top goals) drop the goal column, so their titles keep their width */
+/* narrow: the plan's rows (a tree run's top goals) drop the goal column, so their titles keep their width
+   (base.css), and the Change column too while no row has a Change button (once one has, it gets its
+   column back, so it stays inside the card) */
 @media (max-width: 768px) {
 	.ov-l {
 		grid-template-columns: 34px auto minmax(0, 1fr) 0 auto auto auto 0 0;
-		column-gap: 8px;
 	}
-	.ov-g {
-		visibility: hidden;
+	.ov-l:has(> .ovr > .ib) {
+		grid-template-columns: 34px auto minmax(0, 1fr) 0 auto auto auto 0 32px;
 	}
 }
-/* a phone: the goal comes back on a second line under the title, beside the facts. Every row keeps that
-   line at the version chip's height, so the rows match and the rail between glyphs still meets them */
+/* a phone: the goal comes back on a second line under the title, beside the facts (base.css). Every row
+   keeps that line at the version chip's height */
 @media (max-width: 480px) {
 	.ovb {
 		grid-template-rows: auto minmax(26px, auto);
-		row-gap: 0;
-		padding-block: 4px;
-	}
-	.ovb > .ov-node {
-		grid-row: 1 / span 2;
-	}
-	.ov-t {
-		grid-column: 3 / 8;
-	}
-	.ov-g {
-		visibility: visible;
-		grid-row: 2;
-		grid-column: 3 / 5;
-	}
-	.ovb > .ov-f:nth-child(5) {
-		grid-row: 2;
-		grid-column: 5;
-	}
-	.ovb > .ov-f:nth-child(6) {
-		grid-row: 2;
-		grid-column: 6;
-	}
-	.ovb > .ov-f:nth-child(7) {
-		grid-row: 2;
-		grid-column: 7;
 	}
 }
 
@@ -882,6 +858,16 @@ button.frow,
 	border-left: 2px solid var(--hair-2);
 }
 @media (forced-colors: active) {
+	/* forced colours keep background images: the sky and the paper would stay under the system colours
+	   (and the rows' Canvas edges would be drawn on them), so the page and its surfaces drop them */
+	body,
+	.card,
+	.hcard,
+	.ov,
+	.ll,
+	.rawt {
+		background-image: none;
+	}
 	/* forced colours draw every row's transparent edge, so the current one would not stand out: hide the
 	   resting edges and outline the current row (the plan's rows too, so the overview reads one way) */
 	:is(.ovb, .ov-root-select, .goal-folder-select):not([aria-current="true"]),

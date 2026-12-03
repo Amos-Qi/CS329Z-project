@@ -153,6 +153,10 @@
 	animation: none;
 	pointer-events: none;
 }
+/* (nor do the pips inside it pop in again) */
+.work > .card-ghost :is(.pp, .pf, .pl) {
+	animation: none;
+}
 .card::after {
 	content: "";
 	position: absolute;

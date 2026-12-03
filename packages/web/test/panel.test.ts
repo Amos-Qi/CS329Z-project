@@ -1229,7 +1229,7 @@ describe("RunSummary and the log's end summary (server render)", () => {
 		renderToStaticMarkup(createElement(RunSummary, { panel, ui: ui(), summary: panel.summary! }));
 	const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
-	it("the outcome, the modules as plan overview rows, interventions, dependencies, then flags, in that order", () => {
+	it("the outcome, the module map, the modules as plan overview rows, interventions, dependencies, then flags, in that order", () => {
 		const panel = panelOf(summaryRun().events);
 		const out = html(panel);
 		const at = (needle: string) => {
@@ -1239,6 +1239,7 @@ describe("RunSummary and the log's end summary (server render)", () => {
 		};
 		const order = [
 			at('class="sum-out"'),
+			at('id="sumMapH"'),
 			at('id="sumModsH"'),
 			at('id="sumIvH"'),
 			at('id="sumDepH"'),
@@ -1295,7 +1296,33 @@ describe("RunSummary and the log's end summary (server render)", () => {
 		expect(text(out)).toContain("The plan declared no dependencies");
 	});
 
-	it("no interventions is said, not left out; no dependencies section without recorded ones", () => {
+	it("the module map: the declared chain, the recorded link its chain implies, a button per module", () => {
+		const out = html(panelOf(summaryRun().events));
+		const map = out.slice(out.indexOf('id="sumMapH"'), out.indexOf('id="sumModsH"'));
+		expect(map.match(/data-k="map-M\d"/g)).toEqual(['data-k="map-M1"', 'data-k="map-M2"', 'data-k="map-M3"']);
+		expect(map).toContain('aria-label="M2 Module M2, claimed by the agent, flagged"');
+		expect(map.match(/data-link="[^"]+"/g)).toEqual([
+			'data-link="declared:M1:M2"',
+			'data-link="declared:M2:M3"',
+			// M3 read the file M1 wrote (the chain orders it); M2 and M3 both changed shop/cart.py
+			'data-link="ordered:M1:M3"',
+			'data-link="ordered:M2:M3"',
+		]);
+		expect(map).toContain('data-tip="shop/discounts.py">discounts.py<');
+	});
+
+	it("declared dependencies alone still get the section, as the map's lines in words", () => {
+		const b = trace()
+			.start()
+			.plan(["M1", "M2"], { M2: ["M1"] });
+		b.begin("M1").edit("a.py").test(1).finish("M1").begin("M2").edit("b.py").test(1).finish("M2").end();
+		const out = html(panelOf(b.events));
+		expect(out).toContain('id="sumDepH"');
+		expect(out).not.toContain('class="sum-dep"');
+		expect(text(out)).toContain("Declared in the plan: M1 → M2");
+	});
+
+	it("no interventions is said, not left out; no dependencies section without any", () => {
 		const b = trace().start().plan(["M1"]).begin("M1").edit("a.py").test(1).finish("M1").end();
 		const out = html(panelOf(b.events));
 		expect(text(out)).toContain("No interventions");

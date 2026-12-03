@@ -149,7 +149,8 @@
 	--muted-fg: #693e93;
 	--primary: rgba(0, 136, 184, 0.1);
 	--btn2-fg: #005f82;
-	--btn2-border: rgba(0, 136, 184, 0.55);
+	/* 3:1 or more on --card, the editors' wells and the Now bar */
+	--btn2-border: rgba(0, 136, 184, 0.9);
 	--crumb-edge: #0088b8;
 	--ok: #00965f;
 	--ok-fg: #007a4d;
@@ -1004,6 +1005,14 @@ select.field option {
 		font-size: 36px;
 	}
 }
+/* a phone: the title reaches the sun, whose yellow takes the glowing letters' contrast. A smaller sun,
+   and the hero keeps the title above it */
+@media (max-width: 600px) {
+	.hero {
+		--sun: 96px;
+		padding-bottom: calc(var(--horizon) + var(--sun) / 2 + 12px);
+	}
+}
 /* ---------- Vaporwave motion: entrances, neon breathing, flowing tracks, glitches ---------- */
 /*
  * Decoration over the states above; prefers-reduced-motion turns all of it off (Motion + responsive).
@@ -1144,11 +1153,13 @@ select.field option {
 .goal-folder-row {
 	animation: drift-in 500ms var(--ease) backwards;
 }
+/* the copies that leave replay nothing inside them: the plan overview folding away, and the card being
+   replaced (motion.css stops that copy itself; this stops its rows' drifts) */
 .ov-ghost,
 .ov-ghost *,
 .ov-ghost .ovr,
 .ov-ghost .ov-root-select,
-.work > .card-ghost .goal-folder-row {
+.work > .card-ghost * {
 	animation: none;
 }
 .home > :nth-child(2) {
@@ -1228,7 +1239,11 @@ select.field option {
 	letter-spacing: 0.14em;
 }
 
-/* Now bar: a light runs along the horizon; held = one glitch jolt, then a slow yellow-pink breath */
+/* Now bar: a light runs along the horizon; held = one glitch jolt, then a slow yellow-pink breath. The
+   bar clips the light sideways as it runs out past the window's edge, so the page never gets wider */
+.now {
+	overflow-x: clip;
+}
 .now::after {
 	content: "";
 	position: absolute;
