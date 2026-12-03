@@ -660,8 +660,11 @@ function useKeepPopInView(pop: string | null | undefined, nowRef: RefObject<HTML
 		const fit = () => {
 			el.style.removeProperty("right");
 			if (getComputedStyle(el).position !== "absolute") return;
-			const box = el.getBoundingClientRect();
-			const over = Math.max(0, POP_GUTTER - box.left) - Math.max(0, box.right - (window.innerWidth - POP_GUTTER));
+			// the layout box, which a skin's entrance (a scale on the first frame) does not shrink
+			const parent = el.offsetParent;
+			const left = (parent ? parent.getBoundingClientRect().left + parent.clientLeft : 0) + el.offsetLeft;
+			const right = left + el.offsetWidth;
+			const over = Math.max(0, POP_GUTTER - left) - Math.max(0, right - (window.innerWidth - POP_GUTTER));
 			if (over) el.style.right = `${-over}px`;
 		};
 		fit();

@@ -488,10 +488,10 @@ function LogSummary({ panel, ui, summary }: { panel: Panel; ui: Ui; summary: Sum
 			glyph: m.status,
 			text: `${m.title} · ${m.words}`,
 			label: [`${m.end ? `${m.end}, ` : ""}${m.label}`, m.desc].filter(Boolean).join(". "),
+			// attempts and your interventions first, so the criteria and the tests (right-aligned) keep one
+			// column down the modules
 			badges: (
 				<>
-					<CriteriaFacts criteria={m.criteria} />
-					{m.tests ? <Pips pass={m.tests.pass} fail={m.tests.fail} /> : null}
 					{m.attempts > 1 ? <span className="mono sum-att">{m.attempts} attempts</span> : null}
 					{m.interventions ? (
 						<span className="sum-by">
@@ -499,6 +499,8 @@ function LogSummary({ panel, ui, summary }: { panel: Panel; ui: Ui; summary: Sum
 							<span className="mono">{m.interventions}</span>
 						</span>
 					) : null}
+					<CriteriaFacts criteria={m.criteria} />
+					{m.tests ? <Pips pass={m.tests.pass} fail={m.tests.fail} /> : null}
 				</>
 			),
 			detail:
@@ -561,7 +563,7 @@ function LogSummary({ panel, ui, summary }: { panel: Panel; ui: Ui; summary: Sum
 								</span>
 							))
 						: null}
-					<DiffBar add={f.add} del={f.del} />
+					<DiffBar add={f.add} del={f.del} nums="align" />
 				</>
 			),
 			filter: last,

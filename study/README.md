@@ -37,6 +37,8 @@ default skin, dark); nothing remembered on the machine applies.
   as `{pid, trace, probe, run, kind, t, at, detail, received}`: `t` is ms since the page loaded, `at` the
   browser's ISO time, `received` the server's. Kinds: `open`, `view` (the view or replay position, once
   it has held for half a second), `select` (a module, evidence tab or log row the participant picked; `shown` is the module on the card),
-  `error_flag` (with what was on screen), `confidence` (value and previous), `reveal`, `close` (the page
-  went away). The close beacon may repeat an event that was in flight; drop exact duplicates of
-  `kind` + `t` when analysing.
+  `error_flag` (with what was on screen), `confidence` (value and previous; a keyboard pick once it has
+  held for 0.8 s or focus has left the picker, so the arrow keys passing 2 on the way to 3 log only 3),
+  `reveal`, `close` (the page went away, or the participant left the run). The close beacon may repeat
+  an event that was in flight; drop exact duplicates of `kind` + `t` when analysing.
+- The reveal is a key, so a session needs a hardware keyboard (on a tablet, pair one).

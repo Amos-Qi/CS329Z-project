@@ -115,9 +115,9 @@ describe("the start screen's skin chooser", () => {
 describe("Home", () => {
 	const home = () => renderToStaticMarkup(createElement(Home, { onOpen: () => {} }));
 
-	it("puts Start a run first and the skin chooser after it, before the runs", () => {
+	it("puts Start a run first, then the runs, and the skin chooser last", () => {
 		const headings = [...home().matchAll(/<h2 id="(\w+)">/g)].map((m) => m[1]);
-		expect(headings).toEqual(["hStart", "hLook", "hRuns"]);
+		expect(headings).toEqual(["hStart", "hRuns", "hLook"]);
 	});
 
 	it("opens with the skin's entrances (it settles only once the skin changes while it is open)", () => {
