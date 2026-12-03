@@ -4,8 +4,16 @@ import { goalTrail } from "../model/goal-navigation.ts";
 import type { PanelProps } from "../state/ui.ts";
 import { Icon } from "../ui/icons.tsx";
 
-/** The selected goal's contract and an expandable folder navigator, shared by parents and leaves. */
-export function GoalDetails({ panel, ui, node }: PanelProps & { node: PlanGoalNode }) {
+/**
+ * The selected goal's contract and an expandable folder navigator, shared by parents and leaves.
+ * `hideDescription`: the card above already shows the same text (a leaf's purpose line).
+ */
+export function GoalDetails({
+	panel,
+	ui,
+	node,
+	hideDescription = false,
+}: PanelProps & { node: PlanGoalNode; hideDescription?: boolean }) {
 	const overview = panel.overview;
 	const [edit, setEdit] = useState<GoalEdit | null>(null);
 	const [requested, setRequested] = useState(false);
@@ -55,7 +63,7 @@ export function GoalDetails({ panel, ui, node }: PanelProps & { node: PlanGoalNo
 				))}
 			</nav>
 			<div className="goal-detail-head">
-				<h3>Goal contract</h3>
+				<h3 className="lab">Goal contract</h3>
 				{canEdit ? (
 					<button
 						type="button"
@@ -69,7 +77,7 @@ export function GoalDetails({ panel, ui, node }: PanelProps & { node: PlanGoalNo
 					</button>
 				) : null}
 			</div>
-			{node.description ? <p className="goal-description">{node.description}</p> : null}
+			{node.description && !hideDescription ? <p className="goal-description">{node.description}</p> : null}
 			<dl className="goal-contract">
 				{(
 					[
@@ -78,7 +86,7 @@ export function GoalDetails({ panel, ui, node }: PanelProps & { node: PlanGoalNo
 					] as const
 				).map(([label, values]) => (
 					<div key={label}>
-						<dt>{label}</dt>
+						<dt className="lab">{label}</dt>
 						<dd>
 							{values.length ? (
 								<ul>
@@ -216,9 +224,9 @@ export function GoalEditor({
 	}, []);
 	return (
 		<form
-			className="ov-goal-editor"
+			className="ov-goal-editor ed"
 			id="goalEditor"
-			aria-label={`Change ${edit.nodeId} goal`}
+			aria-labelledby="goalEdH"
 			onSubmit={(event) => {
 				event.preventDefault();
 				onSave();
@@ -230,51 +238,75 @@ export function GoalEditor({
 				}
 			}}
 		>
-			<h3>Change {edit.nodeId} goal</h3>
-			<p>
-				Related goals and dependencies will be reviewed. Unaffected work will be preserved, and execution pauses for
-				review.
-			</p>
-			<label htmlFor="goalTitle">Goal</label>
-			<input
-				className="field"
-				id="goalTitle"
-				ref={input}
-				value={edit.goal}
-				disabled={disabled}
-				onChange={(event) => onChange({ ...edit, goal: event.target.value })}
-			/>
-			<label htmlFor="goalDescription">Description / instructions</label>
-			<textarea
-				className="field"
-				id="goalDescription"
-				rows={3}
-				value={edit.description}
-				disabled={disabled}
-				onChange={(event) => onChange({ ...edit, description: event.target.value })}
-			/>
-			<label htmlFor="goalInput">Inputs (one per line)</label>
-			<textarea
-				className="field"
-				id="goalInput"
-				rows={2}
-				value={edit.input.join("\n")}
-				disabled={disabled}
-				onChange={(event) => onChange({ ...edit, input: event.target.value.split("\n") })}
-			/>
-			<label htmlFor="goalOutput">Expected outputs (one per line)</label>
-			<textarea
-				className="field"
-				id="goalOutput"
-				rows={2}
-				value={edit.output.join("\n")}
-				disabled={disabled}
-				onChange={(event) => onChange({ ...edit, output: event.target.value.split("\n") })}
-			/>
+			<div className="lab" id="goalEdH">
+				<Icon name="edit" size={14} />
+				Change goal <span className="mono">{edit.nodeId}</span>
+			</div>
+			<div>
+				<label className="lab" htmlFor="goalTitle">
+					Goal
+				</label>
+				<input
+					className="field"
+					id="goalTitle"
+					ref={input}
+					value={edit.goal}
+					disabled={disabled}
+					onChange={(event) => onChange({ ...edit, goal: event.target.value })}
+				/>
+			</div>
+			<div>
+				<label className="lab" htmlFor="goalDescription">
+					Description / instructions
+				</label>
+				<textarea
+					className="field"
+					id="goalDescription"
+					rows={3}
+					value={edit.description}
+					disabled={disabled}
+					onChange={(event) => onChange({ ...edit, description: event.target.value })}
+				/>
+			</div>
+			<div>
+				<label className="lab" htmlFor="goalInput">
+					Inputs (one per line)
+				</label>
+				<textarea
+					className="field"
+					id="goalInput"
+					rows={2}
+					value={edit.input.join("\n")}
+					disabled={disabled}
+					onChange={(event) => onChange({ ...edit, input: event.target.value.split("\n") })}
+				/>
+			</div>
+			<div>
+				<label className="lab" htmlFor="goalOutput">
+					Expected outputs (one per line)
+				</label>
+				<textarea
+					className="field"
+					id="goalOutput"
+					rows={2}
+					value={edit.output.join("\n")}
+					disabled={disabled}
+					onChange={(event) => onChange({ ...edit, output: event.target.value.split("\n") })}
+				/>
+			</div>
+			<div className="when">
+				<Icon name="clock" size={14} />
+				Related goals and dependencies are reviewed, unaffected work is kept, and the run pauses for review.
+			</div>
 			{stale ? (
-				<p role="alert">The plan changed. Reopen this goal before saving.</p>
+				<p className="goal-alert" role="alert">
+					<Icon name="flag" size={14} />
+					The plan changed. Reopen this goal before saving.
+				</p>
 			) : requested ? (
-				<p role="status">Goal revision requested. Your draft stays here until the updated plan arrives.</p>
+				<p className="goal-status" role="status">
+					Goal revision requested. Your draft stays here until the updated plan arrives.
+				</p>
 			) : null}
 			<div className="row">
 				<button type="button" className="btn" onClick={onClose}>

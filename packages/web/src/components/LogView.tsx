@@ -5,9 +5,11 @@
  * row, Correct on the running module's rows, Redo from Mk on the start/finish rows of current
  * attempts, with the Editor / RedoPanel inline under the row they are anchored to. Port of the
  * mockup's renderLog(), logRows(), rowActions() and logDetail(), driven by panel.events.
- * No per-module aggregates (docs/design.md §6.3): every detail is the data of its own event. The one
- * exception is the end of a run: below the rows, the same end summary as the Modules view's summary
- * card (the outcome, each module's outcome, your interventions, recorded dependencies), as rows.
+ * No per-module aggregates (docs/design.md §6.2, §6.3): every detail is the data of its own event,
+ * except that a plan with a goal tree shows it on its plan row, read-only (goal edit is a Modules-only
+ * live control), and the current plan's tree carries the statuses the Modules view shows for it. The
+ * other exception is the end of a run: below the rows, the same end summary as the Modules view's
+ * summary card (the outcome, each module's outcome, your interventions, recorded dependencies), as rows.
  */
 
 import type { Flag, ModuleId } from "@vcm/protocol";
@@ -19,8 +21,10 @@ import {
 	type LogEvent,
 	type ModView,
 	type Panel,
+	type PlanGoalView,
 	type PlanItem,
 	PRE,
+	STATUS_LABEL,
 	type SummaryView,
 } from "../model/panel.ts";
 import { defaultRow, type EditorKind, LOG_TYPES, type PanelProps, type Ui, visibleEvents } from "../state/ui.ts";
@@ -342,7 +346,7 @@ function hasDetail(panel: Panel, d: LogDetail): boolean {
 		case "flags":
 			return d.flags.length > 0;
 		case "plan":
-			return d.modules.length > 0;
+			return d.modules.length > 0 || !!d.tree;
 		default:
 			return true;
 	}
@@ -358,7 +362,7 @@ function RowDetail({ panel, detail: d }: { panel: Panel; detail: LogDetail }) {
 			return m ? <VersionList mod={m} /> : null;
 		}
 		case "plan":
-			return <PlanDetail modules={d.modules} rationale={d.rationale} />;
+			return <PlanDetail modules={d.modules} rationale={d.rationale} tree={d.tree} />;
 		case "start":
 			// the instructions this attempt started with
 			return (
@@ -392,47 +396,159 @@ function RowDetail({ panel, detail: d }: { panel: Panel; detail: LogDetail }) {
 
 /**
  * The plan as proposed (the agent's reason, then id, title, deps, goal, done-when, instructions of that
- * version): the same plan text as the Modules view's overview, with no live status, which would be a
- * treatment-only overview.
+ * version): the same plan text as the Modules view's overview. A plan with a goal tree shows its
+ * modules in that tree, read-only (GoalNode); a plan recorded before trees keeps the flat list.
  */
-function PlanDetail({ modules, rationale }: { modules: PlanItem[]; rationale?: string }) {
+function PlanDetail({ modules, rationale, tree }: { modules: PlanItem[]; rationale?: string; tree?: PlanGoalView }) {
+	const byId = new Map(modules.map((m) => [m.id, m]));
+	// a module the tree has no leaf for still shows, after the tree
+	const rest = tree ? modules.filter((m) => !tree.leaves.includes(m.id)) : modules;
 	return (
 		<>
 			{rationale ? <TextDetail icon="say" head="agent’s reason" text={rationale} /> : null}
-			<ol className="plan">
-				{modules.map((m) => (
-					<li key={m.id}>
-						<div className="ph">
-							<i className="pb" aria-hidden="true" />
-							<span className="cid" style={{ fontSize: 12 }}>
-								{m.id}
-							</span>
-							<span>{m.title}</span>
-							{m.deps.length ? (
-								<span className="pill" style={{ height: 22 }} {...tipImg(`Depends on ${joinAnd(m.deps)}`)}>
-									<Icon name="link" size={12} />
-									<span className="mono">{m.deps.join(" ")}</span>
+			{tree ? (
+				<ol className="plan gtree" aria-label="Goal tree">
+					<GoalNode node={tree} items={byId} />
+				</ol>
+			) : null}
+			{rest.length ? (
+				<ol className="plan">
+					{rest.map((m) => (
+						<li key={m.id}>
+							<div className="ph">
+								<i className="pb" aria-hidden="true" />
+								<span className="cid" style={{ fontSize: 12 }}>
+									{m.id}
 								</span>
-							) : null}
-						</div>
-						<div className="pg">
-							<span>
-								<Icon name="target" size={12} />
-								{m.goal}
-							</span>
-							{m.criteria.map((c, i) => (
-								// biome-ignore lint/suspicious/noArrayIndexKey: criteria are positional and may repeat
-								<span key={i}>
-									<i className="pb" aria-hidden="true" />
-									Done when: {c}
-								</span>
-							))}
-						</div>
-						<div className="pi">{m.text}</div>
-					</li>
-				))}
-			</ol>
+								<span>{m.title}</span>
+								<Deps deps={m.deps} />
+							</div>
+							<div className="pg">
+								<Purpose text={m.goal} />
+								<Criteria m={m} />
+							</div>
+							<div className="pi">{m.text}</div>
+						</li>
+					))}
+				</ol>
+			) : null}
 		</>
+	);
+}
+
+/** A planned module's prerequisites, as a pill whose tooltip names them. */
+function Deps({ deps }: { deps: ModuleId[] }) {
+	return deps.length ? (
+		<span className="pill" style={{ height: 22 }} {...tipImg(`Depends on ${joinAnd(deps)}`)}>
+			<Icon name="link" size={12} />
+			<span className="mono">{deps.join(" ")}</span>
+		</span>
+	) : null;
+}
+
+/** A `.pg` line that says what a module or goal is for. */
+function Purpose({ text }: { text: string }) {
+	return text ? (
+		<span>
+			<Icon name="target" size={12} />
+			{text}
+		</span>
+	) : null;
+}
+
+/** A `.pg` fact line (`Done when: …`, `Inputs: …`), behind the plan's square bullet. */
+function Fact({ children }: { children: ReactNode }) {
+	return (
+		<span>
+			<i className="pb" aria-hidden="true" />
+			{children}
+		</span>
+	);
+}
+
+/** A planned module's done-when criteria. */
+function Criteria({ m }: { m: PlanItem }) {
+	return (
+		<>
+			{m.criteria.map((c, i) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: criteria are positional and may repeat
+				<Fact key={i}>Done when: {c}</Fact>
+			))}
+		</>
+	);
+}
+
+/**
+ * One goal of the plan row's tree and the goals under it, with no controls (goal edit is a Modules-only
+ * live control, docs/design.md §6.3): its status glyph where the model gives one (PlanGoalView.status;
+ * otherwise the plan's square bullet), id, goal, description and contract. A leaf leads with its
+ * module as planned, as the flat list does (id, title, deps, purpose, done-when, instructions), and
+ * adds its goal where that differs from the title. The same contract as the Modules view's goal card,
+ * in the log's plan lines.
+ */
+function GoalNode({ node, items }: { node: PlanGoalView; items: Map<ModuleId, PlanItem> }) {
+	const m = node.moduleId ? items.get(node.moduleId) : undefined;
+	const status = node.status;
+	const label =
+		status &&
+		(node.moduleId ? STATUS_LABEL[status] : `${STATUS_LABEL[status]}, rolled up from ${joinAnd(node.leaves)}`);
+	// a leaf linked by module id may word its goal unlike the module's title: then both show
+	const goal = m && node.goal.trim() !== m.title.trim() ? node.goal : "";
+	// the card hides a leaf's description when it repeats the module's purpose; so does this
+	const description = node.description.trim() && node.description.trim() !== m?.goal.trim() ? node.description : "";
+	const contract = (
+		[
+			["Inputs", node.input],
+			["Expected outputs", node.output],
+		] as const
+	).filter(([, values]) => values.length);
+	return (
+		<li>
+			<div className="ph">
+				{status && label ? (
+					<span className="gst" {...tipImg(label)}>
+						<Glyph status={status} size={16} />
+					</span>
+				) : (
+					<span className="gst" aria-hidden="true">
+						<i className="pb" />
+					</span>
+				)}
+				<span className="cid" style={{ fontSize: 12 }}>
+					{node.moduleId ?? node.id}
+				</span>
+				<span>{m?.title ?? node.goal}</span>
+				{m ? <Deps deps={m.deps} /> : null}
+			</div>
+			{m || description || contract.length ? (
+				<div className="pg">
+					{/* a leaf: its module's purpose, its goal and description where they say more; a parent: its description */}
+					{m ? (
+						<>
+							<Purpose text={m.goal} />
+							{goal ? <Fact>Goal: {goal}</Fact> : null}
+							{description ? <Fact>{description}</Fact> : null}
+							<Criteria m={m} />
+						</>
+					) : (
+						<Purpose text={description} />
+					)}
+					{contract.map(([head, values]) => (
+						<Fact key={head}>
+							{head}: {[...new Set(values)].join(", ")}
+						</Fact>
+					))}
+				</div>
+			) : null}
+			{m?.text ? <div className="pi">{m.text}</div> : null}
+			{node.children.length ? (
+				<ol className="plan">
+					{node.children.map((child) => (
+						<GoalNode key={child.id} node={child} items={items} />
+					))}
+				</ol>
+			) : null}
+		</li>
 	);
 }
 

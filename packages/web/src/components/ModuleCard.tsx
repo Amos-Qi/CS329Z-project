@@ -159,7 +159,7 @@ export function Work({ panel, ui }: WorkProps) {
 
 /** Grouping goals share the detail card's visual structure without pretending to be executable leaves. */
 export function GoalCard({ panel, ui, node }: PanelProps & { node: PlanGoalNode }) {
-	const row = goalRow(node, new Map(panel.overview?.rows.map((row) => [row.id, row])));
+	const row = goalRow(node, new Map(panel.overview?.rows.map((row) => [row.id, row])), !!panel.summary);
 	return (
 		<article className="card noev" aria-labelledby="cardT">
 			<div className="cm">
@@ -262,7 +262,15 @@ export function ModuleCard({ panel, ui, mod: m, goal }: ModuleCardProps) {
 					) : null}
 					{hasFacts ? <Facts ui={ui} mod={m} off={redoHere} /> : null}
 				</div>
-				{goal ? <GoalDetails key={goal.id} panel={panel} ui={ui} node={goal} /> : null}
+				{goal ? (
+					<GoalDetails
+						key={goal.id}
+						panel={panel}
+						ui={ui}
+						node={goal}
+						hideDescription={!!m.goal && goal.description.trim() === m.goal.trim()}
+					/>
+				) : null}
 				{edHere ? <Editor panel={panel} ui={ui} mod={m} /> : null}
 				{edHere || redoHere ? null : (
 					<div className="cf">{goal && m.primary === "change" ? null : <PrimaryButton ui={ui} mod={m} />}</div>
