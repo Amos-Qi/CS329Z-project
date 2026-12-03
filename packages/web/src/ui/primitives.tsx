@@ -150,7 +150,7 @@ export interface DiffBarProps {
 	add: number;
 	/** Deleted lines. */
 	del: number;
-	/** false = bar only; "align" = keep a muted zero side so columns line up; default = omit the zero side. */
+	/** false = bar only; "align" = keep a muted zero side and one width (`.dn.al`) so columns line up; default = omit the zero side. */
 	nums?: false | "align";
 }
 
@@ -181,7 +181,7 @@ export function DiffBar({ add, del, nums }: DiffBarProps) {
 				{blocks}
 			</span>
 			{nums === false ? null : (
-				<span className="dn" aria-hidden="true">
+				<span className={nums === "align" ? "dn al" : "dn"} aria-hidden="true">
 					{pa}
 					{pa && pd ? " " : null}
 					{pd}

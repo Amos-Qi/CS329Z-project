@@ -757,7 +757,8 @@ button.frow[aria-disabled="true"]:hover {
 	translate: 3px 3px;
 }
 
-/* Fields: dark wells with a pink edge; focus turns the edge pink and glows */
+/* Fields: dark wells with a pink edge; focus turns the edge pink and glows, around the shared focus
+   ring (the pink alone is under 3:1 on the light card) */
 .field,
 .search {
 	border-radius: 8px;
@@ -767,7 +768,6 @@ button.frow[aria-disabled="true"]:hover {
 }
 .field:focus,
 .search:focus-within {
-	outline: none;
 	border-color: var(--pink);
 	box-shadow:
 		0 0 0 1px var(--pink),

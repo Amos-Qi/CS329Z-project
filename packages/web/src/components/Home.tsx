@@ -1,7 +1,7 @@
 /**
- * Home (no run selected): start a run (task, variant, agent, "Pause after plan"), the skin chooser
- * (SkinPicker; left out in study mode, which pins the skin) and the list of runs (live first) to open
- * for replay. Loads its own data through `api`. Few words, same visual system (`.home`, `.hero`,
+ * Home (no run selected): start a run (task, variant, agent, "Pause after plan"), the list of runs
+ * (live first) to open for replay, and the skin chooser (SkinPicker; left out in study mode, which pins
+ * the skin). Loads its own data through `api`. Few words, same visual system (`.home`, `.hero`,
  * `.hcard`, `.hrow`, `.rl`/`.rlb`, `.sk-l`/`.skb` in styles/base.css); the hero's art is the skin's
  * decoration (vaporwave draws a sunset in it), hidden from assistive tech.
  */
@@ -213,8 +213,6 @@ export function Home({ onOpen, study = false }: HomeProps) {
 					</div>
 				) : null}
 			</section>
-			{/* a preference, so after the page's own action (a phone shows Start on its first screen) */}
-			{study ? null : <SkinPicker />}
 			<section className="hcard" aria-labelledby="hRuns">
 				<h2 id="hRuns">
 					<Icon name="history" size={16} />
@@ -230,6 +228,9 @@ export function Home({ onOpen, study = false }: HomeProps) {
 					<div className="empty">No runs yet</div>
 				) : null}
 			</section>
+			{/* a preference, so after the page's own ways in: starting a run and opening one (the runs stay on
+			    the first screen of a laptop) */}
+			{study ? null : <SkinPicker />}
 		</main>
 	);
 }

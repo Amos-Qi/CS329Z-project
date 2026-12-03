@@ -5,8 +5,9 @@
  * "I think there is an error" button and a 1-5 confidence picker, and logs what the participant does
  * (study.ts): `open` once, `view` when the view or the replay position settles, `select` when they
  * pick a module, a log row or an evidence tab, `error_flag` on each press of the button, `confidence`
- * on each change, `close` as the page goes away. When nothing can be logged it says why, so the
- * facilitator sees it before handing over; a new warning is also said in the app's status region
+ * on each change (a keyboard pick once it has settled), `close` as the page goes away or the run is
+ * left. When nothing can be logged it says why, so the facilitator sees it before handing over; a new
+ * warning is also said in the app's status region
  * (announce), which already exists, as a live region created with its text is often not announced.
  *
  * The button and the picker are the panel's own `.btn` and `.fgrp`/`.fc` chip radios, so each skin
@@ -38,6 +39,31 @@ const VIEW_SETTLE_MS = 500;
 const NOTED_MS = 2500;
 const LEVELS = [1, 2, 3, 4, 5] as const;
 
+/** How long a keyboard pick of confidence must hold before it is logged. */
+const CONF_SETTLE_MS = 800;
+
+/** Confidence as logged: the last value logged, and a keyboard pick still settling. */
+interface ConfidenceLog {
+	logged?: number;
+	pending?: { value: number; view: string; seq: number | null };
+	timer?: number;
+}
+
+/**
+ * Logs the settling pick, if it changed the logged value (`previous` is the last value logged). With
+ * `send` false it is only queued, for the close beacon that follows to carry.
+ */
+function flushConfidence(log: StudyLog | undefined, c: ConfidenceLog, send: boolean): void {
+	clearTimeout(c.timer);
+	const p = c.pending;
+	c.pending = undefined;
+	if (!log || !p || p.value === c.logged) return;
+	const detail = { value: p.value, previous: c.logged ?? null, view: p.view, seq: p.seq };
+	if (send) log.log("confidence", detail);
+	else log.queue("confidence", detail);
+	c.logged = p.value;
+}
+
 const noStatus = (): StudyLogStatus => "ok";
 const noSubscribe = () => () => {};
 
@@ -48,6 +74,7 @@ export function StudyStrip({ ui, probe, seq, log, problem }: StudyStripProps) {
 	const [confidence, setConfidence] = useState<number>();
 	const [noted, setNoted] = useState(false);
 	const flags = useRef(0);
+	const conf = useRef<ConfidenceLog>({});
 	const status = useSyncExternalStore(log?.subscribe ?? noSubscribe, log?.getStatus ?? noStatus, noStatus);
 	const ref = useRef<HTMLElement>(null);
 
@@ -82,9 +109,12 @@ export function StudyStrip({ ui, probe, seq, log, problem }: StudyStripProps) {
 		};
 	}, []);
 
-	// open, and close as the page goes away
+	// open, and close as the page goes away or the run is left inside the app (the browser's Back to a
+	// study-mode Home unmounts the strip without unloading the page)
+	const mounted = useRef<StudyLog>(undefined);
 	useEffect(() => {
 		if (!log) return;
+		mounted.current = log;
 		const { s: now } = latest.current;
 		log.open({
 			view: now.view,
@@ -95,10 +125,19 @@ export function StudyStrip({ ui, probe, seq, log, problem }: StudyStripProps) {
 		});
 		const onHide = () => {
 			const { s: last, seq: at, confidence: c } = latest.current;
+			flushConfidence(log, conf.current, false);
 			log.close({ ...screenDetail(last, at), confidence: c ?? null, flags: flags.current });
 		};
 		window.addEventListener("pagehide", onHide);
-		return () => window.removeEventListener("pagehide", onHide);
+		return () => {
+			window.removeEventListener("pagehide", onHide);
+			mounted.current = undefined;
+			// a real unmount closes the log; React's development re-mount (StrictMode) runs this effect again
+			// at once, before the timer, so it does not
+			setTimeout(() => {
+				if (mounted.current !== log) onHide();
+			}, 0);
+		};
 	}, [log]);
 
 	// view: the view and the replay position, once they hold still
@@ -143,11 +182,18 @@ export function StudyStrip({ ui, probe, seq, log, problem }: StudyStripProps) {
 		notedTimer.current = window.setTimeout(() => setNoted(false), NOTED_MS);
 	};
 
-	const pick = (value: number) => {
+	// a pointer pick is logged at once; a keyboard one once it has held still, or as focus leaves the
+	// picker (the arrow keys check each level they pass: moving from 1 to 4 is one change, not three)
+	const pick = (value: number, settle: boolean) => {
 		if (value === confidence) return;
-		log?.log("confidence", { value, previous: confidence ?? null, view: s.view, seq: seq ?? null });
 		setConfidence(value);
+		const c = conf.current;
+		clearTimeout(c.timer);
+		c.pending = { value, view: s.view, seq: seq ?? null };
+		if (settle) c.timer = window.setTimeout(() => flushConfidence(log, c, true), CONF_SETTLE_MS);
+		else flushConfidence(log, c, true);
 	};
+	useEffect(() => () => clearTimeout(conf.current.timer), []);
 
 	const warning =
 		problem ??
@@ -188,7 +234,15 @@ export function StudyStrip({ ui, probe, seq, log, problem }: StudyStripProps) {
 					<span className="study-end" aria-hidden="true">
 						low
 					</span>
-					<span className="fgrp" role="radiogroup" aria-labelledby="studyConf" aria-describedby="studyConfD">
+					<span
+						className="fgrp"
+						role="radiogroup"
+						aria-labelledby="studyConf"
+						aria-describedby="studyConfD"
+						onBlur={(e) => {
+							if (!e.currentTarget.contains(e.relatedTarget as Node | null)) flushConfidence(log, conf.current, true);
+						}}
+					>
 						{LEVELS.map((v) => (
 							// biome-ignore lint/a11y/useSemanticElements: the panel's chip radios (roving tabindex, arrow keys in ui.keydown)
 							<button
@@ -200,7 +254,8 @@ export function StudyStrip({ ui, probe, seq, log, problem }: StudyStripProps) {
 								tabIndex={(confidence ?? 1) === v ? 0 : -1}
 								data-k={`study-c${v}`}
 								onClick={(e) => {
-									pick(v);
+									// detail 0: from the keyboard (Space, or the arrow keys' click() in ui.keydown)
+									pick(v, e.detail === 0);
 									e.currentTarget.focus();
 								}}
 							>

@@ -4,14 +4,15 @@
  * `<VCM_STUDY_DIR>/<pid>.jsonl`, outside the repository). Kinds: `open` (the run opened), `view` (the
  * view or the replay position on screen changed), `select` (you picked a module, a log row, an
  * evidence tab), `error_flag` ("I think there is an error"), `confidence` (1-5), `reveal` (the
- * facilitator lifted the probe clamp), `close` (the page went away; sent with sendBeacon).
+ * facilitator lifted the probe clamp), `close` (the page went away, or the run was left; sent with
+ * sendBeacon).
  *
  * Without study mode nothing is logged, and with study mode but a missing probe or a malformed pid or
  * trace nothing is either: the strip says why, so the facilitator sees it before handing over. A probe
  * that cannot be used (none, or past the run's end) also holds the replay at the first event
  * (studyHold), so a bad link never shows the participant the run's outcome. Events are sent in order;
- * one that fails to arrive is kept and sent again before the next, and on close the ones still waiting
- * go out with the close.
+ * one that fails to arrive is kept and sent again (after a while, or before the next event), and on
+ * close the ones still waiting go out with the close.
  */
 
 import {
@@ -167,12 +168,18 @@ export interface StudyClock {
 
 const pageClock: StudyClock = { now: () => performance.now(), date: () => new Date() };
 
+/** After a send fails: the first retry's wait, doubled after each failure in a row up to the most. */
+export const RETRY_MS = 2000;
+export const RETRY_MAX_MS = 30_000;
+
 /** One session's log. */
 export class StudyLog {
 	private waiting: string[] = [];
 	private sending = false;
 	private opened = false;
 	private closed = false;
+	private retry: ReturnType<typeof setTimeout> | undefined;
+	private failures = 0;
 	private listeners = new Set<() => void>();
 	private transport: StudyTransport;
 	private clock: StudyClock;
@@ -187,9 +194,15 @@ export class StudyLog {
 
 	/** Logs one event and sends it (after any still waiting). Returns the entry. */
 	log(kind: StudyKind, detail: Record<string, unknown> = {}): StudyEntry {
+		const entry = this.queue(kind, detail);
+		void this.flush();
+		return entry;
+	}
+
+	/** Logs one event without sending it yet: it goes with the next send, or with close. Returns the entry. */
+	queue(kind: StudyKind, detail: Record<string, unknown> = {}): StudyEntry {
 		const entry = studyEntry(this.setup, kind, detail, this.clock.now(), this.clock.date());
 		this.waiting.push(entryBody(entry));
-		void this.flush();
 		return entry;
 	}
 
@@ -200,28 +213,37 @@ export class StudyLog {
 		this.log("open", detail);
 	}
 
-	/** `close` as the page goes away: it and every event still waiting go out by beacon. Once. */
+	/** `close` as the page goes away (or the run is left): it and every event still waiting go out by beacon. Once. */
 	close(detail: Record<string, unknown>): void {
 		if (this.closed) return;
 		this.closed = true;
+		clearTimeout(this.retry);
+		this.retry = undefined;
 		const entry = studyEntry(this.setup, "close", detail, this.clock.now(), this.clock.date());
 		const out = [...this.waiting, entryBody(entry)];
 		this.waiting = [];
 		for (const body of out) this.transport.beacon(body);
 	}
 
-	/** Sends the waiting events in order; stops at one that fails (the next log() tries again). */
+	/**
+	 * Sends the waiting events in order; stops at one that fails, and tries again after a while (sooner
+	 * if another event is logged), waiting longer after each failure in a row.
+	 */
 	async flush(): Promise<void> {
 		if (this.sending) return;
 		this.sending = true;
+		clearTimeout(this.retry);
+		this.retry = undefined;
 		try {
 			while (this.waiting.length) {
 				const body = this.waiting[0] as string;
 				const result = await this.transport.post(body);
 				if (result === "failed") {
 					this.setStatus("retrying");
+					this.retryLater();
 					return;
 				}
+				this.failures = 0;
 				// the closing beacon may have taken the queue meanwhile
 				if (this.waiting[0] === body) this.waiting.shift();
 				this.setStatus(result === "ok" ? (this.status === "refused" ? "refused" : "ok") : "refused");
@@ -237,6 +259,16 @@ export class StudyLog {
 	};
 
 	getStatus = (): StudyLogStatus => this.status;
+
+	private retryLater(): void {
+		if (this.closed) return;
+		const delay = Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** this.failures);
+		this.failures++;
+		this.retry = setTimeout(() => {
+			this.retry = undefined;
+			void this.flush();
+		}, delay);
+	}
 
 	private setStatus(status: StudyLogStatus): void {
 		if (status === this.status) return;

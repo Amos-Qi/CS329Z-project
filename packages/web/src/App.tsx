@@ -16,7 +16,12 @@
  * (studyHold). The Runs button is hidden too: the study parameters would ride along into another run.
  *
  * Replay: the panel renders `reduceTrace(events up to t)` with `now` = that event's time and
- * `replaying` set, so every control is hidden as in a finished run.
+ * `replaying` set, so every control is hidden as in a finished run. Study mode is always a replay, so
+ * a participant is never offered a control (a redo would start an agent), even at the run's end.
+ *
+ * Moving between Home and a run sets the page title to the run's task and moves focus (so a keyboard
+ * or screen-reader user is not left on <body>): to the opened run's Now bar, and back on Home to the
+ * row of the run you left.
  *
  * Global behaviour kept from the mockup: keyboard (ui.keydown, plus the harness keys v and t) and
  * click outside a popover closing it. NowBar owns the rest of the popover behaviour (the Stop
@@ -38,7 +43,7 @@ import { StudyStrip } from "./components/StudyStrip.tsx";
 import { useControls } from "./controls.ts";
 import { buildPanel } from "./model/panel.ts";
 import { playStep, positionAt, replayControl, replayWindow } from "./replay.ts";
-import { parseRoute } from "./route.ts";
+import { parseRoute, type Route } from "./route.ts";
 import { THEME_KEY, type Theme, useUi, type View } from "./state/ui.ts";
 import { StudyLog, studyHold, studySetup } from "./study.ts";
 import { LiveRegions, resetRegions, toast, useWaiting } from "./ui/announce.tsx";
@@ -81,6 +86,37 @@ function writeUrl(patch: Record<string, string | undefined>, push = false): void
 	}
 }
 
+const APP_TITLE = "Module Oversight";
+
+/** Home's row for a run (its button). */
+const runRow = (runId: string) => `[data-k="run-${CSS.escape(runId)}"]`;
+
+/**
+ * Focuses `selector` once it is on the page (Home's runs list arrives after the page does), unless
+ * focus has gone somewhere meanwhile. A container (the Now bar) takes focus only for this, without a
+ * ring, and loses its tab stop again as focus leaves. Returns a cleanup that stops waiting.
+ */
+function focusWhenThere(selector: string): () => void {
+	let tries = 0;
+	let id = 0;
+	const attempt = () => {
+		const active = document.activeElement;
+		if (active && active !== document.body) return;
+		const el = document.querySelector<HTMLElement>(selector);
+		if (!el) {
+			if (++tries < 40) id = window.setTimeout(attempt, 50);
+			return;
+		}
+		if (el.tabIndex < 0 && !el.hasAttribute("tabindex")) {
+			el.setAttribute("tabindex", "-1");
+			el.addEventListener("blur", () => el.removeAttribute("tabindex"), { once: true });
+		}
+		el.focus({ preventScroll: true });
+	};
+	attempt();
+	return () => clearTimeout(id);
+}
+
 /** Typing in a field, or a modifier held: single-key shortcuts stay off (WCAG 2.1.4). */
 function shortcutOff(e: KeyboardEvent): boolean {
 	const t = e.target as Element | null;
@@ -94,17 +130,34 @@ function shortcutOff(e: KeyboardEvent): boolean {
 export function App() {
 	const [route, setRoute] = useState(readRoute);
 	useEffect(() => installTooltips(), []);
+	// where focus goes once the page has switched: set by open() and Back/Forward, never on first load
+	const focusNext = useRef<string | undefined>(undefined);
+	const switchTo = useCallback((next: Route, from: string | undefined) => {
+		focusNext.current = next.runId === from ? undefined : next.runId ? "#now" : from ? runRow(from) : undefined;
+		setRoute(next);
+	}, []);
+	const shownRun = useRef(route.runId);
 	useEffect(() => {
-		const onPop = () => setRoute(readRoute());
+		shownRun.current = route.runId;
+		const target = focusNext.current;
+		focusNext.current = undefined;
+		if (target) return focusWhenThere(target);
+	}, [route]);
+	useEffect(() => {
+		const onPop = () => switchTo(readRoute(), shownRun.current);
 		window.addEventListener("popstate", onPop);
 		return () => window.removeEventListener("popstate", onPop);
-	}, []);
-	const open = useCallback((runId: string | undefined) => {
-		hideTip();
-		writeUrl({ run: runId, t: undefined }, true);
-		setRoute(readRoute());
-		window.scrollTo(0, 0);
-	}, []);
+	}, [switchTo]);
+	const open = useCallback(
+		(runId: string | undefined) => {
+			hideTip();
+			const from = shownRun.current;
+			writeUrl({ run: runId, t: undefined }, true);
+			switchTo(readRoute(), from);
+			window.scrollTo(0, 0);
+		},
+		[switchTo],
+	);
 	const back = useCallback(() => open(undefined), [open]);
 	return (
 		<>
@@ -174,11 +227,19 @@ function RunPanel({ runId, initialView, initialT, study, probe, log: logSetup, o
 	const connection = useRun(runId);
 	const events = useMemo(() => connection.events.filter(Boolean), [connection.events]);
 	const [studyLog] = useState(() => (logSetup && "setup" in logSetup ? new StudyLog(logSetup.setup) : undefined));
+	// the timers read the newest events without restarting each time a live event arrives
+	const eventsRef = useRef(events);
+	useEffect(() => {
+		eventsRef.current = events;
+	});
 	// whether the run had ended when its trace arrived (the server sends the whole trace, then the control
-	// state): kept from the first control state, as a dropped socket clears it
+	// state): the server no longer holds it, or its trace has ended (the server holds every run it started
+	// until it restarts, so that a redo works after the end). Kept from the first control state, as a
+	// dropped socket clears it
 	const [ended, setEnded] = useState<boolean>();
 	useEffect(() => {
-		if (connection.control) setEnded((was) => was ?? !connection.control?.live);
+		const control = connection.control;
+		if (control) setEnded((was) => was ?? (!control.live || !isLive(reduceTrace(eventsRef.current))));
 	}, [connection.control]);
 
 	// replay position: seq of the last event shown, or null to follow the end; held at the probe (or, for a
@@ -192,7 +253,8 @@ function RunPanel({ runId, initialView, initialT, study, probe, log: logSetup, o
 	const [playing, setPlaying] = useState(false);
 	const { count, limit } = replayWindow(events, at, limitAt);
 	const shown = useMemo(() => (count >= events.length ? events : events.slice(0, count)), [events, count]);
-	const replaying = count < events.length;
+	// study mode is always a replay: no control is ever offered, even at the run's end
+	const replaying = study || count < events.length;
 
 	const state = useMemo(() => reduceTrace(shown), [shown]);
 	// the clock ticks only while the server is running this run and you are watching its end
@@ -223,13 +285,19 @@ function RunPanel({ runId, initialView, initialT, study, probe, log: logSetup, o
 	}, [replaying, suspend]);
 	// what this run said does not carry over to Home
 	useEffect(() => resetRegions, []);
+	// the tab names the run while it is open
+	const task = panel.task;
+	useEffect(() => {
+		document.title = task ? `${task} · ${APP_TITLE}` : APP_TITLE;
+	}, [task]);
+	useEffect(
+		() => () => {
+			document.title = APP_TITLE;
+		},
+		[],
+	);
 
 	// ---- replay ----
-	// the timer reads the newest events without restarting each time a live event arrives
-	const eventsRef = useRef(events);
-	useEffect(() => {
-		eventsRef.current = events;
-	});
 	useEffect(() => {
 		if (!playing) return;
 		const step = playStep(eventsRef.current, count, limit);

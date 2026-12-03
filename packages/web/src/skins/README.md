@@ -121,8 +121,8 @@ so no shared file changes and the branches merge without conflicts.
   `seg-flash`, `mk-in`, `cut-in` and `pip-in`.
 - **Colour is never alone.** State shapes (glyphs, dashes, patterns) are in the base, so keep each
   state's colour distinct, and keep text at WCAG AA contrast on `--card` and `--bg`.
-- **Home** holds, in order, the hero, Start a run, the skin chooser (only with two or more skins) and
-  Runs, so an entrance staggered with `.home > :nth-child(n)` counts four. Once the skin changes while
+- **Home** holds, in order, the hero, Start a run, Runs and the skin chooser (only with two or more
+  skins), so an entrance staggered with `.home > :nth-child(n)` counts four. Once the skin changes while
   Home is open (its chooser or the harness bar's switch), the page changes look in place:
   `.home.settled` stops the entrances of its cards and of the runs list (`.home > *`, `.rl > li`), so
   give Home's entrances to those and they will not replay. The chooser's chosen tile
