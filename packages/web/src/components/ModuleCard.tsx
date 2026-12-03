@@ -155,7 +155,7 @@ export function Work({ panel, ui }: WorkProps) {
 
 /** Grouping goals share the detail card's visual structure without pretending to be executable leaves. */
 export function GoalCard({ panel, ui, node }: PanelProps & { node: PlanGoalNode }) {
-	const row = goalRow(node, new Map(panel.overview?.rows.map((row) => [row.id, row])));
+	const row = goalRow(node, new Map(panel.overview?.rows.map((row) => [row.id, row])), !!panel.summary);
 	return (
 		<article className="card noev" aria-labelledby="cardT">
 			<div className="cm">

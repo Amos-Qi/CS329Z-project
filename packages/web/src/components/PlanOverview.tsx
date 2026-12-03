@@ -180,7 +180,7 @@ export function GoalContainers({ panel, ui }: PlanOverviewProps) {
 					{root.children.map((node, index) => (
 						<Row
 							key={node.id}
-							r={goalRow(node, rows)}
+							r={goalRow(node, rows, !!panel.summary)}
 							i={index}
 							ui={ui}
 							current={shown === (node.moduleId ?? node.id)}

@@ -267,6 +267,19 @@ describe("hierarchical plan overview", () => {
 		expect(topLevelPlan(view).byId.M1?.canChange).toBe(false);
 	});
 
+	it("rolls a partly finished branch up as under way, and as unfinished once the run ended", () => {
+		const view = panel(nested);
+		view.byId["M1.1.1"]!.status = "unverified";
+		expect(topLevelPlan(view).byId.M1?.status).toBe("working");
+		const ended = { ...view, summary: {} as NonNullable<typeof view.summary> };
+		expect(topLevelPlan(ended).byId.M1?.status).toBe("stopped");
+		// a leaf a re-plan replaced does not hold the branch back
+		for (const id of ["M1.1.2", "M1.2"]) view.byId[id]!.status = "verified";
+		view.byId["M1.1.1"]!.status = "replaced";
+		expect(topLevelPlan(view).byId.M1?.status).toBe("verified");
+		expect(topLevelPlan(view).byId.M2?.status).toBe("pending");
+	});
+
 	it("navigates top-level stations without visiting deeper leaf stations", () => {
 		const store = new UiStore();
 		store.panel = panel(nested);
