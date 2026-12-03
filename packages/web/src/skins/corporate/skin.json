@@ -1,5 +1,11 @@
 {
 	"label": "Corporate",
+	"blurb": "Plain business blue, built for legibility",
 	"order": 3,
-	"fonts": "https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap"
+	"fonts": "https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap",
+	"preview": {
+		"dark": ["#0b1220", "#111a2b", "#e2e8f0", "#2563eb", "#60a5fa"],
+		"light": ["#f8fafc", "#ffffff", "#0f172a", "#1e40af", "#3b82f6"]
+	},
+	"motif": "window"
 }

@@ -1,5 +1,11 @@
 {
 	"label": "Vaporwave",
+	"blurb": "Neon grid, VHS glow, synthwave sunset",
 	"order": 0,
-	"fonts": "https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap"
+	"fonts": "https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap",
+	"preview": {
+		"dark": ["#1a0a2e", "#22093d", "#fdf0fa", "#01cdfe", "#ff71ce"],
+		"light": ["#f7e6fa", "#fff4fc", "#2a0a4a", "#0088b8", "#ff71ce"]
+	},
+	"motif": "grid"
 }

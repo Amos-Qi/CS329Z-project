@@ -2117,6 +2117,443 @@ select.field {
 	font-size: 12px;
 	color: var(--muted-fg);
 }
+/* narrow: a run keeps its name on the first line, and the agent and start time go under it (four
+   columns left the name a few letters wide) */
+@media (max-width: 768px) {
+	.rlb {
+		grid-template-columns: 20px minmax(0, 1fr) auto;
+		row-gap: 2px;
+		padding-top: 8px;
+		padding-bottom: 8px;
+	}
+	.rlb > :first-child {
+		grid-row: 1 / span 2;
+		align-self: start;
+	}
+	.rlb .nm {
+		grid-column: 2 / -1;
+	}
+	.rlb .tm {
+		grid-row: 2;
+		min-width: 0;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+}
+/* a skin picked while Home is open changes the page's look in place: the cards and rows stay put
+   instead of replaying the new skin's entrance (components/Home.tsx sets .settled in the same task
+   as the switch) */
+.home.settled > *,
+.home.settled .rl > li {
+	animation: none;
+}
+/* the skin chooser (components/SkinPicker.tsx): a radio group of tiles, each a mini preview, the
+   skin's name and its blurb, all in one row (one column per skin, so none is ever left alone on a
+   row). The checked tile speaks the current-row language: an --act edge on the --muted fill. The
+   row's own width picks the layout, so each skin's card padding counts: below, with too little room
+   for the names, it folds into a row of previews and the chosen skin's name and blurb */
+.sk-l {
+	container-type: inline-size;
+	display: grid;
+	grid-template-columns: repeat(var(--sk-n, 5), minmax(0, 1fr));
+	gap: 10px;
+}
+.skb {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+	padding: 5px 5px 10px;
+	border: 1px solid var(--hair-2);
+	border-radius: var(--focus-radius, 8px);
+	color: var(--fg);
+	cursor: pointer;
+	transition:
+		background-color 0.15s,
+		border-color 0.15s,
+		box-shadow 0.15s;
+}
+.skb:hover {
+	background: var(--hair);
+}
+/* a press takes the chosen tile's fill (it is about to be chosen) */
+.skb:active {
+	background: var(--muted);
+}
+/* (an inset second pixel, so the edge reads as a state, not a hairline, and nothing moves) */
+.skb:has(:checked) {
+	background: var(--muted);
+	border-color: var(--act);
+	box-shadow: inset 0 0 0 1px var(--act);
+}
+/* the tile carries the radio's focus ring */
+.skb:has(:focus-visible) {
+	outline: 2px solid var(--focus);
+	outline-offset: 2px;
+}
+.skb input:focus-visible {
+	outline: none;
+}
+.sk-t {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 5px;
+	font-weight: 600;
+	line-height: 1.3;
+}
+/* the radio is filled with the card, so its ring keeps its contrast on every fill of the tile */
+.sk-t input {
+	appearance: none;
+	flex: none;
+	width: 16px;
+	height: 16px;
+	margin: 0;
+	border: 1.5px solid var(--control-border);
+	border-radius: 50%;
+	background: var(--card);
+	cursor: pointer;
+}
+/* on a tinted tile (under the pointer, pressed) the ring takes the secondary text, which keeps 3:1
+   against the tint around it as well as the card inside it */
+.skb:is(:hover, :active) .sk-t input:not(:checked) {
+	border-color: var(--fg-2);
+}
+.sk-t input:checked {
+	border-color: var(--act);
+	background: radial-gradient(circle closest-side, var(--act) 0 62%, var(--card) 70%);
+}
+/* (a line of prose: proportional figures and punctuation, not the panel's tabular ones) */
+.sk-d {
+	padding: 0 5px;
+	font-size: 12px;
+	line-height: 1.4;
+	font-variant-numeric: normal;
+	text-wrap: pretty;
+	color: var(--muted-fg);
+}
+/* on a tile's fills (under the pointer, pressed, chosen) the blurb takes the secondary text, a step
+   stronger, so it keeps AA on the tinted fills too */
+.skb:is(:hover, :active, :has(:checked)) .sk-d {
+	color: var(--fg-2);
+}
+/* the preview, a small Home in the skin's own colours (skin.json; the fallbacks a neutral grey): its
+   sky with the sun (accent2) and the skin's motif, and a card with a heading and the metro in its
+   accent. The sky is --pv-sky tall; the card starts under it */
+.sk-pv {
+	--pv-bg: var(--pv-d-bg, #1e2128);
+	--pv-card: var(--pv-d-card, #2a2e37);
+	--pv-ink: var(--pv-d-ink, #e3e5ea);
+	--pv-accent: var(--pv-d-accent, #9aa1ad);
+	--pv-accent2: var(--pv-d-accent2, #6b717d);
+	--pv-sky: 30px;
+	--pv-step: 12px;
+	position: relative;
+	isolation: isolate;
+	display: block;
+	height: 58px;
+	overflow: hidden;
+	border-radius: max(3px, calc(var(--focus-radius, 8px) - 3px));
+	background: var(--pv-bg);
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pv-ink) 12%, transparent);
+	/* a colour swatch: forced colours keep it as it is */
+	forced-color-adjust: none;
+}
+[data-theme="light"] .sk-pv {
+	--pv-bg: var(--pv-l-bg, #eef0f3);
+	--pv-card: var(--pv-l-card, #ffffff);
+	--pv-ink: var(--pv-l-ink, #23262d);
+	--pv-accent: var(--pv-l-accent, #5d6470);
+	--pv-accent2: var(--pv-l-accent2, #a3a9b4);
+}
+/* the sun, under the motif */
+.sk-pv::before {
+	content: "";
+	position: absolute;
+	z-index: 0;
+	top: 5px;
+	right: 14%;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: var(--pv-accent2);
+}
+/* the motif fills the sky */
+.sk-pv[data-motif]::after {
+	content: "";
+	position: absolute;
+	z-index: 1;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: var(--pv-sky);
+}
+.sk-cd {
+	position: absolute;
+	z-index: 2;
+	top: var(--pv-sky);
+	left: 10px;
+	right: 10px;
+	bottom: -6px;
+	border-radius: 4px;
+	background: var(--pv-card);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--pv-ink) 14%, transparent);
+}
+/* the card's heading */
+.sk-cd::before {
+	content: "";
+	position: absolute;
+	top: 6px;
+	left: 8px;
+	width: 40%;
+	height: 4px;
+	border-radius: 2px;
+	background: var(--pv-ink);
+}
+/* the metro: a line in the accent between a reached station and the one on screen */
+.sk-ln {
+	position: absolute;
+	left: 10px;
+	right: 34%;
+	top: 17px;
+	height: 2px;
+	background: var(--pv-accent);
+}
+.sk-ln::before,
+.sk-ln::after {
+	content: "";
+	position: absolute;
+	top: -3px;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--pv-accent);
+}
+.sk-ln::before {
+	left: -2px;
+}
+.sk-ln::after {
+	right: -4px;
+	box-shadow:
+		0 0 0 2px var(--pv-card),
+		0 0 0 3.5px var(--pv-accent);
+}
+/* grid: a slatted sun setting behind a neon floor that runs to the horizon */
+.sk-pv[data-motif="grid"]::before {
+	top: calc(var(--pv-sky) / 2 - 9px);
+	width: 18px;
+	height: 18px;
+	background: linear-gradient(
+		var(--pv-accent2) 0 52%,
+		transparent 52% 60%,
+		var(--pv-accent2) 60% 70%,
+		transparent 70% 80%,
+		var(--pv-accent2) 80%
+	);
+}
+.sk-pv[data-motif="grid"]::after {
+	top: calc(var(--pv-sky) / 2);
+	height: calc(var(--pv-sky) / 2);
+	background: var(--pv-accent);
+	mask:
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20' preserveAspectRatio='none'%3E%3Cpath d='M0 .5H100M0 4H100M0 9H100M0 16H100M50 0L-40 20M50 0L-10 20M50 0L20 20M50 0L50 20M50 0L80 20M50 0L110 20M50 0L140 20' fill='none' stroke='black' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E")
+		0 0 / 100% 100% no-repeat;
+}
+/* hills: two rolling hills, the near one in the accent, the sun rising behind the far one */
+.sk-pv[data-motif="hills"]::after {
+	background:
+		radial-gradient(46% 52% at 22% 100%, var(--pv-accent) 97%, transparent 100%),
+		radial-gradient(62% 72% at 80% 100%, color-mix(in srgb, var(--pv-accent) 50%, var(--pv-bg)) 97%, transparent 100%);
+}
+/* nodes: a field of linked points in the accent around a glowing hub (the sun, small) */
+.sk-pv[data-motif="nodes"]::before {
+	top: calc(var(--pv-sky) * 0.6 - 4px);
+	right: auto;
+	left: calc(50% - 4px);
+	width: 8px;
+	height: 8px;
+	box-shadow: 0 0 6px 1px var(--pv-accent2);
+}
+.sk-pv[data-motif="nodes"]::after {
+	background: var(--pv-accent);
+	mask:
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 30' preserveAspectRatio='xMidYMid slice'%3E%3Cpath d='M10 9L27 21L44 7L60 18L78 6L95 20L112 10M44 7L78 6M60 18L95 20M27 21L60 18' fill='none' stroke='black' stroke-opacity='.55' vector-effect='non-scaling-stroke'/%3E%3Cg%3E%3Ccircle cx='10' cy='9' r='1.7'/%3E%3Ccircle cx='27' cy='21' r='1.7'/%3E%3Ccircle cx='44' cy='7' r='1.9'/%3E%3Ccircle cx='78' cy='6' r='1.7'/%3E%3Ccircle cx='95' cy='20' r='1.9'/%3E%3Ccircle cx='112' cy='10' r='1.7'/%3E%3C/g%3E%3C/svg%3E")
+		0 0 / 100% 100% no-repeat;
+}
+/* window: an app window with a progress stepper (done, on screen, to come); no sun in an office */
+.sk-pv[data-motif="window"]::before {
+	display: none;
+}
+.sk-pv[data-motif="window"]::after {
+	top: 5px;
+	left: 36%;
+	right: 10px;
+	border-radius: 3px;
+	background:
+		radial-gradient(circle at 5px 4px, color-mix(in srgb, var(--pv-ink) 40%, transparent) 1.1px, transparent 1.6px),
+		radial-gradient(circle at 9px 4px, color-mix(in srgb, var(--pv-ink) 40%, transparent) 1.1px, transparent 1.6px),
+		radial-gradient(circle at 13px 4px, color-mix(in srgb, var(--pv-ink) 40%, transparent) 1.1px, transparent 1.6px),
+		radial-gradient(circle at 18% var(--pv-step), var(--pv-accent) 2px, transparent 2.5px),
+		radial-gradient(circle at 50% var(--pv-step), var(--pv-card) 1px, var(--pv-accent2) 1.5px 2.6px, transparent 3.1px),
+		radial-gradient(
+			circle at 82% var(--pv-step),
+			color-mix(in srgb, var(--pv-ink) 35%, transparent) 1.6px,
+			transparent 2.1px
+		),
+		linear-gradient(var(--pv-accent), var(--pv-accent)) 26.5% calc(var(--pv-step) - 0.75px) / 32% 1.5px no-repeat,
+		linear-gradient(color-mix(in srgb, var(--pv-ink) 25%, transparent) 0 0) 73.5% calc(var(--pv-step) - 0.5px) / 32% 1px
+		no-repeat,
+		var(--pv-card);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--pv-ink) 20%, transparent);
+}
+/* wash: soft pigment blooms, the sun spread into one of them */
+.sk-pv[data-motif="wash"]::before {
+	top: -14px;
+	right: auto;
+	left: -12%;
+	width: 72%;
+	height: calc(var(--pv-sky) + 12px);
+	filter: blur(5px);
+	opacity: 0.65;
+}
+.sk-pv[data-motif="wash"]::after {
+	height: calc(var(--pv-sky) + 8px);
+	background:
+		radial-gradient(42% 70% at 78% 38%, color-mix(in srgb, var(--pv-accent) 65%, transparent), transparent 75%),
+		radial-gradient(30% 55% at 44% 80%, color-mix(in srgb, var(--pv-accent) 35%, transparent), transparent 70%);
+	filter: blur(2px);
+}
+/* too little room for the names (a phone): one row of previews, and under it the chosen skin's name
+   and blurb. Every tile keeps its radio, name and blurb for keyboards and screen readers; the tile's
+   own box goes (display: contents), so its parts sit in the row's grid, and the chosen preview wears
+   the --act edge */
+@container (max-width: 699px) {
+	.sk-l {
+		column-gap: 8px;
+		row-gap: 0;
+	}
+	.skb {
+		display: contents;
+	}
+	/* (44px on a phone, growing with the row to the full layout's 58px) */
+	.sk-pv {
+		--pv-h: clamp(44px, 9cqi, 58px);
+		--pv-sky: calc(var(--pv-h) / 2);
+		--pv-step: 10px;
+		grid-row: 1;
+		height: var(--pv-h);
+		margin-bottom: 12px;
+		cursor: pointer;
+		transition: box-shadow 0.15s;
+	}
+	.sk-cd {
+		left: 6px;
+		right: 6px;
+	}
+	.sk-cd::before {
+		top: 5px;
+		left: 5px;
+		height: 3px;
+	}
+	.sk-ln {
+		left: 6px;
+		top: 12px;
+	}
+	.sk-ln::before,
+	.sk-ln::after {
+		top: -2px;
+		width: 6px;
+		height: 6px;
+	}
+	.sk-pv::before {
+		top: 4px;
+		width: 12px;
+		height: 12px;
+	}
+	.sk-pv[data-motif="grid"]::before {
+		top: calc(var(--pv-sky) / 2 - 7px);
+		width: 14px;
+		height: 14px;
+	}
+	.sk-pv[data-motif="window"]::after {
+		top: 4px;
+		left: 30%;
+		right: 5px;
+	}
+	.skb:hover .sk-pv {
+		box-shadow:
+			inset 0 0 0 1px color-mix(in srgb, var(--pv-ink) 12%, transparent),
+			0 0 0 2px var(--control-border);
+	}
+	.skb:has(:checked) .sk-pv {
+		box-shadow:
+			inset 0 0 0 1px color-mix(in srgb, var(--pv-ink) 12%, transparent),
+			0 0 0 2px var(--act);
+	}
+	/* the focus ring, a gap outside the chosen edge */
+	.skb:has(:focus-visible) .sk-pv {
+		outline: 2px solid var(--focus);
+		outline-offset: 4px;
+	}
+	.skb:not(:has(:checked)) :is(.sk-t, .sk-d) {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+	.skb:has(:checked) .sk-t {
+		grid-row: 2;
+		grid-column: 1 / -1;
+		padding: 0;
+	}
+	/* (under the name, past the radio) */
+	.skb:has(:checked) .sk-d {
+		grid-row: 3;
+		grid-column: 1 / -1;
+		padding: 2px 0 0 24px;
+		color: var(--muted-fg);
+	}
+}
+@media (forced-colors: active) {
+	.sk-t input {
+		appearance: auto;
+	}
+	/* (one class more than a skin's own rule for the chosen tile, which would otherwise win here) */
+	.sk-l > .skb:has(:checked) {
+		forced-color-adjust: none;
+		background: SelectedItem;
+		border-color: SelectedItem;
+		box-shadow: none;
+		color: SelectedItemText;
+	}
+	.sk-l > .skb:has(:checked) .sk-d {
+		color: inherit;
+	}
+	.sk-l > .skb:has(:checked) input {
+		forced-color-adjust: auto;
+	}
+	.skb:has(:focus-visible) {
+		outline-color: Highlight;
+	}
+}
+@container (max-width: 699px) {
+	@media (forced-colors: active) {
+		/* the tile has no box here: its name and blurb sit on the card, and the preview takes the edge */
+		.sk-l > .skb:has(:checked) {
+			forced-color-adjust: auto;
+			color: CanvasText;
+		}
+		.sk-l > .skb:has(:checked) .sk-pv {
+			box-shadow: 0 0 0 3px SelectedItem;
+		}
+		.skb:has(:focus-visible) .sk-pv {
+			outline-color: Highlight;
+		}
+	}
+}
 
 /* ---------- Raw view (L4, researchers): seq, type, JSON ---------- */
 .raw {

@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SKIN, SKINS, useSkin, useSkinEpoch } from "../src/skins/index.ts";
+import { BLURB_MAX, MOTIFS, type SkinMeta, type SkinPalette } from "../src/skins/settings.ts";
 import { headTags, readSkins, rebase } from "../vite-skins.ts";
 
 const src = fileURLToPath(new URL("../src/", import.meta.url));
@@ -50,6 +51,37 @@ function block(css: string, selector: string): string {
 }
 
 const defines = (decls: string, token: string) => new RegExp(`(^|[;{\\s])${token}\\s*:`, "m").test(decls);
+
+/** A token's value in a block of declarations ("" when it is not there). */
+const tokenValue = (decls: string, token: string) =>
+	decls.match(new RegExp(`(?:^|[;{\\s])${token}\\s*:\\s*([^;]+);`, "m"))?.[1]?.trim() ?? "";
+
+/** A colour as compared: lowercase, and `#rgb` written out as `#rrggbb`. */
+const colour = (c: string) =>
+	c
+		.trim()
+		.toLowerCase()
+		.replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/, "#$1$1$2$2$3$3");
+
+/**
+ * Where a skin's preview page, card and text differ from its --bg, --card and --fg, theme by theme
+ * (none when they match, or when it has no preview). The light block holds only the tokens that
+ * change, so one it leaves out keeps its :root value.
+ */
+function previewMismatch(css: string, preview: SkinMeta["preview"]): string[] {
+	if (!preview) return [];
+	const root = block(css, ":root");
+	const light = block(css, '[data-theme="light"]');
+	return (["--bg", "--card", "--fg"] as const).flatMap((token, i) =>
+		(["dark", "light"] as const).flatMap((theme) => {
+			const value = (theme === "light" && tokenValue(light, token)) || tokenValue(root, token);
+			const drawn = preview[theme][i] as string;
+			return colour(drawn) === colour(value)
+				? []
+				: [`${theme} ${token}: preview ${drawn}, skin.css ${value || "none"}`];
+		}),
+	);
+}
 
 /** Reads both skin hooks, for rendering on the server. */
 const SkinProbe = () => createElement("i", null, `${useSkin()}:${useSkinEpoch()}`);
@@ -112,6 +144,62 @@ describe("skins", () => {
 			);
 		});
 
+		it("takes a blurb and a preview, and leaves both out of a skin without them", () => {
+			const preview = {
+				dark: ["#000", "#111111", "#eee", "#0af", "#f0a"],
+				light: ["#fff", "#fff", "#111", "#05a", "#a05"],
+			};
+			const json = JSON.stringify({ label: "V", blurb: "One short line", preview });
+			const [skin] = readSkins(scratch({ [DEFAULT_SKIN]: { ...ok, "skin.json": json } }));
+			expect(skin?.blurb).toBe("One short line");
+			expect(skin?.preview).toEqual(preview);
+			const [plain] = readSkins(scratch({ [DEFAULT_SKIN]: ok }));
+			expect(plain?.blurb).toBeUndefined();
+			expect(plain?.preview).toBeUndefined();
+		});
+
+		it("rejects a malformed blurb or preview", () => {
+			const meta = (extra: Record<string, unknown>) => ({
+				[DEFAULT_SKIN]: { ...ok, "skin.json": JSON.stringify({ label: "V", ...extra }) },
+			});
+			const five = ["#000", "#111", "#222", "#333", "#444"];
+			for (const blurb of ["", "  ", 7, "two\nlines", "x".repeat(BLURB_MAX + 1)])
+				expect(() => readSkins(scratch(meta({ blurb })))).toThrow(/"blurb" is one short line/);
+			expect(readSkins(scratch(meta({ blurb: "x".repeat(BLURB_MAX) })))[0]?.blurb).toHaveLength(BLURB_MAX);
+			for (const preview of [null, "#000", five, { dark: five }, { dark: five, light: five.slice(1) }])
+				expect(() => readSkins(scratch(meta({ preview })))).toThrow(/"preview"/);
+			for (const bad of ["#12345", "000000", "#00000080", "red", "#ggg", 0])
+				expect(() => readSkins(scratch(meta({ preview: { dark: five, light: [...five.slice(1), bad] } })))).toThrow(
+					/"light" is 5 hex colours/,
+				);
+			expect(() => readSkins(scratch(meta({ preview: { dark: five, light: five, dim: five } })))).toThrow(
+				/"preview" has an unknown key dim/,
+			);
+		});
+
+		it("takes a motif, one of the shared ones", () => {
+			const meta = (motif: unknown) => ({
+				[DEFAULT_SKIN]: { ...ok, "skin.json": JSON.stringify({ label: "V", motif }) },
+			});
+			for (const motif of MOTIFS) expect(readSkins(scratch(meta(motif)))[0]?.motif).toBe(motif);
+			expect(readSkins(scratch({ [DEFAULT_SKIN]: ok }))[0]?.motif).toBeUndefined();
+			for (const motif of ["", "Grid", "stars", 1, null])
+				expect(() => readSkins(scratch(meta(motif)))).toThrow(/"motif" is one of grid, hills/);
+		});
+
+		it("compares a preview with the tokens as the README says (shorthand, case, light falls back to :root)", () => {
+			const css =
+				':root {\n\t--bg: #000;\n\t--card: #FFFFFF;\n\t--fg: #abc;\n}\n[data-theme="light"] {\n\t--bg: #fff;\n}\n';
+			const five = (bg: string, card: string, fg: string) => [bg, card, fg, "#000", "#000"] as SkinPalette;
+			expect(
+				previewMismatch(css, { dark: five("#000000", "#fff", "#AABBCC"), light: five("#FFF", "#ffffff", "#abc") }),
+			).toEqual([]);
+			expect(previewMismatch(css, { dark: five("#000", "#fff", "#abc"), light: five("#fff", "#eee", "#abc") })).toEqual(
+				["light --card: preview #eee, skin.css #FFFFFF"],
+			);
+			expect(previewMismatch(css, undefined)).toEqual([]);
+		});
+
 		it("rejects a malformed skin and skips a leftover folder", () => {
 			expect(() =>
 				readSkins(scratch({ [DEFAULT_SKIN]: { ...ok, "skin.json": '{ "label": "V", "font": "x" }' } })),
@@ -131,6 +219,18 @@ describe("skins", () => {
 				const skin = readSkins(src).find((s) => s.id === id);
 				expect(skin?.label).toBeTruthy();
 				expect(skin?.css.length).toBeGreaterThan(0);
+			});
+
+			// blurb, preview and motif are optional (the build checks their form): a skin with them keeps
+			// to what the chooser draws
+			it("writes its blurb, if any, as one line in sentence case with no full stop", () => {
+				const blurb = readSkins(src).find((s) => s.id === id)?.blurb;
+				if (blurb !== undefined) expect(blurb).toMatch(/^[A-Z][^\n]*[^.\s]$/);
+			});
+
+			it("draws its preview, if any, in its own --bg, --card and --fg", () => {
+				const skin = readSkins(src).find((s) => s.id === id);
+				expect(previewMismatch(read(`skins/${id}/skin.css`), skin?.preview)).toEqual([]);
 			});
 
 			it("defines every token on :root and sets both colour schemes", () => {
