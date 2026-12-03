@@ -1,5 +1,5 @@
 import type { PlanGoalNode } from "@vcm/protocol";
-import { type ModView, type OverviewRow, type Panel, STATUS_LABEL, type StationStatus } from "./panel.ts";
+import { type ModView, type OverviewRow, type Panel, rollUpStatus, STATUS_LABEL } from "./panel.ts";
 
 export function goalTrail(root: PlanGoalNode, id: string): PlanGoalNode[] | undefined {
 	if (root.id === id || root.moduleId === id) return [root];
@@ -28,21 +28,6 @@ export function goalLeaves(node: PlanGoalNode): string[] {
 }
 
 /**
- * A parent's status from its leaves. Leaves a re-plan replaced do not count. A branch with some leaves
- * finished and the rest not started is under way while the run goes on (`ended` false), and was left
- * unfinished once the run ended, so it never reads as not started.
- */
-function statusOf(statuses: StationStatus[], ended = false): StationStatus {
-	const kept = statuses.filter((status) => status !== "replaced");
-	if (!kept.length) return statuses.length ? "replaced" : "pending";
-	for (const status of ["working", "failed", "stopped"] as const) if (kept.includes(status)) return status;
-	if (kept.every((status) => status === "verified")) return "verified";
-	if (kept.every((status) => status === "verified" || status === "unverified")) return "unverified";
-	if (kept.some((status) => status === "verified" || status === "unverified")) return ended ? "stopped" : "working";
-	return "pending";
-}
-
-/**
  * Parent and leaf rows use the same presentation; only leaf rows expose execution/edit controls.
  * `ended`: the run is over (the panel has its summary), for a parent's roll-up.
  */
@@ -50,7 +35,7 @@ export function goalRow(node: PlanGoalNode, rows: Map<string, OverviewRow>, ende
 	const leaf = node.moduleId ? rows.get(node.moduleId) : undefined;
 	if (leaf) return leaf;
 	const children = goalLeaves(node).flatMap((id) => rows.get(id) ?? []);
-	const status = statusOf(
+	const status = rollUpStatus(
 		children.map((row) => row.status),
 		ended,
 	);
@@ -84,7 +69,7 @@ export function topLevelPlan(panel: Panel): Panel {
 		if (node.moduleId) continue;
 		const leaves = goalLeaves(node).flatMap((id) => panel.byId[id] ?? []);
 		const sample = leaves[0] ?? panel.pre;
-		const status = statusOf(
+		const status = rollUpStatus(
 			leaves.map((leaf) => leaf.status),
 			!!panel.summary,
 		);

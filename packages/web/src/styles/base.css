@@ -1938,8 +1938,36 @@ button.frow[aria-disabled="true"]:hover {
 }
 .lrd .plan .pg span {
 	display: flex;
-	align-items: center;
+	align-items: flex-start;
 	gap: 6px;
+}
+/* a line that wraps keeps its mark on its first line */
+.lrd .plan .pg span > .i {
+	margin-top: calc((1lh - 12px) / 2);
+}
+.lrd .plan .pg span > .pb {
+	margin-top: calc((1lh - 6px) / 2);
+}
+/* a plan with a goal tree: each goal leads with a 16px mark, its status glyph where it has one, else the
+   square bullet; its lines sit under its id, and the goals under it hang from the middle of its mark on
+   a rail in the bullets' colour (--pend-line, which keeps 3:1 on the card where --hair-2 does not) */
+.lrd .gtree .pg,
+.lrd .gtree .pi {
+	padding-left: 24px;
+}
+.lrd .gtree .plan {
+	margin: 6px 0 0 7.5px;
+	padding-left: 15.5px;
+	border-left: 1px solid var(--pend-line);
+}
+.lrd .gtree .gst {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 16px;
+	height: 16px;
+	border-radius: 999px;
 }
 .pb {
 	width: 6px;

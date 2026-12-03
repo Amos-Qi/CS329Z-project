@@ -141,6 +141,10 @@
 	.lred {
 		padding-left: 12px;
 	}
+	/* the plan row's goal tree indents each level by its glyph's width, not its id's start */
+	.lrd .gtree .plan {
+		padding-left: 7.5px;
+	}
 	.search {
 		margin-left: 0;
 		flex: 1;
