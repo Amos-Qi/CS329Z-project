@@ -318,24 +318,24 @@ shows its tree with no statuses, like its flat list.
 
 ### 6.3 Equivalence contract (both conditions)
 
-|                                                                             | Modular                                           | Log                                                      |
-| --------------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------- |
-| Agent, prompt, module protocol, model, budget                               | same                                              | same                                                     |
-| Events, diffs, test results, plan & instruction text                        | same (same reducer)                               | same                                                     |
-| Now bar: state, active module, current action, flags                        | ✓                                                 | ✓                                                        |
-| Decision card when waiting (Continue / Change / Redo / Stop)                | ✓                                                 | ✓                                                        |
-| Pause at next boundary, note to agent, Stop                                 | ✓                                                 | ✓                                                        |
-| What you sent (notes, corrections), reviewable later                        | note popover + the Steps of the module it reached | note popover + its rows                                  |
-| Module tag on every action                                                  | station + card                                    | column                                                   |
-| Dependencies (declared/recorded)                                            | arcs on the line                                  | fields on plan and module rows                           |
-| Change a future module's instructions                                       | its card (also from its plan overview row)        | its plan row                                             |
-| Goal tree: parent goals, leaves mapped to modules, contracts                | plan overview + goal card                         | the same tree in its plan row, read-only                 |
-| Each goal's status: a leaf's module status, a parent's roll-up              | progress, overview, line, card, goal card         | on each goal in the current plan's row, at once (§6.2)   |
-| Change a goal's contract (goal repair)                                      | its goal card, live runs only                     | — (a Modules-only live control; must stay out, Q11)      |
-| Correct the running module                                                  | its card                                          | its rows                                                 |
-| Redo from a module (rewind), with consequence preview                       | its card                                          | its start/finish row                                     |
-| Segmented progress, "next", Metro line, module card, plan overview, summary | ✓                                                 | — (this is the manipulation; goal statuses excepted)     |
-| Replay scrubber (trace study)                                               | ✓                                                 | ✓                                                        |
+|                                                                             | Modular                                           | Log                                                    |
+| --------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------ |
+| Agent, prompt, module protocol, model, budget                               | same                                              | same                                                   |
+| Events, diffs, test results, plan & instruction text                        | same (same reducer)                               | same                                                   |
+| Now bar: state, active module, current action, flags                        | ✓                                                 | ✓                                                      |
+| Decision card when waiting (Continue / Change / Redo / Stop)                | ✓                                                 | ✓                                                      |
+| Pause at next boundary, note to agent, Stop                                 | ✓                                                 | ✓                                                      |
+| What you sent (notes, corrections), reviewable later                        | note popover + the Steps of the module it reached | note popover + its rows                                |
+| Module tag on every action                                                  | station + card                                    | column                                                 |
+| Dependencies (declared/recorded)                                            | arcs on the line                                  | fields on plan and module rows                         |
+| Change a future module's instructions                                       | its card (also from its plan overview row)        | its plan row                                           |
+| Goal tree: parent goals, leaves mapped to modules, contracts                | plan overview + goal card                         | the same tree in its plan row, read-only               |
+| Each goal's status: a leaf's module status, a parent's roll-up              | progress, overview, line, card, goal card         | on each goal in the current plan's row, at once (§6.2) |
+| Change a goal's contract (goal repair)                                      | its goal card, live runs only                     | — (a Modules-only live control; must stay out, Q11)    |
+| Correct the running module                                                  | its card                                          | its rows                                               |
+| Redo from a module (rewind), with consequence preview                       | its card                                          | its start/finish row                                   |
+| Segmented progress, "next", Metro line, module card, plan overview, summary | ✓                                                 | — (this is the manipulation; goal statuses excepted)   |
+| Replay scrubber (trace study)                                               | ✓                                                 | ✓                                                      |
 
 The _only_ manipulated factor is organization and navigation: the Metro line and module-card
 hierarchy versus a flat log. The goal statuses are the one piece of the Modules view's status display
