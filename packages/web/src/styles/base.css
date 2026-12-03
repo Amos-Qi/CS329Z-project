@@ -2261,13 +2261,14 @@ select.field {
 		background-color 0.15s,
 		border-color 0.15s;
 }
+/* the prompt's own line breaks fold into spaces here: with them, a blank line could leave the clamp's
+   ellipsis alone on the third line; the root card keeps them */
 .ov-root-select > span {
 	display: -webkit-box;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 3;
 	line-clamp: 3;
 	overflow: hidden;
-	white-space: pre-line;
 }
 .ov-root-select:hover,
 .goal-folder-heading:hover,
