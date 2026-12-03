@@ -1000,7 +1000,7 @@ select.field option {
 	.s.failed::after {
 		background: Canvas;
 	}
-	/* the plan overview's, the goal folders' and the Log's current rows */
+	/* the plan overview's and the goal folders' current rows (the Log's is marked in base.css) */
 	:is(.ovb, .ov-root-select, .goal-folder-select):not([aria-current="true"]),
 	.goal-folder-heading {
 		border-color: Canvas;
@@ -1011,10 +1011,6 @@ select.field option {
 	:is(.ovb, .ov-root-select, .goal-folder-select)[aria-current="true"]:not(:focus-visible) {
 		outline: 1px solid Highlight;
 		outline-offset: 0;
-	}
-	.lr.cur .lrb {
-		border-left: 3px solid Highlight;
-		padding-left: 9px;
 	}
 }
 
@@ -1258,6 +1254,12 @@ button.frow:not([aria-disabled="true"]):active,
 	height: 46px;
 	padding: 0 30px;
 }
+/* on the narrowest phones Start keeps its place beside Pause after plan */
+@container hrow (max-width: 260px) {
+	.home .hrow .btn.primary {
+		padding: 0 18px;
+	}
+}
 @media (max-width: 768px) {
 	.home {
 		padding-inline: 16px;
@@ -1295,35 +1297,20 @@ button.frow:not([aria-disabled="true"]):active,
 	.toast {
 		bottom: calc(var(--harness-h, 64px) + 12px);
 	}
-	/* the open plan overview: drop the goal column, so module titles keep their width */
-	.ov-l {
-		grid-template-columns: 34px auto minmax(0, 1fr) 0 auto auto auto 0 32px;
-		column-gap: 8px;
-	}
-	.ov-g {
-		visibility: hidden;
-	}
+	/* (the open plan overview's rows drop their goal column here, in base.css) */
 }
-/* on a phone the goal comes back on its own line under the title, and the facts under it */
+/* on a phone the goal comes back on its own line under the title (base.css), across the row, and the
+   facts go under it */
 @media (max-width: 480px) {
-	.ovb {
-		padding-block: 4px;
-		row-gap: 0;
-	}
 	.ovb > .ov-node {
 		grid-row: 1 / span 3;
 	}
-	/* (the rail between glyphs assumes rows of equal height: when any row has facts, every row keeps
-	   a facts line, as tall as the tallest fact, the 26px version chip) */
+	/* (when any row has facts, every row keeps a facts line, as tall as the tallest fact, the 26px
+	   version chip, so the rows keep one height and the rail between glyphs meets them) */
 	.ov-l:has(.ov-f:not(:empty)) .ovb {
 		grid-template-rows: auto auto minmax(26px, auto);
 	}
-	.ov-t {
-		grid-column: 3 / 8;
-	}
 	.ov-g {
-		visibility: visible;
-		grid-row: 2;
 		grid-column: 3 / 9;
 	}
 	.ovb > .ov-f:nth-child(5) {
