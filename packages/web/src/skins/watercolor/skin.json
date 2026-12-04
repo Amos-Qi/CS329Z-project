@@ -1,0 +1,11 @@
+{
+	"label": "Watercolor",
+	"blurb": "Soft pigment washes on cold\u2011press paper",
+	"order": 4,
+	"fonts": "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Inter:opsz,wght@14..32,300..600&display=swap",
+	"preview": {
+		"dark": ["#1b2230", "#232c3c", "#ebe6dd", "#8fb0de", "#85cdca"],
+		"light": ["#faf8f5", "#fffdf9", "#2f4a6e", "#4a6fa5", "#85cdca"]
+	},
+	"motif": "wash"
+}

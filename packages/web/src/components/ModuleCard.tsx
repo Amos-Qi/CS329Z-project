@@ -29,12 +29,14 @@ import {
 	shownStatus,
 	type TestsView,
 } from "../model/panel.ts";
+import { useSkinEpoch } from "../skins/index.ts";
 import { type EvTab, type PanelProps, redoTarget, type Ui } from "../state/ui.ts";
 import { Icon, type IconName } from "../ui/icons.tsx";
 import { EASE, EASE_TRAIN, ghostOf, play, reducedMotion } from "../ui/motion.ts";
 import { CodeBlock, DiffBar, Glyph, Pips, Strip, tipImg } from "../ui/primitives.tsx";
 import { Editor, RedoPanel } from "./Editors.tsx";
 import { GoalDetails } from "./GoalDetails.tsx";
+import { SummaryMap } from "./SummaryMap.tsx";
 
 /** Props of Work: the shared PanelProps. */
 export type WorkProps = PanelProps;
@@ -75,6 +77,8 @@ export function Work({ panel, ui }: WorkProps) {
 	const last = useRef({ key: shown, id: shownId });
 	const snap = useRef<Snapshot | null>(null);
 	const cardH = useRef<number | null>(null);
+	// a skin change re-renders, so the effects below keep the measured heights current
+	useSkinEpoch();
 	/* a card that gets much shorter while the page is scrolled (a redo panel closing) would make the page
 	   snap up as the scroll clamps: hold the old height and let it go, so the page glides up instead */
 	useLayoutEffect(() => {
@@ -188,6 +192,8 @@ export function ModuleCard({ panel, ui, mod: m, goal }: ModuleCardProps) {
 	const cardRef = useRef<HTMLElement>(null);
 	const ceRef = useRef<HTMLElement>(null);
 	const shape = useRef({ ev: evOpen, redo: redoHere, h: 0 });
+	// a skin change re-renders, so the effect below keeps the card's height current without animating
+	useSkinEpoch();
 	/* opening or closing the evidence column (or the redo panel in it) fades the column in and eases the
 	   card's height, instead of reflowing the card in one frame */
 	useLayoutEffect(() => {
@@ -923,9 +929,14 @@ export interface RunSummaryProps extends PanelProps {
 }
 
 /**
- * `<article class="card sum">`, finished and nothing selected. The metro line above already shows
- * each module's status and tests, so the summary only adds what the line does not: run time (shown
- * once, here), the flags, the audit, and the whole-run files.
+ * `<article class="card sum">`, finished and nothing selected: the run at one glance, to check the
+ * design and then go into the detail. The outcome in one line of plain words; the module map (the
+ * modules, the dependencies the plan declared and the links the files show: SummaryMap); the final
+ * plan's modules as the plan overview's rows (so every skin draws them), each with its outcome and the
+ * facts behind it (criteria tests show vs ones only the agent claims, tests, attempts, your
+ * interventions), and a row opens that module's card; every intervention you made; the file
+ * dependencies the run recorded that the plan did not declare, and the declared ones (the map's lines
+ * in words); then the flags and the audit, and the whole-run files beside it.
  */
 export function RunSummary({ panel, ui, summary }: RunSummaryProps) {
 	const { files, total } = summary;
@@ -946,6 +957,13 @@ export function RunSummary({ panel, ui, summary }: RunSummaryProps) {
 						</span>
 					</div>
 				</header>
+				<p className="sum-out">
+					<OutcomeParts parts={summary.outcomeParts} />
+				</p>
+				<SummaryMap summary={summary} onOpen={ui.selectMod} />
+				<SumModules ui={ui} summary={summary} />
+				<SumInterventions summary={summary} />
+				<SumDependencies summary={summary} />
 				<SummaryFoot panel={panel} ui={ui} summary={summary} />
 			</div>
 			<aside className="ce" aria-label="Whole-run files">
@@ -1062,5 +1080,307 @@ function SummaryFoot({ panel, ui, summary }: RunSummaryProps) {
 			</span>,
 		);
 	}
-	return items.length ? <div className="sumfoot">{items}</div> : null;
+	if (!items.length) return null;
+	/* labelled like the sections above it: flags first, then what the audit found */
+	const audits = items.length - flags.length;
+	const head = flags.length ? (audits ? "Flags and audit" : "Flags") : "Audit";
+	return (
+		<section className="sum-sec" aria-labelledby="sumFlagH">
+			<h3 className="lab" id="sumFlagH">
+				{head}
+				{flags.length ? <span className="mono">{flags.length}</span> : null}
+			</h3>
+			<div className="sumfoot">{items}</div>
+		</section>
+	);
+}
+
+/** Heading ids of the summary card's sections (one summary on the page at a time). */
+const SUM_H = { modules: "sumModsH", interventions: "sumIvH", dependencies: "sumDepH" } as const;
+
+/** (named from SummaryView, so the card's imports above stay as they are) */
+type SumModule = SummaryView["modules"][number];
+type SumIntervention = SummaryView["interventions"][number];
+
+/**
+ * The outcome line's parts, one fact each: a part never breaks inside (`· 1` / `redo`), the line
+ * breaks after a part's `·` (the card's line and the log's outcome row).
+ */
+export function OutcomeParts({ parts }: { parts: string[] }) {
+	return (
+		<>
+			{parts.flatMap((p, i) => [
+				...(i ? [" "] : []),
+				<span key={p} className="sum-op">
+					{p}
+					{i < parts.length - 1 ? "\u00a0·" : ""}
+				</span>,
+			])}
+		</>
+	);
+}
+
+/**
+ * The final plan's modules as the plan overview's rows (`ol.ov-l > li.ovr > button.ovb`, the same
+ * cells, so every skin styles them): status on the rail, id, title, the outcome in plain words, then
+ * the facts. A row opens that module's card, the way down to its steps and diffs. Modules a re-plan
+ * dropped after they ran come last, under their own label and off the rail: they are not steps of
+ * the plan, but their changes stay.
+ */
+function SumModules({ ui, summary }: { ui: Ui; summary: SummaryView }) {
+	if (!summary.modules.length) return null;
+	const firstDropped = summary.modules.find((m) => m.dropped)?.id;
+	return (
+		<section className="sum-sec" aria-labelledby={SUM_H.modules}>
+			<h3 className="lab" id={SUM_H.modules}>
+				Modules
+			</h3>
+			<ol className="ov-l sum-l">
+				{summary.modules.flatMap((m, i) => {
+					/* the rail into a module is travelled once it has started (as on the line and in the overview) */
+					const ran = m.status !== "pending" && m.status !== "replaced";
+					const k = `sum-${m.id}`;
+					/* the label is for the eye: each dropped row's own name says "dropped from the plan" */
+					const divider =
+						m.id === firstDropped ? (
+							<li
+								key="dropped"
+								className="sum-drop"
+								aria-hidden="true"
+								style={{ "--i": i } as import("react").CSSProperties}
+							>
+								Dropped from the plan · changes kept
+							</li>
+						) : null;
+					return [
+						divider,
+						<li
+							key={m.id}
+							className={[ran ? "ovr ran" : "ovr", m.dropped ? "dropped" : ""].filter(Boolean).join(" ")}
+							data-id={m.id}
+							style={{ "--i": i } as import("react").CSSProperties}
+						>
+							<button
+								type="button"
+								className="ovb"
+								data-k={k}
+								aria-label={m.label}
+								aria-describedby={m.desc ? `${k}-d` : undefined}
+								data-tip={m.desc || undefined}
+								onClick={() => ui.selectMod(m.id)}
+							>
+								<span className="ov-node">
+									<Glyph status={m.status} size={18} />
+								</span>
+								<span className="cid">{m.id}</span>
+								<span className="ov-t">{m.title}</span>
+								<span className="ov-g">
+									{m.cell}
+									{/* (named in the row's label) */}
+									{m.flag ? <Icon name="flag" size={12} className="sum-fl" /> : null}
+									{/* what a finished module left open, a line each (the ✗ mark's words) */}
+									{m.open.map((o) => (
+										<span key={o} className="sum-open">
+											{o}
+										</span>
+									))}
+								</span>
+								<span className="ov-f">
+									<CriteriaFacts criteria={m.criteria} />
+								</span>
+								<span className="ov-f">{m.tests ? <Pips pass={m.tests.pass} fail={m.tests.fail} /> : null}</span>
+								<span className="ov-f">
+									{m.attempts > 1 ? <span className="mono sum-att">{m.attempts} attempts</span> : null}
+								</span>
+								<span className="ov-f">
+									{m.interventions ? (
+										<>
+											<Icon name="user" size={12} />
+											<span className="mono">{m.interventions}</span>
+										</>
+									) : null}
+								</span>
+							</button>
+							{m.desc ? (
+								<span className="sr-only" id={`${k}-d`}>
+									{m.desc}
+								</span>
+							) : null}
+						</li>,
+					];
+				})}
+			</ol>
+		</section>
+	);
+}
+
+/** Props of CriteriaFacts. */
+export interface CriteriaFactsProps {
+	criteria: SumModule["criteria"];
+}
+
+/**
+ * A module's done-when results by source, in the criteria list's own marks (CriteriaList): a flask
+ * where tests show it, a speech bubble where only the agent says so, a cross for not met or no result.
+ * Decorative: the row's name and description say it in words.
+ */
+export function CriteriaFacts({ criteria: c }: CriteriaFactsProps) {
+	const bad = c.failed + c.unreported;
+	if (!c.verified && !c.claimed && !bad) return null;
+	return (
+		<span className="src" aria-hidden="true">
+			{c.verified ? (
+				<span className="sx ok">
+					<Icon name="flask" size={14} />
+					<span className="mono">{c.verified}</span>
+				</span>
+			) : null}
+			{c.claimed ? (
+				<span className="sx say">
+					<Icon name="say" size={14} />
+					<span className="mono">{c.claimed}</span>
+				</span>
+			) : null}
+			{bad ? (
+				<span className="sx bad">
+					<Icon name="x" size={14} />
+					<span className="mono">{bad}</span>
+				</span>
+			) : null}
+		</span>
+	);
+}
+
+/** Every intervention in time order (kind icon, module tag, what, your note on one line, time); a visible "No interventions" otherwise. */
+function SumInterventions({ summary }: { summary: SummaryView }) {
+	const list = summary.interventions;
+	return (
+		<section className="sum-sec" aria-labelledby={SUM_H.interventions}>
+			<h3 className="lab" id={SUM_H.interventions}>
+				Interventions
+				{list.length ? <span className="mono">{list.length}</span> : null}
+			</h3>
+			{list.length ? (
+				<ol className="sum-iv">
+					{list.map((iv) => (
+						<SumIvRow key={iv.id} iv={iv} />
+					))}
+				</ol>
+			) : (
+				<p className="empty">
+					<Icon name="user" size={14} />
+					<span>No interventions</span>
+				</p>
+			)}
+		</section>
+	);
+}
+
+/** What the plan says about a recorded dependency: `implied by M1 → M2 → M3`, or `not declared`. */
+export function dependencyNote(d: SummaryView["dependencies"][number]): string {
+	return d.implied ? `implied by ${d.implied.join(" → ")}` : "not declared";
+}
+
+/** One intervention as text, for its tooltip and accessible name. */
+export function interventionText(iv: SumIntervention): string {
+	return [iv.what, iv.note].filter(Boolean).join(": ");
+}
+
+function SumIvRow({ iv }: { iv: SumIntervention }) {
+	const text = interventionText(iv);
+	const name = `${iv.t}, ${iv.moduleId ? `${iv.moduleId}, ` : ""}${text}${iv.undelivered ? ", not delivered" : ""}`;
+	return (
+		/* focusable when it has a note, so the whole note shows as a tooltip on keyboard focus */
+		<li tabIndex={iv.note ? 0 : undefined} data-tip={iv.note ? text : undefined} aria-label={name}>
+			<Icon name={iv.icon} size={16} className="muted" />
+			<span>{iv.moduleId ? <span className="tag">{iv.moduleId}</span> : null}</span>
+			<span className="sum-ivt">
+				<span className="sum-ivw">
+					{iv.what}
+					{iv.note ? ":" : ""}
+				</span>
+				{iv.note ? <span className="sum-ivn">{iv.note}</span> : null}
+			</span>
+			<span>{iv.undelivered ? <span className="sum-nd">not delivered</span> : null}</span>
+			<span className="tm mono">{iv.t}</span>
+		</li>
+	);
+}
+
+/**
+ * Recorded file dependencies the plan did not declare (`M1 → M3 via shop/cart.py`), then the declared
+ * ones: the module map's lines in words; only when there are any. One the declared chain already orders
+ * names that chain; one the plan does not order at all is marked `not declared`.
+ */
+function SumDependencies({ summary }: { summary: SummaryView }) {
+	const deps = summary.dependencies;
+	if (!deps.length && !summary.declared.length) return null;
+	return (
+		<section className="sum-sec" aria-labelledby={SUM_H.dependencies}>
+			<h3 className="lab" id={SUM_H.dependencies}>
+				Dependencies
+			</h3>
+			{deps.length ? (
+				<ul className="sum-dep">
+					{deps.map((d) => (
+						<li key={`${d.from}:${d.to}`}>
+							<Icon name="link" size={14} className="muted" />
+							<span className="tag">{d.from}</span>
+							<span aria-hidden="true">→</span>
+							<span className="sr-only">to</span>
+							<span className="tag">{d.to}</span>
+							{d.via ? (
+								<>
+									<span className="muted">via</span>
+									<span className="fn mono">{d.via}</span>
+								</>
+							) : null}
+							{d.implied ? (
+								<span className="sum-impl">{dependencyNote(d)}</span>
+							) : (
+								<span
+									className="chip"
+									{...tipImg(
+										"recorded, not declared",
+										"Recorded from the files the modules touched: the plan neither declares nor orders it",
+									)}
+								>
+									not declared
+								</span>
+							)}
+						</li>
+					))}
+				</ul>
+			) : null}
+			<p className="sum-decl">
+				{summary.declared.length
+					? `Declared in the plan: ${summary.declared.map(([a, b]) => `${a} → ${b}`).join(" · ")}`
+					: "The plan declared no dependencies"}
+			</p>
+		</section>
+	);
+}
+
+/**
+ * The Now bar's way back to a run's summary once it ended, where the controls were, in both views:
+ * Modules shows the summary card in the card's place (from any module's card); Log goes to the end
+ * summary below the rows. It carries the card title's terminus glyph, a mark nothing else uses; on a
+ * phone the glyph alone (the name stays for screen readers).
+ */
+export function SummaryButton({ panel, ui }: PanelProps) {
+	if (!panel.summary || ui.s.view === "raw") return null;
+	return (
+		<div className="ctls">
+			<button
+				type="button"
+				className="btn sm sumbtn"
+				data-k="sumbtn"
+				data-tip={ui.s.view === "modules" ? "Show the run summary" : "Go to the run summary at the end of the log"}
+				onClick={ui.showSummary}
+			>
+				<Glyph status="end" size={14} />
+				<span className="sumbtn-t">Run summary</span>
+			</button>
+		</div>
+	);
 }

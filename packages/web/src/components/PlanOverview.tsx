@@ -268,5 +268,3 @@ function Row({
 		</li>
 	);
 }
-
-export { GoalEditor } from "./GoalDetails.tsx";

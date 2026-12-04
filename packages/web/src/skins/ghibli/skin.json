@@ -1,0 +1,11 @@
+{
+	"label": "Ghibli",
+	"blurb": "Painted sky, cream paper, rolling hills",
+	"order": 1,
+	"fonts": "https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&family=M+PLUS+1+Code:wght@400;500;600&display=swap",
+	"preview": {
+		"dark": ["#1a2636", "#24303e", "#f3e7cd", "#7cc4c0", "#e8a87c"],
+		"light": ["#f2e5c4", "#faf1da", "#5a4a3a", "#3a8590", "#eaa877"]
+	},
+	"motif": "hills"
+}

@@ -6,16 +6,19 @@
  *   GET  /api/runs                live and recorded runs
  *   POST /api/runs                StartRunRequest { taskId, variant?, agent?, pauseAfterPlan? } → start a live run
  *   GET  /api/runs/:id/trace      full trace (for replay)
+ *   POST /api/study/log           StudyEntry → one line in <studyDir>/<pid>.jsonl (study-log.ts)
  *   WS   /ws                      ClientMessage in, ServerMessage out
  */
 
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { isAbsolute, relative } from "node:path";
 import type { ClientMessage, ServerInfo, ServerMessage } from "@vcm/protocol";
 import { type WebSocket, WebSocketServer } from "ws";
 import { config, prepareAgentEnvironment } from "./config.ts";
 import { demoSessionFactory } from "./demo-agent.ts";
 import { RunManager } from "./manager.ts";
 import { piSessionFactory } from "./session.ts";
+import { studyLogHandler } from "./study-log.ts";
 
 prepareAgentEnvironment();
 if (config.provider === "openrouter" && !process.env.OPENROUTER_API_KEY) {
@@ -36,6 +39,12 @@ async function readBody(req: IncomingMessage): Promise<any> {
 	const chunks: Buffer[] = [];
 	for await (const chunk of req) chunks.push(chunk as Buffer);
 	return chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
+}
+
+const studyLog = studyLogHandler(config.studyDir);
+const inRepo = relative(config.repoRoot, config.studyDir);
+if (!inRepo.startsWith("..") && !isAbsolute(inRepo)) {
+	console.warn(`[vcm] VCM_STUDY_DIR (${config.studyDir}) is inside the repository: keep participant data out of git.`);
 }
 
 const server = createServer(async (req, res) => {
@@ -61,6 +70,7 @@ const server = createServer(async (req, res) => {
 			});
 			return json(res, 201, run.summary());
 		}
+		if (req.method === "POST" && url.pathname === "/api/study/log") return await studyLog(req, res);
 		const trace = /^\/api\/runs\/([^/]+)\/trace$/.exec(url.pathname);
 		if (req.method === "GET" && trace?.[1]) return json(res, 200, manager.trace(decodeURIComponent(trace[1])));
 		json(res, 404, { error: "not found" });
@@ -111,5 +121,5 @@ wss.on("connection", (socket: WebSocket) => {
 
 server.listen(config.port, () => {
 	console.log(`[vcm] server on http://localhost:${config.port}  model=${config.provider}/${config.model}`);
-	console.log(`[vcm] tasks from ${config.tasksDir}; runs in ${config.runsDir}`);
+	console.log(`[vcm] tasks from ${config.tasksDir}; runs in ${config.runsDir}; study logs in ${config.studyDir}`);
 });

@@ -21,11 +21,13 @@ import {
 	shownLabel,
 	shownStatus,
 } from "../model/panel.ts";
+import { useSkinEpoch } from "../skins/index.ts";
 import { editorOn, type PanelProps, redoTarget, type Ui } from "../state/ui.ts";
 import { announce } from "../ui/announce.tsx";
 import { Icon, type IconName } from "../ui/icons.tsx";
 import { EASE, play } from "../ui/motion.ts";
 import { Glyph, Octagon, tipImg } from "../ui/primitives.tsx";
+import { SummaryButton } from "./ModuleCard.tsx";
 
 /** Props of NowBar: the shared PanelProps (the view comes from `ui.s.view`). */
 export type NowBarProps = PanelProps;
@@ -44,6 +46,7 @@ export function NowBar({ panel, ui }: NowBarProps) {
 
 	useStopModal(pop === "stop", stopPopRef);
 	useFocusClose(ui, noteCtlRef, flagCtlRef);
+	useKeepPopInView(pop, nowRef);
 	useAnnounceState(panel);
 	useStateChange(
 		nowRef,
@@ -182,7 +185,9 @@ export function NowBar({ panel, ui }: NowBarProps) {
 						<span className="vsep" aria-hidden="true" />
 						<StopControl panel={panel} ui={ui} labelled={false} popRef={stopPopRef} />
 					</div>
-				) : null}
+				) : (
+					<SummaryButton panel={panel} ui={ui} />
+				)}
 			</>
 		);
 	}
@@ -209,6 +214,8 @@ export function NowBar({ panel, ui }: NowBarProps) {
 function useStateChange(nowRef: RefObject<HTMLElement | null>, key: string) {
 	const last = useRef(key);
 	const height = useRef<number | null>(null);
+	// a skin change re-renders, so the effect below keeps the bar's height current without animating
+	useSkinEpoch();
 	useLayoutEffect(() => {
 		const bar = nowRef.current;
 		if (!bar) return;
@@ -634,6 +641,36 @@ function useStopModal(open: boolean, popRef: RefObject<HTMLDivElement | null>): 
 			for (const el of inert) el.inert = false;
 		};
 	});
+}
+
+/** How close an anchored popover may come to the window's edge (the narrow layout's gutter). */
+const POP_GUTTER = 16;
+
+/**
+ * An open popover hangs from its trigger's right edge (base.css `.pop`), so a trigger near the left
+ * of the bar (the flag pill on a finished run) would push it off-screen: shift it back inside the
+ * window by what overflows. It moves through `right`, not a transform, because final.css turns
+ * `translate` off under reduced motion. The narrow layout pins popovers with `position: fixed`
+ * (final.css), so only an absolute one is moved.
+ */
+function useKeepPopInView(pop: string | null | undefined, nowRef: RefObject<HTMLElement | null>): void {
+	useLayoutEffect(() => {
+		const el = pop ? nowRef.current?.querySelector<HTMLElement>(".pop") : null;
+		if (!el) return;
+		const fit = () => {
+			el.style.removeProperty("right");
+			if (getComputedStyle(el).position !== "absolute") return;
+			// the layout box, which a skin's entrance (a scale on the first frame) does not shrink
+			const parent = el.offsetParent;
+			const left = (parent ? parent.getBoundingClientRect().left + parent.clientLeft : 0) + el.offsetLeft;
+			const right = left + el.offsetWidth;
+			const over = Math.max(0, POP_GUTTER - left) - Math.max(0, right - (window.innerWidth - POP_GUTTER));
+			if (over) el.style.right = `${-over}px`;
+		};
+		fit();
+		window.addEventListener("resize", fit);
+		return () => window.removeEventListener("resize", fit);
+	}, [pop, nowRef]);
 }
 
 /**

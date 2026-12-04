@@ -37,6 +37,15 @@ describe("3D workflow projection", () => {
 		expect(graph.links).toHaveLength(4);
 		expect(graph.links[2]).toMatchObject({ source: "M1.1", target: "leaf-a", kind: "tree" });
 	});
+	it("uses ended-run roll-ups consistently with the overview and goal card", () => {
+		const finishedRows = rows.map((row) => ({
+			...row,
+			status: row.id === "M1.1.1" ? ("verified" as const) : ("pending" as const),
+		}));
+		expect(buildWorkflowGraph3D(tree, finishedRows, []).nodes[0]?.status).toBe("working");
+		expect(buildWorkflowGraph3D(tree, finishedRows, [], false, true).nodes[0]?.status).toBe("stopped");
+	});
+
 	it("maps execution dependencies to goal IDs and ignores duplicate, unknown and self links", () => {
 		const edges: [string, string][] = [
 			["M1.1.1", "M2"],

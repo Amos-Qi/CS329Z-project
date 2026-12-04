@@ -10,19 +10,6 @@ export function goalTrail(root: PlanGoalNode, id: string): PlanGoalNode[] | unde
 	return undefined;
 }
 
-/** One container per selected depth, always starting with the request and its direct children. */
-export function goalLevels(root: PlanGoalNode, path: readonly string[]): PlanGoalNode[] {
-	const levels = [root];
-	let parent = root;
-	for (const id of path) {
-		const child = parent.children.find((node) => node.id === id);
-		if (!child?.children.length) break;
-		levels.push(child);
-		parent = child;
-	}
-	return levels;
-}
-
 export function goalLeaves(node: PlanGoalNode): string[] {
 	return node.moduleId ? [node.moduleId] : node.children.flatMap(goalLeaves);
 }

@@ -1,22 +1,27 @@
 /**
- * Home (no run selected): start a run (task, variant, agent, "Pause after plan") and the list of
- * runs (live first) to open for replay. Loads its own data through `api`. Few words, same visual
- * system (`.home`, `.hero`, `.hcard`, `.hrow`, `.rl`/`.rlb` in styles/base.css); the hero's art is
- * the skin's decoration (vaporwave draws a sunset in it), hidden from assistive tech.
+ * Home (no run selected): start a run (task, variant, agent, "Pause after plan"), the list of runs
+ * (live first) to open for replay, and the skin chooser (SkinPicker; left out in study mode, which pins
+ * the skin). Loads its own data through `api`. Few words, same visual system (`.home`, `.hero`,
+ * `.hcard`, `.hrow`, `.rl`/`.rlb`, `.sk-l`/`.skb` in styles/base.css); the hero's art is the skin's
+ * decoration (vaporwave draws a sunset in it), hidden from assistive tech.
  */
 
 import type { AgentKind, RunSummary, ServerInfo, TaskSummary } from "@vcm/protocol";
 import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api.ts";
 import type { GlyphStatus } from "../model/panel.ts";
+import { useSkin } from "../skins/index.ts";
 import { toast } from "../ui/announce.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { Glyph } from "../ui/primitives.tsx";
+import { SkinPicker } from "./SkinPicker.tsx";
 
 /** Props of Home. */
 export interface HomeProps {
 	/** Open a run (after starting one, or picking one from the list). */
 	onOpen: (runId: string) => void;
+	/** Study mode (`&study=1`): the skin is pinned, so the chooser is left out. */
+	study?: boolean;
 }
 
 /** How often the runs list refreshes while Home is open (live runs move on, new ones appear). */
@@ -61,7 +66,7 @@ function message(error: unknown): string {
 }
 
 /** `<main class="home">`. */
-export function Home({ onOpen }: HomeProps) {
+export function Home({ onOpen, study = false }: HomeProps) {
 	const [tasks, setTasks] = useState<TaskSummary[]>([]);
 	const [info, setInfo] = useState<ServerInfo>();
 	const [runs, setRuns] = useState<RunSummary[]>();
@@ -70,6 +75,14 @@ export function Home({ onOpen }: HomeProps) {
 	const [agent, setAgent] = useState<AgentKind>();
 	const [pause, setPause] = useState<boolean>();
 	const [starting, setStarting] = useState(false);
+	// once the skin changes while Home is open (its chooser, or the harness bar's switch), the page
+	// changes look in place: `settled` stops the entrances, for good (back on the skin Home opened with,
+	// they would replay). useSkin() re-renders in the same task as the switch, and the update below
+	// re-runs this render before it commits, so the new skin's cards never start them.
+	const skin = useSkin();
+	const [openedWith] = useState(skin);
+	const [settled, setSettled] = useState(false);
+	if (!settled && skin !== openedWith) setSettled(true);
 
 	useEffect(() => {
 		let alive = true;
@@ -128,7 +141,7 @@ export function Home({ onOpen }: HomeProps) {
 	};
 
 	return (
-		<main id="main" className="home">
+		<main id="main" className={settled ? "home settled" : "home"}>
 			<header className="hero">
 				{/* decoration only: the sunset and the moving grid floor */}
 				<div className="hero-art" aria-hidden="true">
@@ -215,6 +228,9 @@ export function Home({ onOpen }: HomeProps) {
 					<div className="empty">No runs yet</div>
 				) : null}
 			</section>
+			{/* a preference, so after the page's own ways in: starting a run and opening one (the runs stay on
+			    the first screen of a laptop) */}
+			{study ? null : <SkinPicker />}
 		</main>
 	);
 }

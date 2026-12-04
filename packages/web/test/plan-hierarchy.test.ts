@@ -8,7 +8,7 @@ import { Metro } from "../src/components/Metro.tsx";
 import { Work } from "../src/components/ModuleCard.tsx";
 import { PlanOverview } from "../src/components/PlanOverview.tsx";
 import { NO_CONTROLS } from "../src/controls.ts";
-import { goalLevels, topGoalId, topLevelPlan } from "../src/model/goal-navigation.ts";
+import { topGoalId, topLevelPlan } from "../src/model/goal-navigation.ts";
 import { buildPanel, type PlanGoalView, PRE } from "../src/model/panel.ts";
 import { initialUi, type Ui, UiStore } from "../src/state/ui.ts";
 
@@ -232,7 +232,6 @@ describe("hierarchical plan overview", () => {
 		expect(store.state.sel).toBe("root");
 		store.openGoal("M2");
 		expect(store.state.sel).toBe("M2");
-		expect(goalLevels(nested, ["missing", "M1"])).toEqual([nested]);
 	});
 
 	it("resets open folders when the plan version changes", () => {
@@ -420,6 +419,19 @@ describe("the log's plan row (read-only goal tree)", () => {
 		expect(flat).not.toContain("gtree");
 		expect(flat).not.toContain("rolled up");
 		expect(flat.match(/Implement M\d/g)).toEqual(["Implement M1", "Implement M2", "Implement M3"]);
+	});
+
+	it("retains main's end summary alongside the feature branch's goal tree and contracts", () => {
+		const html = renderLog(logPanel(logTree(), true));
+		expect(html).toContain('aria-label="Goal tree"');
+		expect(html).toContain('aria-label="Stopped, rolled up from M1 and M2"');
+		expect(html).toContain("Expected outputs: board.js, keys.js");
+		expect(html).toContain('id="lsumH"');
+		expect(html).toContain('id="lsumMods"');
+		expect(html).toContain('id="lsumIv"');
+		expect(html).toContain('class="lsum"');
+		expect(html.indexOf('class="lsum"')).toBeGreaterThan(html.indexOf('id="logList"'));
+		expect(html).not.toContain("goal-change");
 	});
 
 	it("gives statuses only to the current plan's tree, so a plan a re-plan replaced misreports nothing", () => {

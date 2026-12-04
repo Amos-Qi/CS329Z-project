@@ -5,15 +5,16 @@
  * row, Correct on the running module's rows, Redo from Mk on the start/finish rows of current
  * attempts, with the Editor / RedoPanel inline under the row they are anchored to. Port of the
  * mockup's renderLog(), logRows(), rowActions() and logDetail(), driven by panel.events.
- * No per-module aggregates (docs/design.md §6.2, §6.3): every detail is the data of its own event,
- * except that a plan with a goal tree shows it on its plan row, read-only (goal edit is a Modules-only
- * live control), and the current plan's tree carries the statuses the Modules view shows for it.
+ * Plan rows show a read-only goal tree and the current plan's rolled-up statuses (docs/design.md
+ * §6.2–§6.3). The end of a run also shows the same outcome, module results, interventions,
+ * dependencies, flags, and files as the Modules view, using the log's own rows.
  */
 
-import type { ModuleId } from "@vcm/protocol";
+import type { Flag, ModuleId } from "@vcm/protocol";
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
-import { joinAnd } from "../model/format.ts";
+import { joinAnd, plural } from "../model/format.ts";
 import {
+	type GlyphStatus,
 	type LogDetail,
 	type LogEvent,
 	type ModView,
@@ -22,12 +23,22 @@ import {
 	type PlanItem,
 	PRE,
 	STATUS_LABEL,
+	type SummaryView,
 } from "../model/panel.ts";
 import { defaultRow, type EditorKind, LOG_TYPES, type PanelProps, type Ui, visibleEvents } from "../state/ui.ts";
-import { Icon } from "../ui/icons.tsx";
+import { Icon, type IconName } from "../ui/icons.tsx";
 import { DiffBar, Glyph, Pips, tipImg } from "../ui/primitives.tsx";
 import { Editor, RedoPanel } from "./Editors.tsx";
-import { CriteriaList, StepDetail, TextDetail, VersionList } from "./ModuleCard.tsx";
+import {
+	CriteriaFacts,
+	CriteriaList,
+	dependencyNote,
+	interventionText,
+	OutcomeParts,
+	StepDetail,
+	TextDetail,
+	VersionList,
+} from "./ModuleCard.tsx";
 
 /** Props of LogView: the shared PanelProps. */
 export type LogViewProps = PanelProps;
@@ -176,6 +187,7 @@ export function LogView({ panel, ui }: LogViewProps) {
 					</li>
 				)}
 			</ol>
+			{panel.summary ? <LogSummary panel={panel} ui={ui} summary={panel.summary} /> : null}
 		</section>
 	);
 }
@@ -538,6 +550,328 @@ function GoalNode({ node, items }: { node: PlanGoalView; items: Map<ModuleId, Pl
 	);
 }
 
+// ---- end summary -------------------------------------------------------------------------------
+
+/** One end-summary row: the log row's cells (time, tag, icon or glyph, one line, badges) and an optional detail. */
+interface SumRowData {
+	/** Row id for the expanded state (`lexp`) and focus (`lr-<id>`): `sum:…`, never a trace row's id. */
+	id: string;
+	t: string;
+	mod: string;
+	icon?: IconName;
+	glyph?: GlyphStatus;
+	text: string;
+	/** What the row's line shows, when it is more than `text` (the outcome's parts). */
+	line?: ReactNode;
+	/** Accessible name when the cells alone would not read well (it says `flagged` itself). */
+	label?: string;
+	badges?: ReactNode;
+	/** What the row expands into, if anything. */
+	detail?: ReactNode;
+	flags?: string[];
+	/** A module, file or audit row: its module's events are one filter away (the log's way down into its steps). */
+	filter?: string;
+	/** A flag row: the flagged events are one filter away. */
+	flag?: Flag;
+}
+
+/**
+ * The end of the run, in the log's own rows, with the same facts as the Modules view's summary card:
+ * the outcome line and one row per module (its outcome in words, the criteria marks, tests, attempts
+ * and your interventions as badges; it expands into its done-when results), every intervention in time
+ * order (expanding into your note), the recorded dependencies the plan did not declare, the flags and
+ * what the audit found, and the whole-run files. A module, file or audit row filters the log down to
+ * its events; a flag row to the flagged ones.
+ */
+function LogSummary({ panel, ui, summary }: { panel: Panel; ui: Ui; summary: SummaryView }) {
+	const end: GlyphStatus = summary.status === "aborted" ? "stopped" : summary.status === "error" ? "failed" : "end";
+	const outcome: SumRowData = {
+		id: "sum:out",
+		t: summary.runClock,
+		mod: "run",
+		glyph: end,
+		text: summary.outcome,
+		line: <OutcomeParts parts={summary.outcomeParts} />,
+	};
+	const modules = summary.modules.map((m): SumRowData => {
+		const card = panel.byId[m.id];
+		return {
+			id: `sum:m:${m.id}`,
+			t: m.end ?? "",
+			mod: m.id,
+			glyph: m.status,
+			text: `${m.title} · ${m.words}`,
+			label: [`${m.end ? `${m.end}, ` : ""}${m.label}`, m.desc].filter(Boolean).join(". "),
+			// attempts and your interventions first, so the criteria and the tests (right-aligned) keep one
+			// column down the modules
+			badges: (
+				<>
+					{m.attempts > 1 ? <span className="mono sum-att">{m.attempts} attempts</span> : null}
+					{m.interventions ? (
+						<span className="sum-by">
+							<Icon name="user" size={12} />
+							<span className="mono">{m.interventions}</span>
+						</span>
+					) : null}
+					<CriteriaFacts criteria={m.criteria} />
+					{m.tests ? <Pips pass={m.tests.pass} fail={m.tests.fail} /> : null}
+				</>
+			),
+			detail:
+				card?.criteria.length && m.outcome !== "replaced" ? (
+					<CriteriaList criteria={card.criteria} tests={card.tests} />
+				) : undefined,
+			flags: card?.flags.map((f) => f.text),
+			filter: m.id,
+		};
+	});
+	const interventions = summary.interventions.map(
+		(iv): SumRowData => ({
+			id: `sum:i:${iv.id}`,
+			t: iv.t,
+			mod: iv.moduleId ?? "run",
+			icon: iv.icon,
+			text: interventionText(iv),
+			badges: iv.undelivered ? <span className="sum-nd">not delivered</span> : null,
+			detail: iv.note ? <TextDetail icon="user" head={`${iv.what} · by you`} text={iv.note} /> : undefined,
+		}),
+	);
+	const deps = summary.dependencies.map(
+		(d): SumRowData => ({
+			id: `sum:d:${d.from}:${d.to}`,
+			t: "",
+			mod: d.to,
+			icon: "link",
+			text: `${d.from} → ${d.to}${d.via ? ` via ${d.via}` : ""} · ${d.implied ? dependencyNote(d) : "recorded, not declared"}`,
+			label: `${d.from} to ${d.to}${d.via ? ` via ${d.via}` : ""}, ${d.implied ? dependencyNote(d) : "recorded, not declared"}`,
+		}),
+	);
+	if (deps.length) {
+		deps.push({
+			id: "sum:d:declared",
+			t: "",
+			mod: "plan",
+			icon: "plan",
+			text: summary.declared.length
+				? `Declared in the plan: ${summary.declared.map(([a, b]) => `${a} → ${b}`).join(" · ")}`
+				: "The plan declared no dependencies",
+		});
+	}
+	const findings = auditRows(panel, summary);
+	const files = summary.files.map((f): SumRowData => {
+		const last = f.by.at(-1) ?? PRE;
+		const by = f.by.map((b) => (b === PRE ? panel.pre.title : b));
+		return {
+			id: `sum:f:${f.path}`,
+			t: "",
+			mod: last,
+			icon: "file",
+			text: f.path,
+			label: `${f.path}, +${f.add} −${f.del} lines, changed by ${joinAnd(by)}`,
+			badges: (
+				<>
+					{f.by.length > 1
+						? f.by.slice(0, -1).map((b) => (
+								<span key={b} className="tag">
+									{b}
+								</span>
+							))
+						: null}
+					<DiffBar add={f.add} del={f.del} nums="align" />
+				</>
+			),
+			filter: last,
+		};
+	});
+	const flagCount = summary.flags.length;
+	const findingsHead = flagCount ? (findings.length > flagCount ? "Flags and audit" : "Flags") : "Audit";
+	return (
+		<section className="lsum" aria-labelledby="lsumH">
+			<header className="ch lsum-h">
+				<Glyph status={end} size={24} />
+				<h2 id="lsumH" tabIndex={-1} data-k="lsum">
+					Run summary
+				</h2>
+				{end === "end" ? null : <span className="sr-only">, {end === "stopped" ? "stopped" : "failed"}</span>}
+			</header>
+			<ol className="ll" aria-label="Outcome">
+				<SumRow r={outcome} ui={ui} />
+			</ol>
+			{modules.length ? <SumGroup id="lsumMods" head="Modules" rows={modules} ui={ui} /> : null}
+			<SumGroup
+				id="lsumIv"
+				head="Interventions"
+				count={interventions.length}
+				rows={interventions}
+				empty={
+					<li className="lempty">
+						<Icon name="user" size={16} />
+						<span>No interventions</span>
+					</li>
+				}
+				ui={ui}
+			/>
+			{deps.length ? <SumGroup id="lsumDep" head="Dependencies" rows={deps} ui={ui} /> : null}
+			{findings.length ? (
+				<SumGroup id="lsumFlag" head={findingsHead} count={flagCount || undefined} rows={findings} ui={ui} />
+			) : null}
+			{files.length ? <SumGroup id="lsumFiles" head="Files" count={files.length} rows={files} ui={ui} /> : null}
+		</section>
+	);
+}
+
+/** One group of the end summary: its heading (and count), then its rows in a `.ll` list. */
+function SumGroup({
+	id,
+	head,
+	count,
+	rows,
+	empty,
+	ui,
+}: {
+	id: string;
+	head: string;
+	count?: number;
+	rows: SumRowData[];
+	empty?: ReactNode;
+	ui: Ui;
+}) {
+	return (
+		<>
+			<h3 className="lab" id={id}>
+				{head}
+				{count ? <span className="mono">{count}</span> : null}
+			</h3>
+			<ol className="ll" aria-labelledby={id}>
+				{rows.length ? rows.map((r) => <SumRow key={r.id} r={r} ui={ui} />) : empty}
+			</ol>
+		</>
+	);
+}
+
+/**
+ * The flags and the audit's findings as end-summary rows (the card's SummaryFoot): each flag (a row
+ * action shows the flagged events), actions outside modules after the plan, changes a command made,
+ * actions missing from the trace.
+ */
+function auditRows(panel: Panel, summary: SummaryView): SumRowData[] {
+	const rows: SumRowData[] = summary.flags.map((f) => ({
+		id: `sum:fl:${f.id}`,
+		t: "",
+		mod: f.moduleId ?? "run",
+		icon: "flag",
+		text: f.text,
+		flag: f,
+	}));
+	const outside = panel.pre.actions.filter((a) => a.where && a.where !== "before plan").length;
+	if (outside) {
+		rows.push({
+			id: "sum:a:outside",
+			t: "",
+			mod: PRE,
+			glyph: "pre",
+			text: `${plural(outside, "action")} outside modules`,
+			filter: PRE,
+		});
+	}
+	const audit = summary.audit;
+	if (audit?.unattributed.length) {
+		const n = audit.unattributed.length;
+		rows.push({
+			id: "sum:a:unattributed",
+			t: "",
+			mod: "run",
+			icon: "term",
+			text: `${n} ${n === 1 ? "unattributed change" : "unattributed changes"}`,
+			detail: (
+				<TextDetail
+					icon="term"
+					head="audit · changed by a command"
+					text={audit.unattributed.map((c) => `${c.path}${c.attemptId ? ` (${c.attemptId})` : ""}`).join("\n")}
+				/>
+			),
+		});
+	}
+	if (audit?.missing) {
+		rows.push({
+			id: "sum:a:missing",
+			t: "",
+			mod: "run",
+			icon: "x",
+			text: `${plural(audit.missing, "action")} missing from the trace`,
+		});
+	}
+	return rows;
+}
+
+/** `li.lr` of the end summary, drawn like a trace row (RowButton) and expanding the same way. */
+function SumRow({ r, ui }: { r: SumRowData; ui: Ui }) {
+	const open = !!r.detail && ui.s.lexp === r.id;
+	const flagged = !!r.flags?.length;
+	const cls = ["lr", open ? "open" : "", ui.s.lcur === r.id ? "cur" : ""].filter(Boolean).join(" ");
+	return (
+		<li className={cls}>
+			<div className="lrh">
+				<button
+					type="button"
+					className="lrb"
+					data-k={`lr-${r.id}`}
+					aria-expanded={r.detail ? open : undefined}
+					aria-label={r.label}
+					data-tip={flagged ? r.flags?.join(" · ") : undefined}
+					onClick={() => ui.toggleRow(r.id)}
+				>
+					<span className="tm">{r.t}</span>
+					<span className="tag">{r.mod}</span>
+					{r.glyph ? (
+						<Glyph status={r.glyph} size={16} />
+					) : (
+						<Icon name={r.icon ?? "list"} className={r.flag ? "ic fl" : "ic"} />
+					)}
+					<span className="sm2">
+						{r.line ?? r.text}
+						{flagged ? <span className="sr-only">, flagged</span> : null}
+					</span>
+					<span className="bdg">
+						{r.badges}
+						{flagged ? (
+							<span className="lflag" aria-hidden="true">
+								<Icon name="flag" size={14} />
+							</span>
+						) : null}
+					</span>
+				</button>
+				<div className="lra">
+					{r.filter ? (
+						<button
+							type="button"
+							className="btn sm"
+							data-k={`la-${r.id}`}
+							data-tip={`Only ${r.filter}’s events in the log (the module filter)`}
+							onClick={() => ui.lfMod(r.filter as string)}
+						>
+							<Icon name="search" size={14} />
+							Show {r.filter} events
+						</button>
+					) : r.flag ? (
+						<button
+							type="button"
+							className="btn sm"
+							data-k={`la-${r.id}`}
+							data-tip="Only flagged events in the log (the Flagged filter)"
+							onClick={() => ui.flagGo(r.flag as Flag)}
+						>
+							<Icon name="flag" size={14} />
+							Show flagged events
+						</button>
+					) : null}
+				</div>
+			</div>
+			{open ? <div className="lrd">{r.detail}</div> : null}
+		</li>
+	);
+}
+
 /** Whether the page is scrolled to its end. */
 function atPageEnd(): boolean {
 	const root = document.documentElement;
@@ -547,12 +881,14 @@ function atPageEnd(): boolean {
 /**
  * The log opens at its newest row while the agent is live (once the server confirms it holds the
  * agent; a run that had ended when it loaded opens at the top), then follows new rows as long as you
- * stay at the end. Never while an editor is open: it would scroll away from what you type.
+ * stay at the end, also to the end summary when the run ends while you follow it. Never while an editor
+ * is open: it would scroll away from what you type.
  */
 function useTail(panel: Panel, editing: boolean): void {
 	const atEnd = useRef(true);
 	const seen = useRef(0);
 	const opened = useRef(false);
+	const wasLive = useRef(false);
 	useEffect(() => {
 		const onScroll = () => {
 			atEnd.current = atPageEnd();
@@ -572,7 +908,8 @@ function useTail(panel: Panel, editing: boolean): void {
 				tail = true;
 				opened.current = true;
 			} else if (rows > 0 && !going) opened.current = true;
-		} else tail = grew && atEnd.current && panel.live;
+		} else tail = grew && atEnd.current && (panel.live || (wasLive.current && !!panel.summary));
+		wasLive.current = panel.live;
 		if (tail && !editing) window.scrollTo(0, document.documentElement.scrollHeight);
 		atEnd.current = atPageEnd();
 	});

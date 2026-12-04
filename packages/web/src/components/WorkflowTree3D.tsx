@@ -4,6 +4,7 @@ import type { ConfigOptions, ForceGraph3DInstance, LinkObject, NodeObject } from
 import { useEffect, useRef, useState } from "react";
 import { goalRow } from "../model/goal-navigation.ts";
 import { type OverviewRow, STATUS_LABEL, type StationStatus } from "../model/panel.ts";
+import { useSkinEpoch } from "../skins/index.ts";
 import type { PanelProps } from "../state/ui.ts";
 import { reducedMotion, useMotionOff } from "../ui/motion.ts";
 
@@ -31,6 +32,7 @@ export function buildWorkflowGraph3D(
 	rows: OverviewRow[],
 	edges: readonly (readonly [string, string])[],
 	dependencies = false,
+	ended = false,
 ): WorkflowGraph3D {
 	const nodes: WorkflowNode3D[] = [];
 	const links: WorkflowLink3D[] = [];
@@ -45,7 +47,7 @@ export function buildWorkflowGraph3D(
 			description: goal.description,
 			selectionId: goal.moduleId ?? goal.id,
 			depth,
-			status: goalRow(goal, byId).status,
+			status: goalRow(goal, byId, ended).status,
 			x: Math.cos(index * 2.39996) * radius,
 			y: -depth * 80,
 			z: Math.sin(index * 2.39996) * radius,
@@ -87,13 +89,14 @@ export function WorkflowTree3D({
 	const [graph, setGraph] = useState<Graph | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const motionOff = useMotionOff();
+	const skinEpoch = useSkinEpoch();
 	const host = useRef<HTMLDivElement>(null);
 	const select = useRef(ui.openGoal);
 	select.current = ui.openGoal;
 	const root = panel.overview?.tree;
 	const available = !!root;
 	const data = root
-		? buildWorkflowGraph3D(root, panel.overview?.rows ?? [], panel.edges, dependencies)
+		? buildWorkflowGraph3D(root, panel.overview?.rows ?? [], panel.edges, dependencies, !!panel.summary)
 		: { nodes: [], links: [] };
 	// Panel timestamps change frequently. Only update the simulation when semantic graph data changes.
 	const serialized = JSON.stringify(data);
@@ -185,6 +188,7 @@ export function WorkflowTree3D({
 		graph.warmupTicks(frozen ? 0 : reducedMotion() ? 100 : 20).graphData(next);
 	}, [graph, open, serialized, frozen]);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: skinEpoch signals externally applied CSS token changes.
 	useEffect(() => {
 		if (!graph || !open) return;
 		const styles = getComputedStyle(document.documentElement);
@@ -205,7 +209,7 @@ export function WorkflowTree3D({
 			.nodeVal((node) => (node.selectionId === ui.s.sel ? 12 : node.depth === 0 ? 10 : 4))
 			.linkColor((link) => (link.kind === "dependency" ? token("--act", "#38bdf8") : token("--muted-fg", "#9ca3af")))
 			.linkWidth((link) => (link.kind === "dependency" ? 0.8 : 1.3));
-	}, [graph, open, ui.s.sel, ui.s.theme]);
+	}, [graph, open, ui.s.sel, ui.s.theme, skinEpoch]);
 
 	useEffect(() => {
 		if (graph && open) graph.cooldownTicks(frozen || motionOff || reducedMotion() ? 0 : 100).d3ReheatSimulation();

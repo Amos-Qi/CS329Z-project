@@ -80,7 +80,8 @@ for a live demo. It is a small policy over the conversation, so it reacts to the
 `misleading-doc` it truncates cents in M3 and claims done without a passing test (1 flag); a redo of M3, a
 "Change M3 first" or a correction that asks for rounding half up fixes it, and the grade turns to PASS. The
 harness bar at the bottom (researcher chrome, not part of either condition) switches Modules / Log / Raw,
-the theme, and scrubs any run for replay. `?view=log&study=1` fixes the condition for a participant.
+the theme, and scrubs any run for replay. `?view=log&study=1` fixes the condition for a participant;
+study mode is described in [study/README.md](study/README.md#study-mode).
 
 For a live run with a real model, pick `snake-game` (a browser Snake game with a small Node.js server,
 built from a near-empty repo) and the configured OpenRouter model; it needs `OPENROUTER_API_KEY` in `.env`.

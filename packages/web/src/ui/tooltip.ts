@@ -7,14 +7,15 @@
  *
  * Rules kept from the mockup (WCAG 1.4.13): a hover tip survives the trip from its trigger onto the
  * tip itself; a focus tip never takes the pointer; an open popover's trigger (`aria-expanded="true"`)
- * shows no tip; evidence tabs (`role="tab"`) show their tip above; `data-tip="legend"` shows the
- * activity-tick legend.
+ * shows no tip; evidence tabs (`role="tab"`) and elements marked `data-tip-above` show their tip
+ * above; `data-tip="legend"` shows the activity-tick legend.
  */
 
 import { reducedMotion } from "./motion.ts";
 
 const NOW = "#now";
 const HARNESS = "#harness";
+const STUDY = "#study";
 
 let tip: HTMLElement | null = null;
 let tipEl: Element | null = null;
@@ -48,7 +49,7 @@ function tipNode(): HTMLElement {
 	return el;
 }
 
-/** Shows the tooltip of `el` (its `data-tip`), positioned below it (above for tabs), clamped to the viewport. */
+/** Shows the tooltip of `el` (its `data-tip`), positioned below it (above for tabs and `data-tip-above`), clamped to the viewport. */
 export function showTip(el: Element, src: "hover" | "focus"): void {
 	const text = el.getAttribute("data-tip");
 	if (!text || el.getAttribute("aria-expanded") === "true") {
@@ -65,7 +66,7 @@ export function showTip(el: Element, src: "hover" | "focus"): void {
 	const r = el.getBoundingClientRect();
 	const tw = node.offsetWidth;
 	const th = node.offsetHeight;
-	const above = el.getAttribute("role") === "tab";
+	const above = el.getAttribute("role") === "tab" || el.hasAttribute("data-tip-above");
 	let top = above ? r.top - th - 8 : r.bottom + 8;
 	if (above && top < 8) top = r.bottom + 8;
 	if (!above && top + th > innerHeight - 8) top = r.top - th - 8;
@@ -118,9 +119,21 @@ let barObserver: ResizeObserver | undefined;
 let observed = new WeakSet<Element>();
 
 /**
- * Sets `--now-h` and `--harness-h` from the bars' sizes, so scroll-padding keeps focus clear of both
- * bars. Call it after renders that can change the bars (the app root's layout effect); once
- * installTooltips() ran, size changes of either bar also update it.
+ * The top of the bars fixed along the window's bottom (the harness bar, and the study strip under it),
+ * or the window's bottom without them: on a short window they sit in the page instead (final.css).
+ */
+function bottomBarsTop(): number {
+	let top = innerHeight;
+	for (const el of document.querySelectorAll<HTMLElement>(`${HARNESS}, ${STUDY}`))
+		if (getComputedStyle(el).position === "fixed") top = Math.min(top, el.getBoundingClientRect().top);
+	return top;
+}
+
+/**
+ * Sets `--now-h` and `--harness-h` (the height the fixed bars take along the bottom) from the bars'
+ * sizes, so scroll-padding keeps focus clear of both bars. Call it after renders that can change the
+ * bars (the app root's layout effect); once installTooltips() ran, size changes of either bar also
+ * update it.
  */
 export function setBarVars(): void {
 	const root = document.documentElement.style;
@@ -133,19 +146,17 @@ export function setBarVars(): void {
 		}
 	}
 	root.setProperty("--now-h", `${now?.offsetHeight ?? 0}px`);
-	root.setProperty(
-		"--harness-h",
-		`${harness ? Math.max(0, Math.round(innerHeight - harness.getBoundingClientRect().top)) : 0}px`,
-	);
+	root.setProperty("--harness-h", `${Math.max(0, Math.round(innerHeight - bottomBarsTop()))}px`);
 }
 
 /** Scrolls `el` into view if the sticky Now bar or the floating harness bar covers it (the mockup's ensureVisible). */
 export function ensureVisible(el: Element | null | undefined): void {
 	if (!el?.isConnected || el.closest(`${NOW}, ${HARNESS}`)) return;
 	const r = el.getBoundingClientRect();
-	const top = (document.querySelector<HTMLElement>(NOW)?.offsetHeight ?? 0) + 8;
-	const harness = document.querySelector<HTMLElement>(HARNESS);
-	const bottom = (harness ? harness.getBoundingClientRect().top : innerHeight) - 8;
+	const now = document.querySelector<HTMLElement>(NOW);
+	// (a short window lets the Now bar scroll away: then it covers nothing)
+	const top = (now && getComputedStyle(now).position === "sticky" ? now.offsetHeight : 0) + 8;
+	const bottom = bottomBarsTop() - 8;
 	if (r.height > bottom - top) return;
 	if (r.top < top || r.bottom > bottom)
 		el.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });

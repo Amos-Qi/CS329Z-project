@@ -1,0 +1,11 @@
+{
+	"label": "Particles",
+	"blurb": "Frosted glass over a drifting particle field",
+	"order": 2,
+	"fonts": "https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Inter:opsz,wght@14..32,400..600&display=swap",
+	"preview": {
+		"dark": ["#0a0e1a", "#151a27", "#e0e8ff", "#64c8ff", "#64ffc8"],
+		"light": ["#eef2fa", "#f9fbfe", "#111a33", "#2f7fd8", "#0f9a74"]
+	},
+	"motif": "nodes"
+}
