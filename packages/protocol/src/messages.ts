@@ -10,6 +10,16 @@ export interface ModuleEdit {
 	note?: string;
 }
 
+/** Edit a goal's contract, then repair its subtree and affected workflow. */
+export interface GoalEdit {
+	planVersion: number;
+	nodeId: string;
+	goal: string;
+	description: string;
+	input: string[];
+	output: string[];
+}
+
 export interface PendingBoundary {
 	boundaryId: string;
 	boundary: BoundaryKind;
@@ -23,6 +33,7 @@ export type ClientMessage =
 	| { type: "resume"; runId: string; boundaryId: string; edits?: ModuleEdit[]; note?: string }
 	/** Edit modules while the agent runs. Edits to the active module are also sent as a steering message. */
 	| { type: "edit"; runId: string; edits: ModuleEdit[]; note?: string }
+	| { type: "edit_goal"; runId: string; edit: GoalEdit }
 	| { type: "revise"; runId: string; attemptId: string; edits: ModuleEdit[]; note?: string }
 	/** Note to the agent, or a correction for the running module (moduleId). Delivered with steer(). */
 	| { type: "note"; runId: string; text: string; moduleId?: ModuleId }

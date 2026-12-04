@@ -40,6 +40,7 @@ import { NowBar } from "./components/NowBar.tsx";
 import { PlanOverview } from "./components/PlanOverview.tsx";
 import { RawView } from "./components/RawView.tsx";
 import { StudyStrip } from "./components/StudyStrip.tsx";
+import { WorkflowSplitView } from "./components/WorkflowSplitView.tsx";
 import { useControls } from "./controls.ts";
 import { buildPanel } from "./model/panel.ts";
 import { playStep, positionAt, replayControl, replayWindow } from "./replay.ts";
@@ -394,11 +395,10 @@ function RunPanel({ runId, initialView, initialT, study, probe, log: logSetup, o
 			<NowBar panel={panel} ui={ui} />
 			<main id="main">
 				{view === "modules" ? (
-					<>
-						<Metro panel={panel} ui={ui} />
+					<WorkflowSplitView panel={panel} ui={ui} header={<Metro panel={panel} ui={ui} />}>
 						<PlanOverview panel={panel} ui={ui} />
 						<Work panel={panel} ui={ui} />
-					</>
+					</WorkflowSplitView>
 				) : view === "log" ? (
 					<LogView panel={panel} ui={ui} />
 				) : (

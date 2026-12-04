@@ -23,6 +23,52 @@ function store() {
 }
 
 describe("ModuleStore", () => {
+	it("preserves user-repaired contracts when the agent repeats its earlier proposal", () => {
+		const { store: s } = store();
+		s.plan(MODULES, "initial", "agent");
+		s.plan(
+			MODULES.map((module, i) => ({ ...module, id: `M${i + 1}`, instructions: "Repaired by the user" })),
+			"repair",
+			"user",
+		);
+		s.plan(
+			MODULES.map((module, i) => ({ ...module, id: `M${i + 1}` })),
+			"repeat",
+			"agent",
+		);
+		expect(s.latest("M1")?.instructions).toBe("Repaired by the user");
+	});
+	it("links a goal tree's leaf titles to module ids and preserves it through revisions and restore", () => {
+		const { store: s } = store();
+		const tree = {
+			goal: "Write the greeting files",
+			children: [{ goal: "Prepare files", children: [{ goal: "Draft", input: ["request"] }, { goal: "Finish" }] }],
+		};
+		const first = s.plan(MODULES, "first", "agent", tree);
+		expect(first.tree?.children[0]?.children.map((node) => node.moduleId)).toEqual(["M1", "M2"]);
+		expect(first.tree?.children[0]?.children[0]?.input).toEqual(["request"]);
+		const revised = s.plan(
+			MODULES.map((m, i) => ({ ...m, id: `M${i + 1}` })),
+			"same scope",
+			"agent",
+		);
+		expect(revised.tree).toEqual(first.tree);
+		s.plan([MODULES[0] as PlannedModuleInput], "new scope", "agent");
+		expect(s.restorePlan(1, "undo")?.tree).toEqual(first.tree);
+	});
+
+	it("rejects hierarchies that omit or duplicate executable modules", () => {
+		const { store: s, events } = store();
+		expect(() => s.plan(MODULES, "bad", "agent", { goal: "Draft" })).toThrow("every planned module");
+		expect(s.currentPlan).toBeUndefined();
+		expect(events).toEqual([]);
+		expect(() =>
+			s.plan(MODULES, "bad", "agent", {
+				goal: "Root",
+				children: [{ goal: "Draft" }, { goal: "Draft" }, { goal: "Finish" }],
+			}),
+		).toThrow("more than once");
+	});
 	it("a re-plan that repeats the agent's own definition keeps the overseer's edit", () => {
 		const { store: s } = store();
 		s.plan(MODULES, "first", "agent");

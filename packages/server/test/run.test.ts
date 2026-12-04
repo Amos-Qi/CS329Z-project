@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type FauxResponseStep, fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/compat";
-import { createFauxSession } from "@vcm/extension/testing";
+import { createFauxSession, type FauxSessionOptions } from "@vcm/extension/testing";
 import { computeFlags, displayStatus, queuedNotes, reduceTrace, type TraceEvent } from "@vcm/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEMO_TASK, demoSessionFactory } from "../src/demo-agent.ts";
@@ -27,9 +27,13 @@ const PLAN = {
 	],
 };
 
-function fauxFactory(responses: FauxResponseStep[], cleanups: (() => void)[]): SessionFactory {
+function fauxFactory(
+	responses: FauxResponseStep[],
+	cleanups: (() => void)[],
+	planning: Pick<FauxSessionOptions, "planDecisions" | "goalReviews"> = {},
+): SessionFactory {
 	return async ({ workspace, agentDir, sessionDir, extension }) => {
-		const faux = await createFauxSession(extension, responses, { cwd: workspace, agentDir, sessionDir });
+		const faux = await createFauxSession(extension, responses, { cwd: workspace, agentDir, sessionDir, ...planning });
 		cleanups.push(faux.cleanup);
 		return { session: faux.session, model: "faux/faux-1" };
 	};
@@ -65,6 +69,209 @@ describe("Run", () => {
 		);
 		return root;
 	}
+
+	it("continues after plan review with tracked modules and blocks shell work before start_module", async () => {
+		const root = makeTask();
+		const run = await Run.create({
+			runId: "tracked-continue",
+			runDir: join(root, "runs", "tracked-continue"),
+			task: loadTask(join(root, "tasks", "toy")),
+			pauseAfterPlan: true,
+			createSession: fauxFactory(
+				[
+					call("plan_modules", PLAN),
+					call("bash", { command: "echo untracked > stray.txt" }),
+					call("start_module", { id: "M1" }),
+					call("write", { path: "a.txt", content: "draft" }),
+					call("finish_module", { id: "M1", status: "completed", summary: "Draft written" }),
+					call("start_module", { id: "M2" }),
+					call("write", { path: "b.txt", content: "finished" }),
+					call("finish_module", { id: "M2", status: "completed", summary: "Finished" }),
+					fauxAssistantMessage(fauxText("Done.")),
+				],
+				cleanups,
+			),
+		});
+		run.start();
+		await waitFor(run.trace.events, run, (event) => event.type === "boundary_paused");
+		expect(existsSync(join(run.workspace, "a.txt"))).toBe(false);
+		await run.handle({ type: "resume", runId: run.runId, boundaryId: run.gate.current!.boundaryId });
+		await waitFor(run.trace.events, run, (event) => event.type === "run_ended");
+		await run.settled();
+		const state = reduceTrace(run.trace.events);
+		expect(state.status).toBe("completed");
+		expect(state.attemptOrder).toEqual(["M1.1", "M2.1"]);
+		expect(existsSync(join(run.workspace, "stray.txt"))).toBe(false);
+		expect(readFileSync(join(run.workspace, "a.txt"), "utf8")).toBe("draft");
+		expect(readFileSync(join(run.workspace, "b.txt"), "utf8")).toBe("finished");
+	});
+
+	it.each(["unstarted", "active", "failed"])(
+		"does not report an %s plan as completed when the model stops",
+		async (mode) => {
+			const root = makeTask();
+			const steps: FauxResponseStep[] = [call("plan_modules", PLAN)];
+			if (mode !== "unstarted") steps.push(call("start_module", { id: "M1" }));
+			if (mode === "failed")
+				steps.push(call("finish_module", { id: "M1", status: "failed", summary: "Unable to implement" }));
+			steps.push(fauxAssistantMessage(fauxText("Finished.")));
+			const run = await Run.create({
+				runId: `unfinished-${mode}`,
+				runDir: join(root, "runs", `unfinished-${mode}`),
+				task: loadTask(join(root, "tasks", "toy")),
+				createSession: fauxFactory(steps, cleanups),
+			});
+			run.start();
+			await waitFor(run.trace.events, run, (event) => event.type === "run_ended");
+			await run.settled();
+			const state = reduceTrace(run.trace.events);
+			expect(state.status).toBe("error");
+			expect(state.error).toContain("Next unfinished module: M1");
+		},
+	);
+
+	it("repairs a goal at the review pause, retains files and pauses before the revised workflow starts", async () => {
+		const root = makeTask();
+		const spec = (goal: string) => ({ goal, description: goal, input: [], output: [goal] });
+		const run = await Run.create({
+			runId: "goal-repair",
+			runDir: join(root, "runs", "goal-repair"),
+			task: loadTask(join(root, "tasks", "toy")),
+			pauseAfterPlan: true,
+			createSession: fauxFactory(
+				[
+					call("plan_modules", PLAN),
+					call("start_module", { id: "M1.1" }),
+					fauxAssistantMessage(fauxText("never while paused")),
+				],
+				cleanups,
+				{
+					planDecisions: [
+						{ splittable: false },
+						{ splittable: false },
+						{ splittable: true, children: [spec("Write a.txt"), spec("Write c.txt")] },
+						{ splittable: false },
+						{ splittable: false },
+					],
+				},
+			),
+		});
+		run.start();
+		await waitFor(
+			run.trace.events,
+			run,
+			(event) => event.type === "boundary_paused" && event.boundary === "after_plan",
+		);
+		writeFileSync(join(run.workspace, "keep.txt"), "retain unrelated work");
+		await run.handle({
+			type: "edit_goal",
+			runId: run.runId,
+			edit: {
+				planVersion: 1,
+				nodeId: "M1",
+				goal: "Write two draft files",
+				description: "Write a.txt and c.txt",
+				input: [],
+				output: ["a.txt", "c.txt"],
+			},
+		});
+		await waitFor(
+			run.trace.events,
+			run,
+			(event) => event.type === "boundary_paused" && event.boundary === "before_start",
+		);
+		const state = reduceTrace(run.trace.events);
+		expect(state.plans.at(-1)?.tree?.children[0]?.goal).toBe("Write two draft files");
+		expect(state.plans.at(-1)?.moduleOrder).toEqual(["M1.1", "M1.2", "M2"]);
+		expect(state.modules.M2?.latest.dependsOn).toEqual(["M1.1", "M1.2"]);
+		expect(readFileSync(join(run.workspace, "keep.txt"), "utf8")).toBe("retain unrelated work");
+		expect(state.attemptOrder).toEqual([]);
+		expect(run.controlState().busy).toBe(false);
+		await expect(
+			run.editGoal({ planVersion: 1, nodeId: "M1", goal: "stale", description: "", input: [], output: [] }),
+		).rejects.toThrow("plan changed");
+		await run.stop();
+	});
+
+	it("keeps the old plan and returns to review when a goal repair fails", async () => {
+		const root = makeTask();
+		const run = await Run.create({
+			runId: "goal-failure",
+			runDir: join(root, "runs", "goal-failure"),
+			task: loadTask(join(root, "tasks", "toy")),
+			pauseAfterPlan: true,
+			createSession: fauxFactory([call("plan_modules", PLAN), call("start_module", { id: "M1" })], cleanups, {
+				goalReviews: [new Error("Repair provider unavailable")],
+			}),
+		});
+		run.start();
+		await waitFor(
+			run.trace.events,
+			run,
+			(event) => event.type === "boundary_paused" && event.boundary === "after_plan",
+		);
+		await expect(
+			run.editGoal({
+				planVersion: 1,
+				nodeId: "M1",
+				goal: "New draft",
+				description: "New contract",
+				input: [],
+				output: [],
+			}),
+		).rejects.toThrow("Repair provider unavailable");
+		await waitFor(
+			run.trace.events,
+			run,
+			(event) => event.type === "boundary_paused" && event.boundary === "before_start",
+		);
+		expect(run.store.currentPlan?.version).toBe(1);
+		expect(run.controlState().busy).toBe(false);
+		await run.stop();
+	});
+
+	it("stops an in-flight goal repair without committing a partial plan", async () => {
+		const root = makeTask();
+		let entered!: () => void;
+		const reviewing = new Promise<void>((resolve) => {
+			entered = resolve;
+		});
+		const run = await Run.create({
+			runId: "goal-stop",
+			runDir: join(root, "runs", "goal-stop"),
+			task: loadTask(join(root, "tasks", "toy")),
+			pauseAfterPlan: true,
+			createSession: fauxFactory([call("plan_modules", PLAN)], cleanups, {
+				goalReviews: [
+					(_prompt: string, signal: AbortSignal) =>
+						new Promise((_resolve, reject) => {
+							entered();
+							signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+						}),
+				],
+			}),
+		});
+		run.start();
+		await waitFor(
+			run.trace.events,
+			run,
+			(event) => event.type === "boundary_paused" && event.boundary === "after_plan",
+		);
+		const repair = run.editGoal({
+			planVersion: 1,
+			nodeId: "M1",
+			goal: "New draft",
+			description: "New contract",
+			input: [],
+			output: [],
+		});
+		await reviewing;
+		await run.stop();
+		await repair;
+		expect(run.store.currentPlan?.version).toBe(1);
+		expect(reduceTrace(run.trace.events).status).toBe("aborted");
+		expect(run.trace.events.filter((event) => event.type === "run_ended")).toHaveLength(1);
+	});
 
 	it("revises a finished module: rewinds conversation and workspace, then re-runs with the edit", async () => {
 		const root = makeTask();

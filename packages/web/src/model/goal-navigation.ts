@@ -1,0 +1,123 @@
+import type { PlanGoalNode } from "@vcm/protocol";
+import { type ModView, type OverviewRow, type Panel, rollUpStatus, STATUS_LABEL } from "./panel.ts";
+
+export function goalTrail(root: PlanGoalNode, id: string): PlanGoalNode[] | undefined {
+	if (root.id === id || root.moduleId === id) return [root];
+	for (const child of root.children) {
+		const trail = goalTrail(child, id);
+		if (trail) return [root, ...trail];
+	}
+	return undefined;
+}
+
+export function goalLeaves(node: PlanGoalNode): string[] {
+	return node.moduleId ? [node.moduleId] : node.children.flatMap(goalLeaves);
+}
+
+/**
+ * Parent and leaf rows use the same presentation; only leaf rows expose execution/edit controls.
+ * `ended`: the run is over (the panel has its summary), for a parent's roll-up.
+ */
+export function goalRow(node: PlanGoalNode, rows: Map<string, OverviewRow>, ended = false): OverviewRow {
+	const leaf = node.moduleId ? rows.get(node.moduleId) : undefined;
+	if (leaf) return leaf;
+	const children = goalLeaves(node).flatMap((id) => rows.get(id) ?? []);
+	const status = rollUpStatus(
+		children.map((row) => row.status),
+		ended,
+	);
+	return {
+		id: node.id,
+		title: node.goal,
+		goal: node.description,
+		status,
+		deps: [],
+		checks: children.flatMap((row) => row.checks),
+		canChange: false,
+		label: `${node.id} ${node.goal}, ${STATUS_LABEL[status]}, ${node.children.length} subgoals`,
+		desc: `${node.children.length} subgoals`,
+	};
+}
+
+export function topGoalId(panel: Panel, id: string | null | undefined): string | null {
+	if (!id) return null;
+	const root = panel.overview?.tree;
+	const child = root?.children.find((node) => goalTrail(node, id));
+	return child ? (child.moduleId ?? child.id) : id;
+}
+
+/** Metro-only projection: leaf execution state stays intact everywhere else. */
+export function topLevelPlan(panel: Panel): Panel {
+	const root = panel.overview?.tree;
+	if (!root?.children.length) return panel;
+	const ids = root.children.map((node) => node.moduleId ?? node.id);
+	const byId = { ...panel.byId };
+	for (const node of root.children) {
+		if (node.moduleId) continue;
+		const leaves = goalLeaves(node).flatMap((id) => panel.byId[id] ?? []);
+		const sample = leaves[0] ?? panel.pre;
+		const status = rollUpStatus(
+			leaves.map((leaf) => leaf.status),
+			!!panel.summary,
+		);
+		const complete = leaves.filter((leaf) => leaf.status === "verified" || leaf.status === "unverified").length;
+		const desc = `${complete} of ${leaves.length} subtasks completed`;
+		byId[node.id] = {
+			...sample,
+			id: node.id,
+			isPre: false,
+			title: node.goal,
+			short: node.goal,
+			goal: node.description,
+			status,
+			flag: leaves.some((leaf) => leaf.flag),
+			flags: leaves.flatMap((leaf) => leaf.flags),
+			tests: null,
+			evidenceText: desc,
+			desc,
+			tip: `${node.id} ${node.goal} — ${STATUS_LABEL[status]}. ${desc}`,
+			canChange: false,
+			canCorrect: false,
+			canRedo: false,
+			primary: null,
+			attemptId: undefined,
+			startSeq: undefined,
+			deps: [],
+			dependents: [],
+		} satisfies ModView;
+	}
+	const edges: [string, string][] = [];
+	const seen = new Set<string>();
+	for (const [from, to] of panel.edges) {
+		const a = topGoalId(panel, from);
+		const b = topGoalId(panel, to);
+		const key = `${a}:${b}`;
+		if (a && b && a !== b && ids.includes(a) && ids.includes(b) && !seen.has(key)) {
+			edges.push([a, b]);
+			seen.add(key);
+		}
+	}
+	for (const id of ids) {
+		const view = byId[id];
+		if (view) {
+			const deps = edges.filter(([, to]) => to === id).map(([from]) => from);
+			const dependents = edges.filter(([from]) => from === id).map(([, to]) => to);
+			const depsText = [
+				deps.length ? `needs ${deps.join(", ")}` : "",
+				dependents.length ? `needed by ${dependents.join(", ")}` : "",
+			]
+				.filter(Boolean)
+				.join(" · ");
+			const desc = [view.evidenceText, depsText].filter(Boolean).join(" · ");
+			byId[id] = {
+				...view,
+				deps,
+				dependents,
+				depsText,
+				desc,
+				tip: `${id} ${view.title} — ${STATUS_LABEL[view.status]}. ${desc}`,
+			};
+		}
+	}
+	return { ...panel, ids, byId, edges, modules: ids.flatMap((id) => byId[id] ?? []) };
+}

@@ -1141,8 +1141,9 @@ textarea.field {
 	align-items: center;
 	position: relative;
 }
+/* the whole row: goals are changed from their card, so the last column has no button of its own */
 .ovb {
-	grid-column: 1 / 9;
+	grid-column: 1 / -1;
 	display: grid;
 	grid-template-columns: subgrid;
 	align-items: center;
@@ -1184,6 +1185,45 @@ textarea.field {
 	gap: 4px;
 	color: var(--muted-fg);
 	font-size: 12px;
+}
+/* The overview stays at depth one; deeper goals use the card folder navigator. */
+.ov-levels {
+	display: grid;
+	gap: 12px;
+	margin-top: 12px;
+	min-width: 0;
+}
+/* a quiet inset inside the overview card (a second card would frame the frame); skins restyle it */
+.ov-level {
+	padding: 12px;
+	border: 1px solid var(--hair);
+	border-radius: 8px;
+	min-width: 0;
+	background: transparent;
+}
+/* the label itself is .lab, as every other section label */
+.ov-level-label {
+	margin: 0 0 4px;
+}
+/* the goal editor is an .ed like the module editors (heading .lab, fields, .when, .row), so skins
+   style all of them at once; only its two messages are its own */
+.ov-goal-editor .lab {
+	margin: 0 0 4px;
+}
+.ov-goal-editor .goal-alert,
+.ov-goal-editor .goal-status {
+	margin: 0;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 13px;
+}
+.ov-goal-editor .goal-alert {
+	color: var(--warn-fg);
+	font-weight: 500;
+}
+.ov-goal-editor .goal-status {
+	color: var(--muted-fg);
 }
 /* the rail: the line's dotted future turned down the plan, solid into a module once it has started */
 .ovr + .ovr::before {
@@ -2556,8 +2596,36 @@ button.frow[aria-disabled="true"]:hover {
 }
 .lrd .plan .pg span {
 	display: flex;
-	align-items: center;
+	align-items: flex-start;
 	gap: 6px;
+}
+/* a line that wraps keeps its mark on its first line */
+.lrd .plan .pg span > .i {
+	margin-top: calc((1lh - 12px) / 2);
+}
+.lrd .plan .pg span > .pb {
+	margin-top: calc((1lh - 6px) / 2);
+}
+/* a plan with a goal tree: each goal leads with a 16px mark, its status glyph where it has one, else the
+   square bullet; its lines sit under its id, and the goals under it hang from the middle of its mark on
+   a rail in the bullets' colour (--pend-line, which keeps 3:1 on the card where --hair-2 does not) */
+.lrd .gtree .pg,
+.lrd .gtree .pi {
+	padding-left: 24px;
+}
+.lrd .gtree .plan {
+	margin: 6px 0 0 7.5px;
+	padding-left: 15.5px;
+	border-left: 1px solid var(--pend-line);
+}
+.lrd .gtree .gst {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 16px;
+	height: 16px;
+	border-radius: 999px;
 }
 .pb {
 	width: 6px;
@@ -3452,4 +3520,283 @@ select.field {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 	color: var(--fg-2);
+}
+
+/* the user's request: a row like the overview rows below it (hover, and the current row's --act edge),
+   pulled out by its padding so its text lines up with the label; long prompts stop at three lines here
+   and read in full on the root card */
+.ov-root-select {
+	display: block;
+	width: calc(100% + 22px);
+	margin: 0 -11px 8px;
+	text-align: left;
+	color: var(--fg);
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	padding: 8px 10px;
+	font: inherit;
+	font-weight: 500;
+	cursor: pointer;
+	overflow-wrap: anywhere;
+	transition:
+		background-color 0.15s,
+		border-color 0.15s;
+}
+/* the prompt's own line breaks fold into spaces here: with them, a blank line could leave the clamp's
+   ellipsis alone on the third line; the root card keeps them */
+.ov-root-select > span {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	line-clamp: 3;
+	overflow: hidden;
+}
+.ov-root-select:hover,
+.goal-folder-heading:hover,
+.goal-folder-select:hover {
+	background: var(--hair);
+}
+.ov-root-select[aria-current="true"],
+.goal-folder-select[aria-current="true"] {
+	color: var(--fg);
+	background: var(--muted);
+	border-color: var(--act);
+}
+.goal-details {
+	display: grid;
+	gap: 14px;
+	margin-top: 16px;
+	min-width: 0;
+}
+.goal-detail-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+.goal-detail-head h3 {
+	margin: 0;
+}
+.goal-description {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.goal-breadcrumbs {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+.goal-breadcrumbs:empty {
+	display: none;
+}
+/* two columns on the card body's own grid (.card.noev .cbody), so outputs line up with the facts above */
+.goal-contract {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 16px 40px;
+	margin: 0;
+}
+@media (max-width: 600px) {
+	.goal-contract {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+.goal-contract dt {
+	margin: 0;
+}
+.goal-contract dd {
+	margin: 0;
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+.goal-contract ul {
+	margin: 0;
+	padding-left: 18px;
+}
+.goal-folders {
+	border-top: 1px solid var(--hair-2);
+	padding-top: 12px;
+	min-width: 0;
+}
+.goal-folder-heading,
+.goal-folder-select {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: inherit;
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	padding: 7px 8px;
+	transition:
+		background-color 0.15s,
+		border-color 0.15s;
+}
+.goal-folder-heading {
+	font-weight: 600;
+	font-size: 13px;
+}
+/* a nested level hangs its rail from the middle of its parent's 32px toggle (.ib.sm) */
+.goal-folders ul {
+	list-style: none;
+	margin: 4px 0 0 15.5px;
+	padding-left: 2.5px;
+	border-left: 1px solid var(--hair-2);
+}
+.goal-folders > ul {
+	margin-left: 0;
+	padding-left: 0;
+	border-left: 0;
+}
+.goal-folder-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+}
+.goal-folder-select {
+	flex: 1;
+	min-width: 0;
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+/* ids at the title's size, as in the overview rows */
+.goal-folder-select .cid {
+	font-size: 13px;
+}
+/* stands in for a leaf's missing toggle, at the toggle's width, so ids line up at each depth */
+.goal-folder-spacer {
+	width: 32px;
+	flex-shrink: 0;
+}
+
+.workflow-3d {
+	margin: 14px 0;
+	padding: 14px;
+	border: 1px solid var(--hair-2);
+	border-radius: 8px;
+	background: var(--card);
+	min-width: 0;
+}
+.workflow-3d-tools {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-top: 12px;
+}
+.workflow-3d-tools p {
+	margin: 0;
+	flex: 1 1 240px;
+}
+.workflow-3d-tools label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.workflow-3d-help,
+.workflow-3d-tools {
+	color: var(--muted-fg);
+	font-size: 12px;
+}
+.workflow-3d-canvas {
+	width: 100%;
+	height: clamp(320px, 52vh, 560px);
+	position: relative;
+	overflow: hidden;
+	border-radius: 8px;
+}
+
+.workflow-split {
+	min-width: 0;
+}
+.workflow-split.is-split {
+	display: grid;
+	grid-template-columns: minmax(360px, var(--workflow-left, 55fr)) 12px minmax(300px, var(--workflow-right, 45fr));
+	align-items: start;
+}
+.workflow-primary {
+	min-width: 0;
+}
+.workflow-3d-launch {
+	padding: 12px 20px;
+}
+.workflow-secondary {
+	position: sticky;
+	top: calc(var(--now-h, 64px) + 12px);
+	height: calc(100dvh - var(--now-h, 64px) - var(--harness-h, 56px) - 32px);
+	min-height: 360px;
+	padding: 12px 12px 12px 0;
+	min-width: 0;
+}
+.workflow-secondary .workflow-3d {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	margin: 0;
+	overflow: auto;
+}
+.workflow-secondary #workflow3d {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 260px;
+}
+.workflow-secondary .workflow-3d-canvas {
+	flex: 1;
+	min-height: 200px;
+	height: auto;
+}
+.workflow-divider {
+	cursor: col-resize;
+	touch-action: none;
+	align-self: stretch;
+	min-height: 360px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	outline-offset: -2px;
+}
+.workflow-divider span {
+	position: sticky;
+	top: 50vh;
+	align-self: start;
+	margin-top: 160px;
+	width: 4px;
+	height: 48px;
+	border-radius: 4px;
+	background: var(--hair-2);
+}
+.workflow-divider:hover span,
+.workflow-divider:focus-visible span,
+.is-resizing .workflow-divider span {
+	background: var(--act);
+}
+.workflow-split.is-resizing {
+	cursor: col-resize;
+	user-select: none;
+}
+@media (max-width: 760px) {
+	.workflow-split.is-split {
+		display: flex;
+		flex-direction: column;
+	}
+	.workflow-primary {
+		width: 100%;
+	}
+	.workflow-divider {
+		display: none;
+	}
+	.workflow-secondary {
+		position: static;
+		width: 100%;
+		height: 560px;
+		padding: 12px 16px;
+	}
 }

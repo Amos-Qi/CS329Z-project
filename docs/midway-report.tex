@@ -1,0 +1,139 @@
+\documentclass{article}
+\usepackage[T1]{fontenc}
+\usepackage{iclr2025_conference,times}
+\usepackage{hyperref}
+\usepackage{xurl}
+\usepackage{booktabs}
+\usepackage{array}
+\hypersetup{hidelinks}
+\newcommand{\code}[1]{\texttt{#1}}
+\setlength{\emergencystretch}{1.5em}
+
+\title{Visible and Controllable Modules for\\
+Human Oversight of Coding Agents}
+\author{Alexia Huang \& Qi Wu \\
+Stanford University}
+\iclrfinalcopy
+
+\begin{document}
+\maketitle
+\lhead{CS329Z: Engineering AI Agents --- Midway Report}
+
+\section{Research Questions}
+
+\paragraph{Core problem.}
+Developers can struggle to understand and control a coding agent during a long task. A list of tool calls may show what happened without clearly showing the current goal, how changes connect, or where to correct a mistake. Our agent organizes its work into visible, controllable \emph{modules}: small goals with instructions, actions, and conditions for calling them done.
+
+\paragraph{Why it matters and to whom.}
+It is meaningful to developers supervising coding agents because they need to judge progress, check changes, and correct mistakes before those mistakes affect later work. Connecting actions and code changes to explicit goals may help developers decide what to inspect and when to intervene.
+
+\paragraph{Why an agentic system fits.}
+It is a good fit because coding in an unfamiliar repository requires choosing files and tools, testing changes, and revising the approach when new information appears. A fixed script cannot prescribe all of these decisions in advance. The agent adapts its coding plan; our interface makes that changing work visible and controllable. The interface itself uses ordinary software to record and display events.
+
+\paragraph{Research questions.}
+We compare the modular view with a chronological log providing the same events and controls. \textbf{RQ1:} Can developers better explain the current goal, completed changes, and dependencies? \textbf{RQ2:} Can they better detect errors and locate their origin and effects, without more false alarms? \textbf{RQ3:} Can they correct errors more often within a fixed time, without more unnecessary interventions or regressions?
+
+\subsection{Existing Tools and Our Contribution}
+
+Existing coding agents provide ways to inspect their work. Table~\ref{tab:agent-comparison} shows what each tool makes visible and why developers may still need to reconstruct how individual actions serve a larger goal. These gaps motivate our design; they are not measured weaknesses of the products. Features vary by version and configuration.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{How existing tools make agent work visible and how modules may help.}
+\label{tab:agent-comparison}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}
+    >{\raggedright\arraybackslash}p{0.13\linewidth}
+    >{\raggedright\arraybackslash}p{0.24\linewidth}
+    >{\raggedright\arraybackslash}p{0.25\linewidth}
+    >{\raggedright\arraybackslash}p{0.28\linewidth}
+@{}}
+\toprule
+Tool & What developers can see & What remains hard to see & How our modules help \\
+\midrule
+Claude Code \citep{claudeDocs}
+& Transcripts, task lists when enabled, and code diffs.
+& A list item and its edits do not bring all actions and checks for that goal together.
+& Show each smaller goal with its actions, changes, tests, and earlier attempts in one card. \\
+\addlinespace
+Cursor \citep{cursorDocs}
+& Plans, live diffs, and checkpoint previews.
+& Changes across files can be hard to connect to one goal; its documented restore keeps conversation messages.
+& Group changes by goal and redo from that goal with matching code and conversation restored. \\
+\addlinespace
+Codex CLI \citep{codexDocs}
+& Plans, Git diffs, and code review.
+& A whole-task diff does not directly show which attempt made a change or what later work used it.
+& Show changes by module attempt and declared dependencies; let developers inspect and redo an attempt. \\
+\addlinespace
+OpenHands SDK \citep{openhandsDocs}
+& Traces of model calls, tool inputs and outputs, and execution steps.
+& Many runtime steps can obscure the smaller coding goal they serve.
+& Group steps under explicit goals with criteria and places to pause and revise. \\
+\addlinespace
+Stock pi \citep{piDocs}
+& Tool transcripts and conversation branches.
+& A long transcript does not directly show progress through coding goals.
+& Add plan/start/finish tools and cards that link each goal to its work and redo history. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Our contribution is to make a long coding task easier to understand and control by breaking it into smaller, explicit goals. Each module connects its purpose to the agent's actions, code changes, and test results. Developers can inspect a module, revise its instructions, and redo work from that point. We will test whether this organization improves oversight compared with a chronological log that provides the same information and controls. Better test-evidence labels remain planned work, and the benefits have not yet been measured.
+
+\section{Environment and Data}
+
+\paragraph{Agent and tasks.}
+Our server runs one coding agent through the pi 1.4.0 SDK. The agent alternates model responses with file and shell tools, following the general reasoning-and-action pattern of ReAct \citep{yao2023react}. Three added tools plan, start, and finish modules. The configured default live model is \code{anthropic/claude-sonnet-5.5} through OpenRouter. A separate scripted mode uses real tools but follows a fixed policy; it supports testing and demonstrations, not claims about live-model behavior.
+
+The only current task, \code{toy-shop-discounts}, asks the agent to add discount codes, minimum-order rules, correct rounding, and tests to a small Python cart package. It has four starting visible tests and ten hidden tests and is for development only. We plan two public-repository pilot tasks and at least two separate evaluation tasks, fixed to repository commits and matched by difficulty. Each should need three to six useful modules and have fast local tests.
+
+\paragraph{Errors and grading.}
+The harness can change a task prompt, plant misleading files, or rewrite file-read results. The toy variants omit a requirement or give a wrong rounding rule. Seeds do not guarantee errors. We will inspect selected traces and code to label actual error origins and affected changes, using full requirements and held-out tests. We will resolve annotation disagreements before participant scoring and analyze natural and seeded errors separately. Participants will see the authoritative requirements, including anything omitted from the agent's prompt.
+
+The current grader runs workspace-visible and hidden tests on a copy. Before evaluation, we must require successful pytest exit codes and run an unchanged copy of the original regression tests. Success will require target hidden tests and regression tests to pass, with blinded review for requirements tests miss. Each task's starting code must fail the target tests and a reference solution must pass them.
+
+\paragraph{Records and material selection.}
+Runs save a timestamped event history (the trace), session records, checkpoints, and usage. We measure module count, post-plan action assignment, missing tool-call records, changed paths without edit/write attribution, cost, and grade. Our proposed material screen requires all post-plan actions assigned, zero missing calls or unattributed paths under the implemented audit, and at least three useful modules. We will fix the screen after the pilot and report exclusions; passing it does not prove complete capture.
+
+\paragraph{Studies and measures.}
+We plan three studies. An agent-only baseline compares task success, regressions, cost, and time with and without the module protocol, holding model and tasks fixed. In a read-only trace study (RQ1--2), participants inspect the same clean and failing runs in our interface or a chronological transcript, then explain goals and changes and locate errors. We measure comprehension, response time, detection, localization, false alarms, and affected-change F1. Two raters score a subset; agreement uses Cohen's $\kappa$ \citep{cohen1960kappa}. In a separate interactive correction study (RQ3), participants resume matched sessions containing an error and steer the agent through our interface or stock pi CLI, with fixed time and agent budgets. We measure correction success, regressions, time to first intervention, and unnecessary interventions. Saved-state resumption, budgets, and transcript replicas remain to be built.
+
+\paragraph{Design and success criteria.}
+A three-to-four-person pilot will precede a planned study of 12--16 developers familiar with coding agents. Each uses both views on different tasks, with interface order and task assignment balanced. Sessions should last 60--75 minutes, including a tutorial, both study parts, SUS, and NASA-TLX \citep{brooke1996sus,hart1988nasa}. The pilot will set trace counts and stopping points.
+
+Primary outcomes are comprehension (RQ1), origin localization (RQ2), and correction success (RQ3). We will report paired effects with 95\% confidence intervals, bootstrapping by participant to preserve repeated observations. With only two tasks, task will be a fixed effect; participant may have a random intercept. Improvement requires an interval excluding zero in the predicted direction. Claims of no meaningful increase in time, false alarms, or unnecessary interventions require separate margins. We will fix margins, hypothesis rules, and multiple-comparison handling after the pilot and before the main study. Small samples limit precision; uncertain findings will be reported as inconclusive.
+
+\section{Methods}
+
+\paragraph{Architecture and protocol.}
+Four TypeScript packages define the shared trace, extend pi, run the server, and render the React interface. The agent calls \code{plan\_modules} with two to seven modules, then \code{start\_module} and \code{finish\_module} around each attempt. Stable IDs preserve module identity across instruction changes and repeated attempts. The prompt requests purpose, instructions, inputs, outputs, dependencies, and completion criteria, although the schema currently makes several fields, including criteria, optional. It requires one active module and edits through file tools. Outside-module actions are recorded; applicable reminders are enabled by default rather than blocking all violations.
+
+\paragraph{Capture and control.}
+Hooks record actions, results, and test summaries; raw events recover calls rejected before normal hooks run. A shadow git repository saves checkpoints at boundaries: after planning, before a module starts, and after it finishes. Diffs capture net changes to non-excluded files, not every write. Reverted changes can disappear, and path-based attribution can miss shell changes to an already edited file. The audit is diagnostic, not a full provenance guarantee.
+
+A developer can pause at the next boundary, change instructions, continue, or stop; notes and corrections can also reach a running agent. Redo restores the selected attempt's starting files and matching conversation point, then replaces that attempt and all later attempts. The trace retains replaced work for review.
+
+\paragraph{Views and evidence.}
+The modular view groups goals, criteria, files, tests, actions, and diffs in module cards beneath a module line. The log lists events in time order with module labels, search, and filters. Both share state rules, flags, and controls. Organization and navigation are the experimental difference; boundary control itself is not manipulated.
+
+Shared flags cover failing tests, completion without passing tests, shell-changed files, outside-module edits, and repeated actions without progress. They are inspection cues, not error labels. Currently, a passing test can mark unrelated agent-reported criteria verified; a no-change attempt can count as verified without a test. We will separate agent claims from linked test results and human-reviewed coverage, recording the tested checkpoint when later tests support earlier work. An agent-supplied test link alone cannot establish coverage. Flags-off pilot checks will be diagnostic, not a separate causal test.
+
+\section{Summary of Progress}
+
+\paragraph{Completed work and observations.}
+Our main result is a working interface that shows a coding agent's process as a flat plan of modules, or milestones. For each module, developers can inspect its goal, actions, code changes, tests, and history; revise its instructions; and press Redo to restore the matching code and conversation before the agent tries again. The chronological log, replay, capture, checkpoints, audit, and offline redo tests also work. A scripted toy-task demonstration corrects a rounding error through redo. In a separate live Snake-task demonstration, the agent worked through its modules and the developer used Redo to revise and rerun part of the task. These demonstrations show the interface and intervention flow working in scripted and live runs. Participant studies have not yet tested whether this improves human oversight.
+
+\paragraph{Next steps and risks.}
+Our next steps are: (1) let the agent split milestones recursively into smaller, visualized subgoals that remain inspectable and redoable, extending the current single-level list of goals; (2) package the workflow as a skill for Claude Code, Codex, and pi, with host-specific integrations for capture and redo beyond the current pi extension; and (3) evaluate it with public tasks, reference solutions, annotated errors, and developer studies. We also need better evidence labels, run summaries, matched states, budgets, participant logs, a rubric, consent materials, and a pilot. Risks are weak subgoal plans, misleading evidence, ineffective seeds, and limited recruitment. Human-subjects requirements remain open. If time is short, we will prioritize trace inspection and report live correction as untested.
+
+\bibliography{midway-references}
+\bibliographystyle{iclr2025_conference}
+
+\appendix
+\section{AI-Use Disclosure Statement}
+
+The authors developed the research questions and design. Under their direction, Claude Code helped implement the prototype, tests, scripted demonstrations, design documents, mockups, and toy task, and helped draft the earlier report and summarize runs. OpenAI Codex supported proposal writing, reviewed and revised this report, and checked official documentation for the tool comparison. Its attempted test run did not finish, and it did not independently verify historical run statistics. The authors are responsible for checking the code, claims, references, and final submission.
+
+\end{document}

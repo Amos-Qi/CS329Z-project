@@ -36,17 +36,19 @@ export interface ModulesHost {
 }
 
 export interface ModulesExtensionOptions {
+	/** Benchmarks may require a plan even when the agent judges the request simple. */
+	requirePlan?: boolean;
 	/**
 	 * A bash command is recorded as a test run when one of its simple commands (quoted strings and heredoc
 	 * bodies removed) matches this. Default: TEST_COMMAND (pytest or `python -m pytest`, `node --test`, or a
 	 * package's test script such as `npm test`).
 	 */
 	testCommandPattern?: RegExp;
-	/** Append a reminder to mutating tool results when no module is active. Default: true. */
+	/** Remind about unassigned changes after planning and shell writes. Default: true. */
 	remindUnassigned?: boolean;
 	/**
-	 * Light gate (docs/design.md §10): block edit and write calls while no module is active, telling the
-	 * agent to plan and start a module first. Default: false (the protocol only reminds).
+	 * After planning, block work tools (including shell commands) while no module is
+	 * active. Simple requests may use up to two direct tool calls without a plan. Default: false.
 	 */
 	gateEdits?: boolean;
 }

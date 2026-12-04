@@ -7,13 +7,26 @@ dist/
 # Agent runs: workspaces, traces, pi sessions, shadow-git snapshots. Regenerate or archive separately.
 runs/
 .vcm/
+/jobs/
 
 # Python
 .venv/
 __pycache__/
 *.pyc
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
 .ipynb_checkpoints/
+
+# LaTeX build intermediates; keep report sources, bibliography, and rendered PDFs.
+docs/**/*.aux
+docs/**/*.bbl
+docs/**/*.blg
+docs/**/*.fdb_latexmk
+docs/**/*.fls
+docs/**/*.out
+docs/**/*.synctex.gz
+docs/**/*.toc
 
 .DS_Store
 *.log

@@ -37,6 +37,7 @@ import {
 	type ModuleVersion,
 	nextModule,
 	normalizePath,
+	type PlanGoalNode,
 	type PlanVersion,
 	pauseSlot,
 	planModules,
@@ -427,10 +428,39 @@ export interface PlanItem {
 	text: string;
 }
 
+/**
+ * One goal of a plan version's goal tree as the log's plan row shows it, read-only: its contract
+ * (goal, description, inputs, expected outputs) and, for a leaf, the module it maps to (that
+ * module's PlanItem in the same detail).
+ */
+export interface PlanGoalView extends Omit<PlanGoalNode, "children"> {
+	/**
+	 * The status the Modules view gives this goal, on the current plan's tree only: a leaf its
+	 * module's status, a parent the roll-up of its leaves (rollUpStatus, as on its goal card, and on
+	 * its overview row and station for a top-level goal). A plan a re-plan replaced has none (today's
+	 * statuses would misreport the modules it dropped as not started or stopped).
+	 */
+	status?: StationStatus;
+	/** The modules of its leaves, in tree order (a leaf: its own module). */
+	leaves: ModuleId[];
+	children: PlanGoalView[];
+}
+
 /** What a log row expands into. */
 export type LogDetail =
 	| { kind: "act"; act: ActView }
-	| { kind: "plan"; version: number /** planReason */; rationale?: string; modules: PlanItem[] }
+	| {
+			kind: "plan";
+			version: number;
+			/** planReason */
+			rationale?: string;
+			modules: PlanItem[];
+			/**
+			 * The goal tree, only when this plan_version carries one: a plan recorded before hierarchical
+			 * plans keeps its flat module list (the overview's synthesized flat tree would repeat it).
+			 */
+			tree?: PlanGoalView;
+	  }
 	| { kind: "start"; moduleId: ModuleId; version: VersionView }
 	| {
 			kind: "finish";
@@ -509,6 +539,8 @@ export interface PlanOverview {
 	rationale?: string;
 	/** Plan modules in plan order. */
 	rows: OverviewRow[];
+	/** Parent goals group the executable leaf rows. */
+	tree: PlanGoalNode;
 }
 
 /** How a module ended, for the run summary's counts and plain words (SUMMARY_OUTCOME). */
@@ -1353,33 +1385,50 @@ class Builder {
 		// before any work has started; a re-plan mid-run (even one that drops every module that ran) opens
 		// only while you are asked to look at it
 		const fresh = this.state.attemptOrder.length === 0;
+		const rows = modules.map((m): OverviewRow => {
+			const checks = m.criteria.map((c) => c.text);
+			const yours = m.cur.by === "you" ? m.cur.v : undefined;
+			const desc = [
+				m.deps.length ? `needs ${joinAnd(m.deps)}` : "",
+				checks.length ? `done when: ${checks.join("; ")}` : "",
+				yours ? `instructions v${yours} by you` : "",
+			]
+				.filter(Boolean)
+				.join(" · ");
+			return {
+				id: m.id,
+				title: m.title,
+				goal: m.goal,
+				status: m.status,
+				deps: m.deps,
+				checks,
+				yours,
+				canChange: m.canChange,
+				label: `${m.id} ${m.title}, ${STATUS_LABEL[m.status]}`,
+				desc: desc.charAt(0).toUpperCase() + desc.slice(1),
+			};
+		});
 		return {
 			version: plan.version,
 			expand: this.liveRun && (fresh || now.decision?.boundary === "after_plan"),
 			rationale: planReason(plan),
-			rows: modules.map((m): OverviewRow => {
-				const checks = m.criteria.map((c) => c.text);
-				const yours = m.cur.by === "you" ? m.cur.v : undefined;
-				const desc = [
-					m.deps.length ? `needs ${joinAnd(m.deps)}` : "",
-					checks.length ? `done when: ${checks.join("; ")}` : "",
-					yours ? `instructions v${yours} by you` : "",
-				]
-					.filter(Boolean)
-					.join(" · ");
-				return {
-					id: m.id,
-					title: m.title,
-					goal: m.goal,
-					status: m.status,
-					deps: m.deps,
-					checks,
-					yours,
-					canChange: m.canChange,
-					label: `${m.id} ${m.title}, ${STATUS_LABEL[m.status]}`,
-					desc: desc.charAt(0).toUpperCase() + desc.slice(1),
-				};
-			}),
+			rows,
+			tree: plan.tree ?? {
+				id: "root",
+				goal: this.state.prompt?.trim() || "User request",
+				description: "",
+				input: [],
+				output: [],
+				children: rows.map((row) => ({
+					id: `goal-${row.id}`,
+					goal: row.title,
+					description: row.goal,
+					input: [],
+					output: [],
+					moduleId: row.id,
+					children: [],
+				})),
+			},
 		};
 	}
 
@@ -1553,6 +1602,8 @@ class Builder {
 		const state = this.state;
 		const rows: LogEvent[] = [];
 		const latestPlan = state.plans.at(-1)?.version;
+		// the run is over (the panel has its summary): a goal branch left partly done reads as unfinished
+		const ended = !this.liveRun && state.status !== "idle";
 		let active: string | null = null;
 		let planned = false;
 		const startSeqs = this.ctx.events.filter((e) => e.type === "attempt_started");
@@ -1604,7 +1655,15 @@ class Builder {
 						type: "plan",
 						icon: "plan",
 						text: `Plan v${event.plan.version} · ${plural(n, "module")}`,
-						detail: { kind: "plan", version: event.plan.version, rationale: planReason(event.plan), modules: items },
+						detail: {
+							kind: "plan",
+							version: event.plan.version,
+							rationale: planReason(event.plan),
+							modules: items,
+							tree: event.plan.tree
+								? goalView(event.plan.tree, event.plan.version === latestPlan ? { byId, ended } : undefined)
+								: undefined,
+						},
 						kind: "plan",
 						current: event.plan.version === latestPlan,
 					});
@@ -2248,6 +2307,45 @@ export function evidenceText(m: Pick<ModView, "tests" | "files" | "status" | "ac
  */
 export function planReason(plan: Pick<PlanVersion, "author" | "rationale">): string | undefined {
 	return plan.author === "agent" ? plan.rationale?.trim() || undefined : undefined;
+}
+
+/**
+ * A parent goal's status from its leaves' statuses (the overview, the Metro's top-level stations and
+ * the log's goal tree). Leaves a re-plan replaced do not count. A branch with some leaves finished and
+ * the rest not started is under way while the run goes on (`ended` false), and was left unfinished
+ * once the run ended, so it never reads as not started.
+ */
+export function rollUpStatus(statuses: StationStatus[], ended = false): StationStatus {
+	const kept = statuses.filter((status) => status !== "replaced");
+	if (!kept.length) return statuses.length ? "replaced" : "pending";
+	for (const status of ["working", "failed", "stopped"] as const) if (kept.includes(status)) return status;
+	if (kept.every((status) => status === "verified")) return "verified";
+	if (kept.every((status) => status === "verified" || status === "unverified")) return "unverified";
+	if (kept.some((status) => status === "verified" || status === "unverified")) return ended ? "stopped" : "working";
+	return "pending";
+}
+
+/**
+ * The log's read-only goal tree of one plan version. `live`: the module statuses and whether the run
+ * is over, given only for the current plan; then leaves carry their module's status and parents their
+ * roll-up, as the Modules view shows them (PlanGoalView.status).
+ */
+function goalView(
+	node: PlanGoalNode,
+	live: { byId: Record<SelId, ModView>; ended: boolean } | undefined,
+): PlanGoalView {
+	const children = node.children.map((child) => goalView(child, live));
+	const leaves = node.moduleId ? [node.moduleId] : children.flatMap((child) => child.leaves);
+	const status = !live
+		? undefined
+		: node.moduleId
+			? (live.byId[node.moduleId]?.status ?? "pending")
+			: // as goalRow: a leaf with no module view does not count
+				rollUpStatus(
+					leaves.flatMap((id) => live.byId[id]?.status ?? []),
+					live.ended,
+				);
+	return { ...node, status, leaves, children };
 }
 
 /** `needs M1 and M2 · needed by M4` (the mockup's `depsText`). */

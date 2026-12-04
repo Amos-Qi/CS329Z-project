@@ -1,10 +1,11 @@
 /**
  * Modules view, between the line and the card: the plan overview (Panel.overview), whenever there is a
- * plan. One calm row per module, graphics first: its status on a vertical rail like the line's, id,
+ * plan. Only the root and depth-one goals appear here; selecting a node opens its detail card:
+ * its status on a vertical rail like the line's, id,
  * title and purpose, then what it needs first (link + ids) and how it will be checked (a check + the
  * number of done-when criteria, which the row's tooltip names), a chip once you changed its
- * instructions, and Change Mk… while it has not started — the card's own editor, sent as the same
- * `edit` as "Change Mk first".
+ * instructions. Every goal, including the root and parents, has a contract editor in a live run;
+ * saving repairs the related plan before execution resumes at a review boundary.
  *
  * It opens while the plan can still be shaped before its work starts (the hold after the plan) and
  * folds to its header line once the work goes on (Continue folds it); the toggle at its top right
@@ -17,9 +18,11 @@
  * moves under reduced motion or with Motion off).
  */
 
+import type { PlanGoalNode } from "@vcm/protocol";
 import { type CSSProperties, type RefObject, useLayoutEffect, useRef } from "react";
+import { goalRow, topGoalId } from "../model/goal-navigation.ts";
 import type { OverviewRow } from "../model/panel.ts";
-import { editorOn, overviewOpen, type PanelProps, type Ui } from "../state/ui.ts";
+import { overviewOpen, type PanelProps, type Ui } from "../state/ui.ts";
 import { Icon } from "../ui/icons.tsx";
 import { EASE, ghostOf, play, reducedMotion } from "../ui/motion.ts";
 import { Glyph } from "../ui/primitives.tsx";
@@ -144,13 +147,7 @@ export function PlanOverview({ panel, ui }: PlanOverviewProps) {
 						</button>
 					</header>
 					<div className="ov-body" ref={bodyRef}>
-						{open ? (
-							<ol className="ov-l" id="ovList">
-								{ov.rows.map((r, i) => (
-									<Row key={r.id} r={r} i={i} ui={ui} current={ui.s.sel === r.id} />
-								))}
-							</ol>
-						) : null}
+						{open ? <GoalContainers panel={panel} ui={ui} /> : null}
 					</div>
 				</section>
 			) : null}
@@ -158,15 +155,68 @@ export function PlanOverview({ panel, ui }: PlanOverviewProps) {
 	);
 }
 
-/** One module: a select button (the whole line) and, while it has not started, its Change button. */
-function Row({ r, i, ui, current }: { r: OverviewRow; i: number; ui: Ui; current: boolean }) {
+/** The overview stays at root and depth one; deeper navigation belongs to the detail card. */
+export function GoalContainers({ panel, ui }: PlanOverviewProps) {
+	const overview = panel.overview;
+	if (!overview) return null;
+	const root = overview.tree;
+	const rows = new Map(overview.rows.map((row) => [row.id, row]));
+	/* the top-level goal that holds what the card shows, so an open leaf marks its branch here */
+	const shown = topGoalId(panel, ui.s.sel);
+	return (
+		<div className="ov-levels" id="ovList">
+			<section className="ov-level" id="ov-level-root" aria-label="User request and top-level goals">
+				<h3 className="ov-level-label lab">User request</h3>
+				<button
+					type="button"
+					className="ov-root-select"
+					data-k="ov-root"
+					aria-current={ui.s.sel === (root.moduleId ?? root.id)}
+					onClick={() => ui.openGoal(root.id)}
+				>
+					<span>{root.goal}</span>
+				</button>
+				<ol className="ov-l">
+					{root.children.map((node, index) => (
+						<Row
+							key={node.id}
+							r={goalRow(node, rows, !!panel.summary)}
+							i={index}
+							ui={ui}
+							current={shown === (node.moduleId ?? node.id)}
+							branch={node}
+						/>
+					))}
+				</ol>
+			</section>
+		</div>
+	);
+}
+
+/** One depth-one goal: selecting it opens its detail card. */
+function Row({
+	r,
+	i,
+	ui,
+	current,
+	branch,
+}: {
+	r: OverviewRow;
+	i: number;
+	ui: Ui;
+	current: boolean;
+	branch?: PlanGoalNode;
+}) {
 	const k = `ov-${r.id}`;
-	const chg = `ov-chg-${r.id}`;
-	const on = editorOn(ui.s, "change", r.id);
 	/* the rail into a module is travelled once it has started (as on the line) */
 	const ran = r.status !== "pending" && r.status !== "replaced";
 	return (
-		<li className={ran ? "ovr ran" : "ovr"} data-id={r.id} style={{ "--i": i } as CSSProperties}>
+		<li
+			className={ran ? "ovr ran" : "ovr"}
+			data-id={r.id}
+			data-goal-id={branch?.id}
+			style={{ "--i": i } as CSSProperties}
+		>
 			<button
 				type="button"
 				className="ovb"
@@ -175,7 +225,7 @@ function Row({ r, i, ui, current }: { r: OverviewRow; i: number; ui: Ui; current
 				aria-label={r.label}
 				aria-describedby={`ovd-${r.id}`}
 				data-tip={r.desc || undefined}
-				onClick={() => ui.selectMod(r.id, k)}
+				onClick={() => (branch ? ui.openGoal(branch.id) : ui.selectMod(r.id, k))}
 			>
 				<span className="ov-node">
 					<Glyph status={r.status} size={18} />
@@ -193,7 +243,9 @@ function Row({ r, i, ui, current }: { r: OverviewRow; i: number; ui: Ui; current
 					) : null}
 				</span>
 				<span className="ov-f">
-					{r.checks.length ? (
+					{branch?.children.length ? (
+						<span>{branch.children.length} subgoals</span>
+					) : r.checks.length ? (
 						<>
 							<Icon name="checkc" size={14} />
 							<span className="mono">{r.checks.length}</span>
@@ -201,29 +253,15 @@ function Row({ r, i, ui, current }: { r: OverviewRow; i: number; ui: Ui; current
 					) : null}
 				</span>
 				<span className="ov-f">
-					{r.yours ? (
+					{branch?.children.length ? (
+						<Icon name="chevr" size={16} />
+					) : r.yours ? (
 						<span className="vchip you">
 							<Icon name="user" size={12} />v{r.yours}
 						</span>
 					) : null}
 				</span>
 			</button>
-			{r.canChange ? (
-				<button
-					type="button"
-					className="ib sm"
-					data-k={chg}
-					aria-label={`Change ${r.id} instructions`}
-					data-tip={`Change ${r.id}…`}
-					aria-expanded={on}
-					aria-controls={on ? "edPanel" : undefined}
-					onClick={() => ui.openEditor("change", r.id, { opener: chg })}
-				>
-					<Icon name="edit" size={16} />
-				</button>
-			) : (
-				<span />
-			)}
 			<span className="sr-only" id={`ovd-${r.id}`}>
 				{[r.goal.replace(/\.$/, ""), r.desc].filter(Boolean).join(". ")}
 			</span>
