@@ -1128,8 +1128,9 @@ textarea.field {
 	align-items: center;
 	position: relative;
 }
+/* the whole row: goals are changed from their card, so the last column has no button of its own */
 .ovb {
-	grid-column: 1 / 9;
+	grid-column: 1 / -1;
 	display: grid;
 	grid-template-columns: subgrid;
 	align-items: center;
@@ -1180,18 +1181,17 @@ textarea.field {
 	margin-top: 12px;
 	min-width: 0;
 }
+/* a quiet inset inside the overview card (a second card would frame the frame); skins restyle it */
 .ov-level {
 	padding: 12px;
-	border: 1px solid var(--hair-2);
+	border: 1px solid var(--hair);
 	border-radius: 8px;
 	min-width: 0;
-	background: var(--card);
+	background: transparent;
 }
+/* the label itself is .lab, as every other section label */
 .ov-level-label {
-	margin: 0 0 6px;
-	font-size: 12px;
-	font-weight: 600;
-	color: var(--muted-fg);
+	margin: 0 0 4px;
 }
 .ov-level-h {
 	display: flex;
@@ -1200,21 +1200,24 @@ textarea.field {
 	gap: 12px;
 	margin-bottom: 8px;
 }
-.ov-goal-editor {
-	display: grid;
-	gap: 10px;
-	padding: 16px;
-	border: 1px solid var(--act);
-	border-radius: 8px;
-	background: var(--card);
+/* the goal editor is an .ed like the module editors (heading .lab, fields, .when, .row), so skins
+   style all of them at once; only its two messages are its own */
+.ov-goal-editor .lab {
+	margin: 0 0 4px;
 }
-.ov-goal-editor h3,
-.ov-goal-editor p {
+.ov-goal-editor .goal-alert,
+.ov-goal-editor .goal-status {
 	margin: 0;
-}
-.ov-goal-editor p,
-.ov-goal-editor label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
 	font-size: 13px;
+}
+.ov-goal-editor .goal-alert {
+	color: var(--warn-fg);
+	font-weight: 500;
+}
+.ov-goal-editor .goal-status {
 	color: var(--muted-fg);
 }
 .ov-parent-goal {
@@ -1935,8 +1938,36 @@ button.frow[aria-disabled="true"]:hover {
 }
 .lrd .plan .pg span {
 	display: flex;
-	align-items: center;
+	align-items: flex-start;
 	gap: 6px;
+}
+/* a line that wraps keeps its mark on its first line */
+.lrd .plan .pg span > .i {
+	margin-top: calc((1lh - 12px) / 2);
+}
+.lrd .plan .pg span > .pb {
+	margin-top: calc((1lh - 6px) / 2);
+}
+/* a plan with a goal tree: each goal leads with a 16px mark, its status glyph where it has one, else the
+   square bullet; its lines sit under its id, and the goals under it hang from the middle of its mark on
+   a rail in the bullets' colour (--pend-line, which keeps 3:1 on the card where --hair-2 does not) */
+.lrd .gtree .pg,
+.lrd .gtree .pi {
+	padding-left: 24px;
+}
+.lrd .gtree .plan {
+	margin: 6px 0 0 7.5px;
+	padding-left: 15.5px;
+	border-left: 1px solid var(--pend-line);
+}
+.lrd .gtree .gst {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 16px;
+	height: 16px;
+	border-radius: 999px;
 }
 .pb {
 	width: 6px;
@@ -2209,23 +2240,46 @@ select.field {
 	color: var(--fg-2);
 }
 
+/* the user's request: a row like the overview rows below it (hover, and the current row's --act edge),
+   pulled out by its padding so its text lines up with the label; long prompts stop at three lines here
+   and read in full on the root card */
 .ov-root-select {
 	display: block;
-	width: 100%;
+	width: calc(100% + 22px);
+	margin: 0 -11px 8px;
 	text-align: left;
 	color: var(--fg);
 	background: transparent;
-	border: 0;
-	border-radius: 6px;
-	padding: 8px 0;
-	margin-bottom: 8px;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	padding: 8px 10px;
 	font: inherit;
-	font-weight: 600;
+	font-weight: 500;
 	cursor: pointer;
 	overflow-wrap: anywhere;
+	transition:
+		background-color 0.15s,
+		border-color 0.15s;
 }
-.ov-root-select[aria-current="true"] {
-	color: var(--act);
+/* the prompt's own line breaks fold into spaces here: with them, a blank line could leave the clamp's
+   ellipsis alone on the third line; the root card keeps them */
+.ov-root-select > span {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	line-clamp: 3;
+	overflow: hidden;
+}
+.ov-root-select:hover,
+.goal-folder-heading:hover,
+.goal-folder-select:hover {
+	background: var(--hair);
+}
+.ov-root-select[aria-current="true"],
+.goal-folder-select[aria-current="true"] {
+	color: var(--fg);
+	background: var(--muted);
+	border-color: var(--act);
 }
 .goal-details {
 	display: grid;
@@ -2242,8 +2296,6 @@ select.field {
 }
 .goal-detail-head h3 {
 	margin: 0;
-	font-size: 13px;
-	color: var(--muted-fg);
 }
 .goal-description {
 	margin: 0;
@@ -2258,17 +2310,20 @@ select.field {
 .goal-breadcrumbs:empty {
 	display: none;
 }
+/* two columns on the card body's own grid (.card.noev .cbody), so outputs line up with the facts above */
 .goal-contract {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-	gap: 16px;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 16px 40px;
 	margin: 0;
 }
+@media (max-width: 600px) {
+	.goal-contract {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
 .goal-contract dt {
-	font-size: 12px;
-	font-weight: 600;
-	color: var(--muted-fg);
-	margin-bottom: 6px;
+	margin: 0;
 }
 .goal-contract dd {
 	margin: 0;
@@ -2291,24 +2346,29 @@ select.field {
 	gap: 8px;
 	color: inherit;
 	background: transparent;
-	border: 0;
-	border-radius: 6px;
+	border: 1px solid transparent;
+	border-radius: 8px;
 	font: inherit;
 	text-align: left;
 	cursor: pointer;
-	padding: 8px;
+	padding: 7px 8px;
+	transition:
+		background-color 0.15s,
+		border-color 0.15s;
 }
 .goal-folder-heading {
 	font-weight: 600;
 	font-size: 13px;
 }
+/* a nested level hangs its rail from the middle of its parent's 32px toggle (.ib.sm) */
 .goal-folders ul {
 	list-style: none;
-	margin: 4px 0 0;
-	padding-left: 18px;
+	margin: 4px 0 0 15.5px;
+	padding-left: 2.5px;
 	border-left: 1px solid var(--hair-2);
 }
 .goal-folders > ul {
+	margin-left: 0;
 	padding-left: 0;
 	border-left: 0;
 }
@@ -2324,15 +2384,13 @@ select.field {
 	font-size: 13px;
 	overflow-wrap: anywhere;
 }
-.goal-folder-select:hover,
-.goal-folder-select[aria-current="true"] {
-	background: var(--act-soft);
+/* ids at the title's size, as in the overview rows */
+.goal-folder-select .cid {
+	font-size: 13px;
 }
-.goal-folder-select[aria-current="true"] {
-	color: var(--act);
-}
+/* stands in for a leaf's missing toggle, at the toggle's width, so ids line up at each depth */
 .goal-folder-spacer {
-	width: 28px;
+	width: 32px;
 	flex-shrink: 0;
 }
 
