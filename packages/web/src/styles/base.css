@@ -2335,3 +2335,128 @@ select.field {
 	width: 28px;
 	flex-shrink: 0;
 }
+
+.workflow-3d {
+	margin: 14px 0;
+	padding: 14px;
+	border: 1px solid var(--hair-2);
+	border-radius: 10px;
+	background: var(--card);
+	min-width: 0;
+}
+.workflow-3d-tools {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-top: 12px;
+}
+.workflow-3d-tools p {
+	margin: 0;
+	flex: 1 1 240px;
+}
+.workflow-3d-tools label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.workflow-3d-help,
+.workflow-3d-tools {
+	color: var(--muted-fg);
+	font-size: 12px;
+}
+.workflow-3d-canvas {
+	width: 100%;
+	height: clamp(320px, 52vh, 560px);
+	position: relative;
+	overflow: hidden;
+	border-radius: 8px;
+}
+
+.workflow-split {
+	min-width: 0;
+}
+.workflow-split.is-split {
+	display: grid;
+	grid-template-columns: minmax(360px, var(--workflow-left, 55fr)) 12px minmax(300px, var(--workflow-right, 45fr));
+	align-items: start;
+}
+.workflow-primary {
+	min-width: 0;
+}
+.workflow-3d-launch {
+	padding: 12px 20px;
+}
+.workflow-secondary {
+	position: sticky;
+	top: calc(var(--now-h, 64px) + 12px);
+	height: calc(100dvh - var(--now-h, 64px) - var(--harness-h, 56px) - 32px);
+	min-height: 360px;
+	padding: 12px 12px 12px 0;
+	min-width: 0;
+}
+.workflow-secondary .workflow-3d {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	margin: 0;
+	overflow: auto;
+}
+.workflow-secondary #workflow3d {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 260px;
+}
+.workflow-secondary .workflow-3d-canvas {
+	flex: 1;
+	min-height: 200px;
+	height: auto;
+}
+.workflow-divider {
+	cursor: col-resize;
+	touch-action: none;
+	align-self: stretch;
+	min-height: 360px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	outline-offset: -2px;
+}
+.workflow-divider span {
+	position: sticky;
+	top: 50vh;
+	align-self: start;
+	margin-top: 160px;
+	width: 4px;
+	height: 48px;
+	border-radius: 4px;
+	background: var(--hair-2);
+}
+.workflow-divider:hover span,
+.workflow-divider:focus-visible span,
+.is-resizing .workflow-divider span {
+	background: var(--act);
+}
+.workflow-split.is-resizing {
+	cursor: col-resize;
+	user-select: none;
+}
+@media (max-width: 760px) {
+	.workflow-split.is-split {
+		display: flex;
+		flex-direction: column;
+	}
+	.workflow-primary {
+		width: 100%;
+	}
+	.workflow-divider {
+		display: none;
+	}
+	.workflow-secondary {
+		position: static;
+		width: 100%;
+		height: 560px;
+		padding: 12px 16px;
+	}
+}

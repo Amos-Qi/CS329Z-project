@@ -176,6 +176,16 @@ Tree edges describe decomposition; `dependsOn` separately describes prerequisite
 remains sequential. Node assessments make additional model requests; their usage is not yet
 included in pi's execution-session statistics.
 
+Use **Show 3D workflow tree** beneath the relation bar to explore every depth with
+[`3d-force-graph`](https://github.com/vasturiano/3d-force-graph). Drag to orbit, scroll to zoom,
+and click a node to open its detail card. The graph opens in a right-hand split pane; drag the
+vertical divider to resize it, or focus the divider and use Left/Right arrows (Shift for larger
+steps). Double-click the divider to reset its width. The chosen width is retained when reopening
+the graph. On narrow screens the panes stack vertically. **Show dependencies** adds curved prerequisite links;
+**Fit tree** resets the framing, and **Freeze layout** stops the layout simulation. The renderer
+loads when opened and is disposed when closed. The plan and folder controls remain available
+for keyboard navigation and when WebGL is unavailable.
+
 In a live run, select the root, a parent, or a leaf and use **Change** in its detail card to edit its
 goal, description, inputs, and outputs. Saving reviews related contracts, rebuilds changed subtrees,
 and rewires prerequisites and consumers. Unrelated branches and workspace files are retained;

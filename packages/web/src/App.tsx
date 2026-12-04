@@ -26,6 +26,7 @@ import { Work } from "./components/ModuleCard.tsx";
 import { NowBar } from "./components/NowBar.tsx";
 import { PlanOverview } from "./components/PlanOverview.tsx";
 import { RawView } from "./components/RawView.tsx";
+import { WorkflowSplitView } from "./components/WorkflowSplitView.tsx";
 import { useControls } from "./controls.ts";
 import { clock } from "./model/format.ts";
 import { buildPanel } from "./model/panel.ts";
@@ -323,11 +324,10 @@ function RunPanel({ runId, initialView, initialT, study, onBack }: RunPanelProps
 			<NowBar panel={panel} ui={ui} />
 			<main id="main">
 				{view === "modules" ? (
-					<>
-						<Metro panel={panel} ui={ui} />
+					<WorkflowSplitView panel={panel} ui={ui} header={<Metro panel={panel} ui={ui} />}>
 						<PlanOverview panel={panel} ui={ui} />
 						<Work panel={panel} ui={ui} />
-					</>
+					</WorkflowSplitView>
 				) : view === "log" ? (
 					<LogView panel={panel} ui={ui} />
 				) : (
