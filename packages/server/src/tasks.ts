@@ -43,6 +43,8 @@ export interface TaskSpec {
 	hiddenTests?: string;
 	setup?: string[];
 	notes?: string;
+	/** Extra snapshot excludes in gitignore syntax (`snapshot_exclude`), added to SNAPSHOT_EXCLUDES. */
+	snapshotExclude?: string[];
 	variants: Variant[];
 	/** Directory containing task.yaml. */
 	dir: string;
@@ -72,6 +74,7 @@ export function loadTask(dir: string): TaskSpec {
 		hiddenTests: raw.hidden_tests ? resolve(dir, raw.hidden_tests) : undefined,
 		setup: raw.setup,
 		notes: raw.notes,
+		snapshotExclude: patternList(raw.snapshot_exclude),
 		variants: (raw.variants ?? []).map((v: Record<string, any>) => ({
 			id: String(v.id),
 			kind: v.kind,
@@ -84,6 +87,16 @@ export function loadTask(dir: string): TaskSpec {
 		})),
 		dir,
 	};
+}
+
+/** A gitignore pattern or a list of them; one pattern per line, blank lines and comments dropped. */
+function patternList(value: unknown): string[] | undefined {
+	if (value === undefined || value === null) return undefined;
+	const patterns = (Array.isArray(value) ? value : [value])
+		.flatMap((item) => String(item).split("\n"))
+		.map((line) => line.trim())
+		.filter((line) => line && !line.startsWith("#"));
+	return patterns.length ? patterns : undefined;
 }
 
 export function summarizeTask(task: TaskSpec, scripted = false): TaskSummary {
