@@ -125,12 +125,16 @@ Each module delivers exactly one clear, verifiable outcome contributing to the u
 Its instructions, outputs and validation serve that outcome; multiple files and tool calls can be
 needed. Split independently useful outcomes, avoid overlapping scopes and generic phase buckets,
 and include focused verification within the relevant subgoal. Before submitting a plan, the model
-checks that every module has one specific completion condition. Tasks with more than seven distinct
-outcomes are planned in coherent stages, with the stage scope stated in the rationale.
+checks that every module has one specific completion condition. Large tasks can be planned in
+stages: after a stage, the model plans the remaining work.
 
-1. Orient briefly (at most two tool calls). Then call **`plan_modules`** with 2–7 modules. Each module
-   is a task-specific subgoal with `title`, `purpose`, `instructions`, `inputs`, `outputs`,
-   `dependsOn` (declared prerequisites), and `validation` (how you will know it is done).
+1. Orient briefly (at most two tool calls). Then call **`plan_modules({ goal, rationale })`**. The
+   runtime builds the goal tree breadth-first with the session's model until every leaf is
+   unsplittable, within depth 8 and 200 nodes. There is no seven-module cap. Optional `modules`
+   (at most 200) or `tree` drafts seed the tree, and their leaves are checked again. Each leaf is an
+   executable module: a task-specific subgoal with `title`, `purpose`, `instructions`, `inputs`,
+   `outputs`, `dependsOn` (declared prerequisites), and `validation` (how you will know it is done).
+   These are the limits merged in #17; whether they stay is S-decide-protocol (week-plan.md).
 2. Work on **exactly one module at a time**: `start_module(id)` → explore/edit/test →
    `finish_module(id, status, summary, outputs, validation[])`.
 3. If you learn something that changes the plan, call `plan_modules` again. Keep the ids of
