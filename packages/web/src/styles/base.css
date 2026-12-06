@@ -3620,6 +3620,8 @@ select.field {
 	margin: 0;
 	font-size: 13px;
 	overflow-wrap: anywhere;
+	/* a root goal's input is the whole first prompt: keep its paragraphs */
+	white-space: pre-line;
 }
 .goal-contract ul {
 	margin: 0;

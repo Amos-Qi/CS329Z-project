@@ -2,6 +2,8 @@
 <html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
+    <!-- Never add <meta name="referrer" content="no-referrer">: same-origin POSTs would then send
+         Origin: null, and the API refuses them (403 bad_origin). -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Module Oversight</title>
     <meta name="description" content="Observation panel for one pi coding agent working in modules." />
