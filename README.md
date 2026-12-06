@@ -205,14 +205,25 @@ Run the offline builder tests with `npm test -- packages/extension/test/plan-tre
 
 ## What is done, and what is next
 
-Done (docs/milestone.md items 1–6): the module protocol with reminders and a 2–7 module plan, capture of
-every action (including calls pi rejects), shadow-git checkpoints with per-attempt diffs and the omission
-audit, the boundary gate (one-shot pause), edit / correct / note / redo (rewind) / stop, the five flags,
-the modular view (Now bar, Metro line, module card, evidence), the log view, replay, and seeded failures
-(`prompt_override`, `file_overlay`, `read_rewrite`).
+Done, on main:
 
-Next: the pilot task set from public repos and a subtler seeded failure (claude-sonnet-5.5 ignores the
-planted guide), the model bake-off (`npm run record -- --model <id>` across 2–3 models), walkthroughs.
+- docs/milestone.md items 1–6: the module protocol with reminders, capture of every action (including
+  calls pi rejects), shadow-git checkpoints with per-attempt diffs and the omission audit, the boundary
+  gate (one-shot pause), edit / correct / note / redo (rewind) / stop, the five flags, the modular view
+  (Now bar, Metro line, module card, evidence), the log view, replay, and seeded failures
+  (`prompt_override`, `file_overlay`, `read_rewrite`).
+- The hierarchical goal tree: `plan_modules` builds it breadth-first and runs its leaves as modules,
+  with no seven-module cap (the builder's limits are depth 8 and 200 nodes, see above). Goal repair
+  (**Change** in a live run) and plan validation. The Log shows the same tree, read-only.
+- Five skins (Vaporwave, Ghibli, Particles, Corporate, Watercolor) and a skin chooser on the start screen.
+- The expanded run summary in both views, with the module map in the Modules view.
+- The optional 3D workflow tree (above; not in study mode).
+- The study harness ([study/README.md](study/README.md#study-mode)).
+- The Harbor SWE-bench evaluation (below).
+
+Next: the designed functionality that is not built yet (robustness, trace detail), then guest mode in pi
+and adapters for Claude Code and Codex, then selective redo. The user study is paused. The order is in
+[docs/week-plan.md](docs/week-plan.md#order-from-125-functionality-first).
 
 ## Conventions
 

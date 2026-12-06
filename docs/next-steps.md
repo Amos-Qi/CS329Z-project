@@ -1,16 +1,18 @@
 # Next steps after the midway check-in
 
-Status of 2026-11-06, updated 2026-12-03. This records the follow-up list we agreed on, what each
-item means, what already exists, the decisions made so far and the questions that are still open.
-Nothing here is implemented yet unless it says so. Each item quotes the original wording.
+Status of 2026-11-06, updated 2026-12-03 and 2026-12-05. This records the follow-up list we agreed
+on, what each item means, what already exists, the decisions made so far and the questions that are
+still open. Nothing here is implemented yet unless it says so. Each item quotes the original wording.
 
-**Update 2026-12-03.**
+**Update 2026-12-03, refreshed 2026-12-05.**
 
-- **Status of every bullet:** [plan-status.md](plan-status.md) has it, checked against the code on
-  `main` and on `feat/subgoal`, with file:line evidence.
+- **Status of every bullet:** [plan-status.md](plan-status.md) has it, with file:line evidence. It
+  was checked on 12-02 against `main` and `feat/subgoal`, which was not merged then. `feat/subgoal`
+  is on main since PR #17 (see the 12-05 note there).
 - **Schedule:** [week-plan.md](week-plan.md) has the plan for Thu 12/3 – Wed 12/9. It lists the
   decisions to take first, two tracks day by day, must/should/could tiers, the protocol freeze, and
-  what to drop first if the week slips.
+  what to drop first if the week slips. From 12-05 its "Order from 12/5" section replaces the
+  day-by-day schedule: functionality first, and the study waits.
 - **Since 11-06, on main:**
   - the boundary-stop fix (e0db0b8);
   - the plan overview (bde9da7);
@@ -21,12 +23,15 @@ Nothing here is implemented yet unless it says so. Each item quotes the original
   - the expanded run summary in both views (#11) and its module map (#14);
   - the five skins' styling of the goal UI (#12);
   - frontend fixes (#13);
-  - the study harness (#15).
-- **Not merged:** `feat/subgoal` adds hierarchical goal planning, goal repair (a dependsOn-only
-  version of item 2), plan validation, the Harbor SWE-bench evaluation and the midway report. It
-  also changes the protocol: BFS planning, the module gate on by default, and two direct calls
-  before a plan. PR #7 against it fixes the goal UI and adds the goal tree to the Log view.
-  Branch `merge/subgoal-main` already resolves its conflicts with today's main.
+  - the study harness (#15);
+  - the fixes from the final frontend review (#16);
+  - the goal UI fixes and the goal tree in the Log view (#7, merged into `feat/subgoal` and on main
+    through #17);
+  - `feat/subgoal` (#17, merged 12-03): hierarchical goal planning, goal repair (a dependsOn-only
+    version of item 2), plan validation, the Harbor SWE-bench evaluation, the midway report and an
+    optional 3D workflow tree. It also changes the protocol: BFS planning, the module gate on by
+    default, and two direct calls before a plan;
+  - the 3D workflow tree brought up to the frontend standard and hidden in study mode (#18, 12-05).
 
 Terms used below:
 
@@ -39,14 +44,14 @@ Terms used below:
 
 ## Summary
 
-| #   | Item                                         | Decided                                                 | Open                                                | Size   |
-| --- | -------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------- | ------ |
-| 1   | Readable thinking blocks in the trace        | Record them and show them in both views                 | Where they sit in each view; providers without them | S      |
-| 2   | Re-run only the affected range on a redo     | Borrow the idea from Alexia's repo, refine later        | How "affected" is decided; who confirms; conflicts  | M–L    |
-| 3   | Ship as a skill / plugin, agent-triggered    | Own entry tool; pi first; panel opens in Modules view   | Trigger policy details; Claude Code / Codex scope   | L      |
-| 4   | Evaluation                                   | Task-accuracy baseline + UX vs Claude Code / Codex      | Baseline UIs, conditions, metrics, participants     | design |
-| 5   | Summary page after the task                  | High-level design first, then drill into steps          | Page vs card; what the high level shows             | M      |
-| 6   | Code-block-level detail while the agent runs | Both: live diff snippets and grouping by function/class | Symbol extraction; how much fits in the card        | M      |
+| #   | Item                                         | Decided                                                                                   | Open                                                          | Size   |
+| --- | -------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------ |
+| 1   | Readable thinking blocks in the trace        | Record them and show them in both views                                                   | Where they sit in each view; providers without them           | S      |
+| 2   | Re-run only the affected range on a redo     | Borrow the idea from Alexia's repo, refine later                                          | How "affected" is decided; who confirms; conflicts            | M–L    |
+| 3   | Ship as a skill / plugin, agent-triggered    | Own entry tool; pi first, then Claude Code and Codex (12-05); panel opens in Modules view | Trigger policy details                                        | L      |
+| 4   | Evaluation                                   | Task-accuracy baseline + UX vs Claude Code / Codex                                        | Paused 12-05; baseline UIs, conditions, metrics, participants | design |
+| 5   | Summary page after the task                  | High-level design first, then drill into steps                                            | Page vs card; what the high level shows                       | M      |
+| 6   | Code-block-level detail while the agent runs | Both: live diff snippets and grouping by function/class                                   | Symbol extraction; how much fits in the card                  | M      |
 
 Status on 12-03, from [plan-status.md](plan-status.md):
 
@@ -63,8 +68,22 @@ Status on 12-03, from [plan-status.md](plan-status.md):
   with the same facts in its own rows.
 - **Item 6:** per-action diffs exist. Live snippets and symbol grouping are not started.
 
-Suggested order: decide item 4 first, because it decides what the study needs. Then items 1, 5
-and 6, which change the trace and both views and must be frozen before we record study traces.
+Status on 12-05 (main at c9e80e5):
+
+- **Item 2:** goal repair is on main since #17. It is still dependsOn-only and keeps the files.
+- **Item 3:** decided to build. Guest mode in pi comes first, then adapters for Claude Code and
+  Codex on its harness-neutral core (see item 3's "Open").
+- **Item 4:** paused on 12-05, both the user study and the task-accuracy baseline. week-plan.md
+  lists the paused tasks.
+- **Extra, not an item:** the optional 3D workflow tree in the Modules view (#17, fixed in #18). It
+  shows the goal tree in 3D, and study mode does not offer it (design.md §6.1, §9.1).
+- **Order:** robustness and trace detail (items 1 and 6) first, then guest mode in pi and the
+  adapters, then selective redo (item 2). The phases are in [week-plan.md](week-plan.md), "Order
+  from 12/5". They replace the suggested order below.
+
+Suggested order (before 12-05): decide item 4 first, because it decides what the study needs. Then
+items 1, 5 and 6, which change the trace and both views and must be frozen before we record study
+traces.
 Item 3 is a demonstration of generality and is not needed for the study. Item 2 needs real file
 dependencies first (see the appendix).
 
@@ -207,12 +226,23 @@ plan feature. Build pi first.
 - The server listens on all interfaces and checks no origin (`packages/server/src/main.ts:112`).
   Bind to 127.0.0.1 and check Host/Origin before it runs inside someone's session.
 
-**Open.** For Claude Code and Codex: build them, or only describe the mapping in the report? The
-design review suggests the mapping only, given the timeline.
+**Open, then decided 12-05.** For Claude Code and Codex: build them, or only describe the mapping
+in the report? The design review suggested the mapping only, given the timeline. Decided on 12-05
+by the Track B lead (the teammate still has to agree): build them. Guest mode in pi comes first and
+gives the harness-neutral core. Then:
+
+- Claude Code: a plugin (skill, MCP server, hooks) plus a mod, as in the table. The mod needs
+  Claude Code 2.1.287 or later.
+- Codex: a plugin with a skill, MCP and hooks. Correction and Stop need the app-server daemon.
+
+The order is in [week-plan.md](week-plan.md), "Order from 12/5".
 
 ## 4. Evaluation
 
 > evaluation, how it differs from current project
+
+**Paused 12-05.** Both parts wait until the functionality is built (week-plan.md, "Order from
+12/5").
 
 **Decided, two parts.**
 

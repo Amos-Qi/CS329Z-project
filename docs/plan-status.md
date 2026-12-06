@@ -4,6 +4,15 @@ Every bullet of `docs/next-steps.md` (2026-11-06), the open items of `docs/miles
 
 **Totals:** 8 done, 35 partial, 69 not started, 1 unclear.
 
+**Note 2026-12-05.** The table below is not rewritten. Read it with these changes:
+
+- `feat/subgoal` merged into main in PR #17 (0a45836, 12-03), with PR #7 inside it. So every row whose Where column says `feat/subgoal` or `main + feat/subgoal` is on main now. The "Merge" or "merge subgoal" parts of What is left are done.
+- **Milestone report:** merged; `docs/midway-report.tex` is on main. Matching its next-steps list (line 129) with next-steps.md is still open (J-midway-to-main).
+- **Appendix validator, cycles and the reason in error.message:** merged. The rest of those rows (named modules in the message, the tests) is still open.
+- **Item 2 open, an option next to conservative redo:** goal repair stays out of the study (design.md Q11). Whether Redo gets a selective mode is still open.
+- **Item 3 open, build Claude Code / Codex or describe:** decided on 12-05 by the Track B lead to build them, after guest mode in pi (week-plan.md, "Order from 12/5"). The teammate still has to agree.
+- The optional 3D workflow tree (#17, fixed in #18) has no row: it is not a next-steps item.
+
 ## Priorities
 
 The schedule and the priorities are in [week-plan.md](week-plan.md). An earlier two-day cut list is replaced by that plan: nothing is cut.
