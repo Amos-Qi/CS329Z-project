@@ -702,13 +702,12 @@ function NotePop({ panel, ui }: PieceProps) {
 /** What Stop does now, for the confirmation (the mockup's stopPop text, from live data). */
 function stopText(now: NowView): string {
 	if (now.kind === "revising") {
-		// a redo's setup still rewinds the files after a Stop (the server checks for it only once they are restored):
-		// the run ends before the module runs again, its files as they were before it
+		// the server checks for a Stop before a redo's restore and then ends the run without rewinding the files
 		if (now.revising?.what === "redo") {
 			const from = now.revising.moduleId;
 			return from
-				? `The run ends before ${from} runs again. Files go back to before ${from}.`
-				: "The run ends before the redo starts. Files go back to before the module you redo.";
+				? `The run ends before ${from} runs again. Code is kept.`
+				: "The run ends before the redo starts. Code is kept.";
 		}
 		return "The plan revision is cancelled and the run ends. Code is kept.";
 	}

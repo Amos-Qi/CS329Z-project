@@ -1367,10 +1367,10 @@ describe("T3: while the plan is revised after a goal change, or a redo is set up
 		expect(panel.now).toMatchObject({ kind: "revising", module: { id: "M1" } });
 		expect(panel.defaultSel).toBe("M1");
 		expect(text(bar(panel))).toContain("Setting up the redo from M1");
-		// today's server still restores the files after a Stop in the setup: no "Code is kept"
+		// the server ends the run before the redo's restore when it sees a Stop: the code is kept
 		const stop = text(bar(panel, { pop: "stop" }));
-		expect(stop).toContain("The run ends before M1 runs again. Files go back to before M1.");
-		expect(stop).not.toContain("Code is kept");
+		expect(stop).toContain("The run ends before M1 runs again. Code is kept.");
+		expect(stop).not.toContain("Files go back");
 		// the server's reason wins over the inference
 		expect(live(b.events, busy({ busyReason: "goal_repair" })).revising).toEqual({ what: "goal" });
 		expect(live(b.events, busy({ busyReason: "redo" })).revising).toEqual({ what: "redo", moduleId: "M1" });

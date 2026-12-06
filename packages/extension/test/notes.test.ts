@@ -183,6 +183,40 @@ describe("NoteLedger", () => {
 		expect(events).toEqual([{ type: "intervention_dropped", interventionId: "i1", reason: "run_ended" }]);
 	});
 
+	it("with resteer, an error result returns the notes still on their way, queued again for the host to steer", () => {
+		const { notes, events } = ledger();
+		notes.boundary("i1", NOTE);
+		notes.boundary("i2", CORRECTION);
+		const again = notes.boundaryResult(true, true);
+		expect(again.map((note) => [note.interventionId, note.text, note.state])).toEqual([
+			["i1", NOTE, "queued"],
+			["i2", CORRECTION, "queued"],
+		]);
+		// queued: pi delivers them via steer, and a later module tool result does not count them
+		notes.boundaryResult(false);
+		expect(events).toEqual([]);
+		notes.steered("i1");
+		notes.steered("i2");
+		expect(events.map((e) => e.type === "intervention_delivered" && e.via)).toEqual(["steer", "steer"]);
+		expect(notes.boundaryResult(true, true)).toEqual([]);
+	});
+
+	it("with resteer, an error result returns no note a clear held or the run's end dropped", () => {
+		for (const cut of ["discard", "keep"] as const) {
+			const { notes } = ledger();
+			notes.boundary("i1", NOTE);
+			notes.cleared(cut);
+			expect(notes.boundaryResult(true, true)).toEqual([]);
+			// held for the next prompt
+			expect(notes.carry(GOAL_REPAIR_CARRY_HEADING)).toContain("Keep a.txt short.");
+		}
+		const { notes, events } = ledger();
+		notes.boundary("i1", NOTE);
+		notes.dropAll("stop");
+		expect(notes.boundaryResult(true, true)).toEqual([]);
+		expect(events).toEqual([{ type: "intervention_dropped", interventionId: "i1", reason: "stop" }]);
+	});
+
 	it("carry() with nothing held returns undefined", () => {
 		const { notes } = ledger();
 		expect(notes.carry(REDO_CARRY_HEADING)).toBeUndefined();

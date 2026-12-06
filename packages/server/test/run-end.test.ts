@@ -5,6 +5,7 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/compat";
 import {
@@ -470,10 +471,11 @@ describe("Run end", () => {
 		const stop = run.stop();
 		await Promise.all([redo, stop]);
 
+		// the Stop came before the redo's snapshot and restore: nothing is invalidated or rewound (the code is kept)
 		const after = run.trace.events.slice(first);
-		expect(after.map((e) => e.type)).toEqual(
-			expect.arrayContaining(["attempts_invalidated", "checkpoint", "audit", "run_ended"]),
-		);
+		expect(after.map((e) => e.type)).toEqual(expect.arrayContaining(["checkpoint", "audit", "run_ended"]));
+		expect(after.map((e) => e.type)).not.toContain("attempts_invalidated");
+		expect(readFileSync(join(run.workspace, "a.txt"), "utf8")).toBe("draft");
 		expect(ofType(run.trace.events, "run_ended").map((e) => `${e.status}:${e.reason}`)).toEqual([
 			"completed:done",
 			"aborted:stopped",

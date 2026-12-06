@@ -180,12 +180,6 @@ export class Run {
 	private readonly notes = new NoteLedger((event) => {
 		if (!this.sealed) this.trace.append(event);
 	});
-	/**
-	 * Notes sent with a resume whose boundary result has not reached the conversation yet (id → what the agent
-	 * reads). An error result does not carry them, so they are steered instead (boundaryResult). clearQueue and the
-	 * run's end empty it: the ledger then holds or drops those notes.
-	 */
-	private readonly withResult = new Map<string, string>();
 
 	private constructor(
 		options: RunOptions,
@@ -410,8 +404,6 @@ export class Run {
 		// 1. notes and corrections that never reached the agent: the overseer's Stop, or the run ended first (also
 		// a shutdown: the overseer did not stop it)
 		this.notes.dropAll(this.stopRequested ? "stop" : "run_ended");
-		// a dropped note sent with a resume is not steered again if its boundary result still arrives
-		this.withResult.clear();
 		// 2. one run_end checkpoint (also with nothing open); every open attempt ends as abandoned at it
 		const cause: AttemptCloseCause = shutdown ? "shutdown" : stopped ? "stop" : failure ? "error" : "unfinished";
 		// the plan's first unfinished module, read before the close: nextUnfinishedModule skips abandoned attempts,
@@ -567,7 +559,6 @@ export class Run {
 		if (this.finalized || this.endState === "ended") return;
 		this.finalized = true;
 		this.notes.dropAll(this.stopRequested ? "stop" : "run_ended");
-		this.withResult.clear();
 		const closed = await closeOpenAttempts(this.store, this.host, "shutdown", this.leafId(), { snapshot: false });
 		if (closed.closed.length)
 			console.warn(`[vcm] ${this.runId}: closed ${closed.closed.join(", ")} without a snapshot`);
@@ -648,16 +639,12 @@ export class Run {
 	 * A module tool's result reached the conversation: the notes sent with a resume are delivered with it. An error
 	 * result (start_module refused after the hold, e.g. its snapshot failed) does not carry them: they are steered
 	 * instead, delivered after the agent's current step, unless a Stop, Redo or goal change cleared the queue
-	 * (clearQueue empties withResult; the ledger then holds them for the next prompt or drops them).
+	 * since (the ledger then holds them for the next prompt) or the run ended (it dropped them).
 	 */
 	private boundaryResult(isError: boolean): void {
-		const resteer = isError && this.session.isStreaming && !this.revising && !this.halted ? [...this.withResult] : [];
-		this.withResult.clear();
-		this.notes.boundaryResult(isError);
-		for (const [interventionId, text] of resteer) {
-			this.notes.queue(interventionId, text);
-			void this.steer(text, { kind: "note", interventionId });
-		}
+		const resteer = isError && this.session.isStreaming && !this.revising && !this.halted;
+		for (const note of this.notes.boundaryResult(isError, resteer))
+			void this.steer(note.text, { kind: "note", interventionId: note.interventionId });
 	}
 
 	/** Steers `text` to the agent as an OVERSEER_MESSAGE, delivered after its current step. */
@@ -679,8 +666,6 @@ export class Run {
 	private clearQueue(cut: "discard" | "keep"): void {
 		this.session.clearQueue();
 		this.notes.cleared(cut);
-		// the ledger now holds the notes of a boundary result still on its way: they are not steered again
-		this.withResult.clear();
 	}
 
 	/**
@@ -744,9 +729,7 @@ export class Run {
 				// (start_module first takes its snapshot; a Stop or Redo meanwhile drops or carries it)
 				if (message.note) {
 					const noteId = this.intervention("note", { note: message.note });
-					const text = `[Overseer] Note: ${message.note.trim()}`;
-					this.notes.boundary(noteId, text);
-					this.withResult.set(noteId, text);
+					this.notes.boundary(noteId, `[Overseer] Note: ${message.note.trim()}`);
 				}
 				this.gate.decide(message.boundaryId, { action: "continue", edits: message.edits, note: message.note });
 				return;
