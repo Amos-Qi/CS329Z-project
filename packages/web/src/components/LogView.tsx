@@ -25,6 +25,7 @@ import {
 	type PlanGoalView,
 	type PlanItem,
 	type PlanLead,
+	type PlanningView,
 	PRE,
 	STATUS_LABEL,
 	type SummaryView,
@@ -211,6 +212,8 @@ function moduleChips(panel: Panel): string[] {
 /** `.lrb`: time, module tag, icon or glyph, one-line text, badges (diff bar, pips, failed, flag). */
 function RowButton({ e, open, ui }: { e: LogEvent; open: boolean; ui: Ui }) {
 	const a = e.act;
+	// a note or correction: queued while it may still reach the agent; never delivered (and why); carried into a prompt
+	const fate = e.queued ? "queued" : e.delivery?.words.toLowerCase();
 	return (
 		<button
 			type="button"
@@ -226,12 +229,24 @@ function RowButton({ e, open, ui }: { e: LogEvent; open: boolean; ui: Ui }) {
 			<span className="sm2">
 				{e.text}
 				{a?.exit ? <span className="sr-only">, failed</span> : null}
+				{fate ? <span className="sr-only">, {fate}</span> : null}
 				{e.flag ? <span className="sr-only">, flagged</span> : null}
 			</span>
 			<span className="bdg">
-				{a && (a.type === "write" || a.type === "edit") ? <DiffBar add={a.add} del={a.del} /> : null}
+				{a && (a.type === "write" || a.type === "edit") && !a.blocked ? <DiffBar add={a.add} del={a.del} /> : null}
 				{a?.type === "test" ? <Pips pass={a.pass} fail={a.fail} live={a.live} /> : null}
 				{a?.exit ? <Icon name="x" size={14} /> : null}
+				{/* the Steps row's marks: a clock while queued, the outline chip once it can no longer be delivered */}
+				{e.queued ? (
+					<span aria-hidden="true">
+						<Icon name="clock" size={14} className="muted" />
+					</span>
+				) : null}
+				{e.delivery?.kind === "dropped" ? (
+					<span className="sum-nd" aria-hidden="true">
+						not delivered
+					</span>
+				) : null}
 				{/* the flag icon is decoration; the row's own tooltip and hidden text carry the meaning */}
 				{e.flag ? (
 					<span className="lflag" aria-hidden="true">
@@ -394,7 +409,7 @@ function RowDetail({ panel, detail: d }: { panel: Panel; detail: LogDetail }) {
 			);
 		}
 		case "goal":
-			return <GoalChangeDetail change={d.change} />;
+			return <GoalChangeDetail change={d.change} planning={d.planning} />;
 		case "flags":
 			return (
 				<>
@@ -418,7 +433,7 @@ function RowDetail({ panel, detail: d }: { panel: Panel; detail: LogDetail }) {
  * one item per line), then what runs again once the repair applied, or that it did not apply. Read-only, as
  * every Log detail: goal edit stays a Modules-only live control.
  */
-function GoalChangeDetail({ change: c }: { change: GoalChangeView }) {
+function GoalChangeDetail({ change: c, planning }: { change: GoalChangeView; planning?: PlanningView[] }) {
 	const target = goalTarget(c);
 	return (
 		<>
@@ -451,6 +466,15 @@ function GoalChangeDetail({ change: c }: { change: GoalChangeView }) {
 			) : c.outcome === "stopped" ? (
 				<TextDetail glyph="stopped" head="not applied" text="Stop cancelled the repair." />
 			) : null}
+			{/* the repair's planner runs (no row of their own, X6): what it checked, each answer, tokens and cost */}
+			{planning?.map((p) => (
+				<TextDetail
+					key={p.seq}
+					{...(p.glyph ? { glyph: p.glyph } : { icon: p.icon ?? "plan" })}
+					head={`${p.text} · ${p.detail.head}`}
+					text={p.detail.text}
+				/>
+			))}
 		</>
 	);
 }
@@ -709,17 +733,27 @@ function LogSummary({ panel, ui, summary }: { panel: Panel; ui: Ui; summary: Sum
 			filter: m.id,
 		};
 	});
-	const interventions = summary.interventions.map(
-		(iv): SumRowData => ({
+	const interventions = summary.interventions.map((iv): SumRowData => {
+		// a note's fate when it is more than delivered as usual: never delivered (and why), or carried into a prompt
+		const fate = iv.undelivered ? (iv.undeliveredWhy ?? "Not delivered") : iv.delivery?.words;
+		return {
 			id: `sum:i:${iv.id}`,
 			t: iv.t,
 			mod: iv.moduleId ?? iv.goalId ?? "run",
 			icon: iv.icon,
 			text: interventionText(iv),
-			badges: iv.undelivered ? <span className="sum-nd">not delivered</span> : null,
-			detail: iv.note ? <TextDetail icon="user" head={`${iv.what} · by you`} text={iv.note} /> : undefined,
-		}),
-	);
+			srExtra: fate && !iv.note ? `, ${fate.toLowerCase()}` : undefined,
+			/* a row with no note is no control: its srExtra says the fate, so the chip is hidden from screen readers */
+			badges: iv.undelivered ? (
+				<span className="sum-nd" data-tip={fate} aria-hidden={iv.note ? undefined : true}>
+					not delivered
+				</span>
+			) : null,
+			detail: iv.note ? (
+				<TextDetail icon="user" head={`${iv.what} · by you${fate ? ` · ${fate}` : ""}`} text={iv.note} />
+			) : undefined,
+		};
+	});
 	const deps = summary.dependencies.map(
 		(d): SumRowData => ({
 			id: `sum:d:${d.from}:${d.to}`,
@@ -854,7 +888,8 @@ function auditRows(panel: Panel, summary: SummaryView): SumRowData[] {
 		text: f.text,
 		flag: f,
 	}));
-	const outside = panel.pre.actions.filter((a) => a.where && a.where !== "before plan").length;
+	// a call the module gate refused did not run: it is counted apart (T5)
+	const outside = panel.pre.actions.filter((a) => a.where && a.where !== "before plan" && !a.blocked).length;
 	if (outside) {
 		rows.push({
 			id: "sum:a:outside",
@@ -863,6 +898,24 @@ function auditRows(panel: Panel, summary: SummaryView): SumRowData[] {
 			glyph: "pre",
 			text: `${plural(outside, "action")} outside modules`,
 			filter: PRE,
+		});
+	}
+	const blocked = summary.blocked ?? [];
+	if (blocked.length) {
+		const n = blocked.length;
+		rows.push({
+			id: "sum:a:blocked",
+			t: "",
+			mod: "run",
+			icon: "x",
+			text: `${n} ${n === 1 ? "blocked call" : "blocked calls"}`,
+			detail: (
+				<TextDetail
+					icon="x"
+					head="audit · refused by the module gate (not run)"
+					text={blocked.map((b) => `${b.t}  ${b.tool} ${b.target} · ${b.why}`).join("\n")}
+				/>
+			),
 		});
 	}
 	const audit = summary.audit;

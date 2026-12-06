@@ -18,11 +18,14 @@ import { goalRow, goalTrail } from "../model/goal-navigation.ts";
 import {
 	ACT_ICON,
 	type ActView,
+	BLOCK_WORDS,
+	BLOCKED_TIP,
 	byIcon,
 	byWords,
 	type GlyphStatus,
 	type ModView,
 	type Panel,
+	type PlanningView,
 	PRE,
 	REDO_PREVIEW_LABEL,
 	STATUS_LABEL,
@@ -226,8 +229,9 @@ export function ModuleCard({ panel, ui, mod: m, goal }: ModuleCardProps) {
 	const st = m.status;
 	/* keep the real status shape; a small slashed chip says a pending redo will replace it */
 	const replaced = st !== "replaced" && shownStatus(panel, redoTarget(ui.s), m.id) === "replaced";
-	const left = m.goal || m.criteria.length;
-	const hasFacts = !!(m.files.length || m.tests || m.looked.length || m.actions.length);
+	const left = m.goal || m.criteria.length || m.planning?.length;
+	/* a call the module gate refused did nothing: on its own it is no fact (its step is in the Steps tab) */
+	const hasFacts = !!(m.files.length || m.tests || m.looked.length || m.actions.some((a) => !a.blocked));
 	return (
 		<article ref={cardRef} className={evOpen ? "card" : "card noev"} aria-labelledby="cardT">
 			<div className="cm">
@@ -260,6 +264,7 @@ export function ModuleCard({ panel, ui, mod: m, goal }: ModuleCardProps) {
 								</p>
 							) : null}
 							<CriteriaList criteria={m.criteria} tests={m.tests} />
+							{m.planning ? <PlanningList lines={m.planning} /> : null}
 						</div>
 					) : null}
 					{hasFacts ? <Facts ui={ui} mod={m} off={redoHere} /> : null}
@@ -458,6 +463,30 @@ export function CriteriaList({ criteria, tests }: CriteriaListProps) {
 	);
 }
 
+/**
+ * The before-plan card's planner runs, one line each: the Log's planning rows (and a goal repair's revision, which
+ * the Log puts in its goal-change row). Each one's answers, tokens and cost are its step's detail in the Steps tab.
+ */
+function PlanningList({ lines }: { lines: PlanningView[] }) {
+	return (
+		<div>
+			<div className="lab">Planning</div>
+			<ul className="crit">
+				{lines.map((p) => (
+					<li key={p.seq} data-tip={`Started at ${p.t} · its steps are in the Steps tab`}>
+						{p.glyph ? (
+							<Glyph status={p.glyph} size={16} animate={p.status === "running"} />
+						) : (
+							<Icon name={p.icon ?? "plan"} size={16} />
+						)}
+						<span>{p.text}</span>
+					</li>
+				))}
+			</ul>
+		</div>
+	);
+}
+
 /** Each fact is identified by its leading icon + tooltip (no text labels); empty facts are not drawn. */
 function Facts({ ui, mod: m, off }: { ui: Ui; mod: ModView; off: boolean }) {
 	const dis = off || undefined;
@@ -536,13 +565,15 @@ function Facts({ ui, mod: m, off }: { ui: Ui; mod: ModView; off: boolean }) {
 			</div>,
 		);
 	}
-	if (m.actions.length) {
+	/* the calls that ran (a refused one did nothing; its step says so) */
+	const ran = m.actions.filter((a) => !a.blocked);
+	if (ran.length) {
 		groups.push(
 			// biome-ignore lint/a11y/useSemanticElements: the mockup's role="group" (a fieldset would restyle it)
 			<div key="activity" role="group" aria-label="Activity">
 				<div className="frow">
 					<Icon name="activity" size={16} className="muted" />
-					<Strip acts={m.actions} focusable />
+					<Strip acts={ran} focusable />
 				</div>
 			</div>,
 		);
@@ -718,6 +749,15 @@ const PAST: Record<ActView["type"], string> = {
 	test: "Ran",
 };
 
+/** What a call the module gate refused would have done (it never ran), for its step's label. */
+const BLOCKED_VERB: Record<ActView["type"], string> = {
+	read: "read",
+	write: "write",
+	edit: "edit",
+	bash: "run",
+	test: "run",
+};
+
 /** The tool call as a step: icon, target, result badge, time (the mockup's stepRow / userStepRow). */
 function StepRow({ ui, step, open }: { ui: Ui; step: StepView; open: boolean }) {
 	const key = step.key;
@@ -727,20 +767,18 @@ function StepRow({ ui, step, open }: { ui: Ui; step: StepView; open: boolean }) 
 		/* sent to an attempt a redo replaced (or a goal change set aside): it stays reviewable, marked with that attempt */
 		const to = step.attemptN ? `#${step.attemptN}` : undefined;
 		const aside = step.attemptCause === "goal_edit";
+		const sentTo = to ? `Sent to attempt ${to}, ${aside ? "set aside by your goal change" : "replaced by a redo"}` : "";
+		/* where it stands: queued (it may still reach the agent), carried into a later prompt, or never delivered */
+		const fate = step.queued ? "Queued" : (step.delivery?.words ?? "");
+		const dropped = step.delivery?.kind === "dropped";
 		return (
 			<button
 				type="button"
 				className="step you"
 				data-k={`step-${key}`}
 				aria-expanded={open}
-				aria-label={`${what}${to ? `, to attempt ${to} (${aside ? "set aside by your goal change" : "replaced"})` : ""}: ${step.text}${step.queued ? ", queued" : ""}`}
-				data-tip={
-					step.queued
-						? "Queued"
-						: to
-							? `Sent to attempt ${to}, ${aside ? "set aside by your goal change" : "replaced by a redo"}`
-							: undefined
-				}
+				aria-label={`${what}${to ? `, to attempt ${to} (${aside ? "set aside by your goal change" : "replaced"})` : ""}: ${step.text}${fate ? `, ${fate.toLowerCase()}` : ""}`}
+				data-tip={[fate, sentTo].filter(Boolean).join(" · ") || undefined}
 				onClick={toggle}
 			>
 				<Icon name="note" size={16} className="ic" />
@@ -752,6 +790,44 @@ function StepRow({ ui, step, open }: { ui: Ui; step: StepView; open: boolean }) 
 						</span>
 					) : null}
 					{step.queued ? <Icon name="clock" size={14} className="muted" /> : null}
+					{dropped ? (
+						<span className="sum-nd" aria-hidden="true">
+							not delivered
+						</span>
+					) : null}
+				</span>
+				<span className="tm">{step.t}</span>
+			</button>
+		);
+	}
+	if (step.kind === "event") {
+		/* a planner run or a module tool's rejection: the Log's row, worded the same */
+		return (
+			<button
+				type="button"
+				className={step.fail ? "step fail" : "step"}
+				data-k={`step-${key}`}
+				aria-expanded={open}
+				aria-label={step.where ? `${step.text}, ${step.where}` : step.text}
+				onClick={toggle}
+			>
+				{step.glyph ? (
+					<span className="ic" aria-hidden="true">
+						<Glyph status={step.glyph} size={16} animate={step.animate} />
+					</span>
+				) : (
+					<Icon name={step.icon ?? "list"} size={16} className="ic" />
+				)}
+				{/* words, not a path or command: set like the agent's and your steps (`.step.say .tg`) */}
+				<span className="tg" style={{ fontFamily: "var(--font-ui)", color: "var(--fg-2)" }}>
+					{step.text}
+				</span>
+				<span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+					{step.where ? (
+						<span className="tag" aria-hidden="true">
+							{step.where}
+						</span>
+					) : null}
 				</span>
 				<span className="tm">{step.t}</span>
 			</button>
@@ -789,6 +865,7 @@ function StepRow({ ui, step, open }: { ui: Ui; step: StepView; open: boolean }) 
 	let lbl: string;
 	let icon: IconName;
 	let fail = false;
+	let tip: string | undefined;
 	/* outside modules after the plan: where it happened (`after M2`) */
 	const where = (step.kind === "fold" ? step.items[0] : step.act)?.where;
 	if (step.kind === "fold") {
@@ -801,7 +878,16 @@ function StepRow({ ui, step, open }: { ui: Ui; step: StepView; open: boolean }) 
 		const state = a.live ? ", still running" : a.stopped ? ", stopped" : "";
 		tg = a.target;
 		icon = ACT_ICON[a.type];
-		if (a.exit) {
+		if (a.blocked) {
+			/* the module gate refused it: it never ran (not a failure); the tooltip says why */
+			badge = (
+				<span className="tag" aria-hidden="true">
+					not run
+				</span>
+			);
+			tip = `Blocked by the module gate · ${BLOCK_WORDS[a.blocked]}`;
+			lbl = `Blocked, ${BLOCKED_VERB[a.type]} ${a.target} (not run): ${BLOCK_WORDS[a.blocked]}`;
+		} else if (a.exit) {
 			badge = <Icon name="x" size={14} />;
 			lbl = `${PAST[a.type]} ${a.target}, failed`;
 			fail = true;
@@ -823,6 +909,7 @@ function StepRow({ ui, step, open }: { ui: Ui; step: StepView; open: boolean }) 
 			data-k={`step-${key}`}
 			aria-expanded={open}
 			aria-label={where ? `${lbl}, ${where}` : lbl}
+			data-tip={tip}
 			onClick={toggle}
 		>
 			<Icon name={icon} size={16} className="ic" />
@@ -862,7 +949,10 @@ function StepBody({ step }: { step: StepView }) {
 		);
 	}
 	if (step.kind === "say") return <TextDetail icon="say" head="agent" text={step.text} />;
-	return <TextDetail icon="user" head="by you" text={step.text} />;
+	if (step.kind === "event") return <TextDetail {...step.detail} />;
+	/* the Log row's detail head: where it stands, when that is more than delivered as usual */
+	const fate = step.queued ? "queued" : step.delivery?.words;
+	return <TextDetail icon="user" head={fate ? `by you · ${fate}` : "by you"} text={step.text} />;
 }
 
 /** Props of StepDetail. */
@@ -875,7 +965,8 @@ export interface StepDetailProps {
 export function StepDetail({ act: a }: StepDetailProps) {
 	let lines = a.out;
 	let label = `${a.target} output`;
-	if (a.type === "read") {
+	if (a.blocked) label = `${a.target}, not run`;
+	else if (a.type === "read") {
 		label = `Excerpt ${a.target}`;
 		if (!lines.length) lines = [["c", `${a.target}${a.lines !== undefined ? ` · ${plural(a.lines, "line")}` : ""}`]];
 	} else if (a.type === "write" || a.type === "edit") {
@@ -1041,6 +1132,9 @@ function stationName(panel: Panel, id: string): string {
 	return id === PRE ? panel.pre.title : id;
 }
 
+/** How many blocked calls the summary's pill names in its tooltip before `and N more`. */
+const BLOCKED_NAMED = 5;
+
 /** Flags (each opens its station) and the audit's findings (only the non-zero ones). */
 function SummaryFoot({ panel, ui, summary }: RunSummaryProps) {
 	const { flags, audit } = summary;
@@ -1063,8 +1157,9 @@ function SummaryFoot({ panel, ui, summary }: RunSummaryProps) {
 			</button>,
 		);
 	});
-	/* exploring before the plan is expected; only actions outside modules after the plan are a finding */
-	const outside = panel.pre.actions.filter((a) => a.where && a.where !== "before plan").length;
+	/* exploring before the plan is expected; only actions outside modules after the plan are a finding (a call the
+	   module gate refused did not run: it is counted apart) */
+	const outside = panel.pre.actions.filter((a) => a.where && a.where !== "before plan" && !a.blocked).length;
 	if (outside) {
 		items.push(
 			<button
@@ -1080,6 +1175,24 @@ function SummaryFoot({ panel, ui, summary }: RunSummaryProps) {
 				<span className="mono">{outside}</span>
 				<span>outside modules</span>
 			</button>,
+		);
+	}
+	const blocked = summary.blocked ?? [];
+	if (blocked.length) {
+		const n = blocked.length;
+		/* the first few by name (an agent may hammer the gate); the Log's audit row lists every one with why */
+		const named = blocked.slice(0, BLOCKED_NAMED).map((b) => `${b.tool} ${b.target}`);
+		const list = n > BLOCKED_NAMED ? `${named.join(", ")} and ${n - BLOCKED_NAMED} more` : named.join(", ");
+		items.push(
+			<span
+				key="blocked"
+				className="pill"
+				{...tipImg(`${plural(n, "blocked call")} (not run): ${list}`, `${BLOCKED_TIP}: ${list}`)}
+			>
+				<Icon name="x" size={14} />
+				<span className="mono">{n}</span>
+				<span>{n === 1 ? "blocked call" : "blocked calls"}</span>
+			</span>,
 		);
 	}
 	if (audit?.unattributed.length) {
@@ -1316,10 +1429,13 @@ function SumIvRow({ iv }: { iv: SumIntervention }) {
 	const text = interventionText(iv);
 	// a goal change is about a goal, not a module: its goal id takes the module's place
 	const tag = iv.moduleId ?? iv.goalId;
-	const name = `${iv.t}, ${tag ? `${tag}, ` : ""}${text}${iv.undelivered ? ", not delivered" : ""}`;
+	// a note's fate when it is more than delivered as usual: never delivered (and why), or carried into a prompt
+	const fate = iv.undelivered ? (iv.undeliveredWhy ?? "Not delivered") : iv.delivery?.words;
+	const name = `${iv.t}, ${tag ? `${tag}, ` : ""}${text}${fate ? `, ${fate.toLowerCase()}` : ""}`;
+	const tip = [iv.note ? text : "", fate ?? ""].filter(Boolean).join(" · ");
 	return (
-		/* focusable when it has a note, so the whole note shows as a tooltip on keyboard focus */
-		<li tabIndex={iv.note ? 0 : undefined} data-tip={iv.note ? text : undefined} aria-label={name}>
+		/* focusable when it has a note or a fate, so the whole note and the fate show as a tooltip on keyboard focus */
+		<li tabIndex={tip ? 0 : undefined} data-tip={tip || undefined} aria-label={name}>
 			<Icon name={iv.icon} size={16} className="muted" />
 			<span>{tag ? <span className="tag">{tag}</span> : null}</span>
 			<span className="sum-ivt">
