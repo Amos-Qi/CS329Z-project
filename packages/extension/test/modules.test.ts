@@ -1,8 +1,10 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Message } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/compat";
 import { reduceTrace, type TraceEvent, type TraceEventBody } from "@vcm/protocol";
 import { afterEach, describe, expect, it } from "vitest";
+import { HALTED_LABEL, HALTED_REASON, PAUSED_TEXT } from "../src/halt.ts";
 import { type BoundaryDecision, type BoundaryRequest, createModulesExtension } from "../src/index.ts";
 import { createFauxSession, type FauxSession } from "../src/testing.ts";
 
@@ -614,6 +616,82 @@ describe("modules extension", () => {
 
 			expect(existsSync(join(ctx.dir, "after.txt"))).toBe(false);
 			expect(actedAfter(ctx.session, 2)).toEqual([]);
+		});
+
+		it("a sibling skipped after the stop reads HALTED_REASON on the next run", async () => {
+			const host = stoppingHost((r) => r.boundary === "before_start");
+			const late = fauxToolCall("write", { path: "late.txt", content: "x" }, { id: "late-write" });
+			const sent: Message[][] = [];
+			ctx = await createFauxSession(host.factory, [
+				call("plan_modules", PLAN),
+				batch(fauxToolCall("start_module", { id: "M1" }), late),
+				(context) => {
+					sent.push([...context.messages]);
+					return fauxAssistantMessage(fauxText("Waiting for instructions."));
+				},
+			]);
+			await ctx.session.prompt("Go.");
+			await ctx.session.prompt("Continue.");
+
+			// the faux provider does not run pi-ai's transform, so this is exactly what the context hook inserted
+			const context = sent[0] ?? [];
+			const filled = context.findIndex((m) => m.role === "toolResult" && m.toolCallId === late.id);
+			expect(context[filled]).toMatchObject({
+				toolName: "write",
+				isError: true,
+				content: [{ type: "text", text: HALTED_REASON }],
+			});
+			expect(context[filled - 1]).toMatchObject({
+				role: "toolResult",
+				toolName: "start_module",
+				content: [{ type: "text", text: PAUSED_TEXT }],
+			});
+			expect(context[filled + 1]).toMatchObject({ role: "user", content: [{ type: "text", text: "Continue." }] });
+			// only what the model reads changes: the session, the workspace and the trace do not
+			expect(ctx.session.messages.some((m) => m.role === "toolResult" && m.toolCallId === late.id)).toBe(false);
+			expect(existsSync(join(ctx.dir, "late.txt"))).toBe(false);
+			expect(reduceTrace(host.events).actionOrder).toHaveLength(0);
+		});
+
+		it("the empty message after a stopped batch is labelled", async () => {
+			const host = stoppingHost((r) => r.boundary === "after_finish");
+			ctx = await createFauxSession(host.factory, [
+				call("plan_modules", PLAN),
+				call("start_module", { id: "M1" }),
+				batch(
+					fauxToolCall("write", { path: "early.txt", content: "x" }),
+					fauxToolCall("finish_module", { id: "M1", status: "completed", summary: "x" }),
+				),
+				AFTER,
+			]);
+			await ctx.session.prompt("Go.");
+
+			const labelled = { role: "assistant", content: [], stopReason: "aborted", errorMessage: HALTED_LABEL };
+			expect(ctx.session.messages.at(-1)).toMatchObject(labelled);
+			// pi replaces the message in place, so the session file stores the label too
+			expect(ctx.session.sessionManager.getBranch().at(-1)).toMatchObject({ type: "message", message: labelled });
+			expect(host.events.filter((e) => e.type === "assistant_text")).toEqual([]);
+		});
+
+		it("leaves the aborted message of an abort that is not a boundary stop alone", async () => {
+			// the host lets the boundary continue but aborts the run, as Esc in the TUI would
+			const { factory } = createModulesExtension({
+				emit: () => {},
+				async boundary(request) {
+					if (request.boundary === "before_start") void ctx?.session.abort();
+					return { action: "continue" };
+				},
+			});
+			ctx = await createFauxSession(factory, [call("plan_modules", PLAN), call("start_module", { id: "M1" }), AFTER]);
+			await ctx.session.prompt("Go.");
+
+			// pi's own empty message (stopReason "error", "This operation was aborted" in pi 1.4.0): the shape the
+			// label would match, but the abort is not ours
+			const last = ctx.session.messages.at(-1);
+			expect(last).toMatchObject({ role: "assistant", content: [] });
+			expect(["aborted", "error"]).toContain(last?.role === "assistant" ? last.stopReason : undefined);
+			expect(last).not.toMatchObject({ errorMessage: HALTED_LABEL });
+			expect(existsSync(join(ctx.dir, "after.txt"))).toBe(false);
 		});
 
 		it("runs again normally after the stop", async () => {
