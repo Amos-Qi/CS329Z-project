@@ -192,10 +192,13 @@ describe("Home's SWE-bench section (Harbor trials the server lists)", () => {
 	it("keeps a trial's tag whole on a narrow row (it wraps under the instance); an app run's row is as before", () => {
 		const html = lists([app, { ...app, runId: "r2", variant: "misleading-doc" }, trial("b__b-2__x", 0)]);
 		const [runs, bench] = html.split('<section class="hcard" aria-labelledby="hBench">');
-		expect(bench).toContain('<span class="nm" style="display:flex;flex-wrap:wrap;');
-		expect(bench).toMatch(/<span style="[^"]*text-overflow:ellipsis[^"]*">b__b-2<\/span>/);
-		expect(bench).toContain('<span class="tag" style="white-space:nowrap">not resolved</span>');
+		// the wrap rules live in styles/base.css (.rlb .nm.trial); the markup only names them
+		expect(bench).toContain('<span class="nm trial">');
+		expect(bench).toContain('<span class="inst">b__b-2</span>');
+		expect(bench).toContain('<span class="tag">not resolved</span>');
+		expect(bench).not.toContain("style=");
 		expect(runs).not.toContain("style=");
+		expect(runs).not.toContain("nm trial");
 		expect(runs).toContain('<span class="tag">misleading-doc</span>');
 	});
 
