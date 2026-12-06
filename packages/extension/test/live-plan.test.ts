@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildLivePlan, type LivePlanProgress, type PlanAnswerRejection } from "../src/live-plan.ts";
 import type { PlanNodeContext, PlanNodeDecision } from "../src/plan-tree.ts";
+import { MissingCriteriaError } from "../src/store.ts";
 
 const spec = (goal: string, dependsOn?: string[]) => ({
 	goal,
@@ -333,6 +334,177 @@ describe("live plan refinement", () => {
 					],
 				}),
 			).rejects.toThrow('Module "Write" (M2) depends on "Index", which matches no goal or module id in the plan.');
+		});
+	});
+	describe("done-when criteria", () => {
+		/** A decomposer answering by goal (a leaf without criteria by default), recording the goals it was asked. */
+		function byGoal(answers: Record<string, unknown>) {
+			const asked: string[] = [];
+			const decompose = async ({ node }: PlanNodeContext): Promise<PlanNodeDecision> => {
+				asked.push(node.goal);
+				return (answers[node.goal] ?? { splittable: false }) as PlanNodeDecision;
+			};
+			return { asked, decompose };
+		}
+		const leaf = (...validation: string[]) => ({ splittable: false as const, validation });
+
+		it("with requireCriteria, a planner leaf without criteria fails at its node (retries 0), naming the goal", async () => {
+			// spec(goal)'s output is the goal itself: a placeholder, not a criterion
+			const { asked, decompose } = byGoal({ "Build app": split(spec("Schema"), spec("Routes")) });
+			const rejections: PlanAnswerRejection[] = [];
+			const reason = 'Leaf "Schema" (root.1) has no done-when criteria; return {"splittable":false,"validation":[…]}.';
+			await expect(
+				buildLivePlan("Build app", decompose, {
+					requireCriteria: true,
+					retries: 0,
+					onInvalid: (r) => rejections.push(r),
+				}),
+			).rejects.toThrow(`Planning "Schema" (root.1) failed after 1 answer: ${reason}`);
+			// the rest of the tree was never asked
+			expect(asked).toEqual(["Build app", "Schema"]);
+			expect(rejections).toEqual([
+				{ path: "root.1", depth: 1, goal: "Schema", error: reason, answer: 1, retrying: false },
+			]);
+			// the error is a MissingCriteriaError (a PlanAnswerError: asked again while retries remain)
+			const error: Error = await buildLivePlan("Build app", decompose, { requireCriteria: true, retries: 0 }).catch(
+				(e) => e,
+			);
+			expect(error.cause).toBeInstanceOf(MissingCriteriaError);
+		});
+
+		it("with requireCriteria, a leaf passes on its draft's criteria, its own, or real outputs; the first list wins", async () => {
+			const { decompose } = byGoal({
+				Read: leaf("ignored: the draft has criteria"),
+				Write: leaf("write() stores a row"),
+			});
+			const plan = await buildLivePlan("Build app", decompose, {
+				requireCriteria: true,
+				modules: [
+					{ title: "Read", purpose: "Read", instructions: "Read", validation: ["read() returns rows"] },
+					{ title: "Write", purpose: "Write", instructions: "Write", outputs: ["db.py"] },
+					{ title: "Index", purpose: "Index", instructions: "Index", outputs: ["index.py"] },
+				],
+			});
+			expect(plan.modules.map((module) => [module.title, module.validation])).toEqual([
+				["Read", ["read() returns rows"]],
+				["Write", ["write() stores a row"]],
+				// no criteria anywhere but a real output: the last resort
+				["Index", ["index.py"]],
+			]);
+		});
+
+		it('filters placeholders ("Verify X", "TBD", the goal itself) from every list', async () => {
+			const { decompose } = byGoal({
+				Read: leaf("TBD"),
+				Write: leaf("Write", "Verify Write", "write() stores a row"),
+			});
+			const plan = await buildLivePlan("Build app", decompose, {
+				requireCriteria: true,
+				modules: [
+					{
+						title: "Read",
+						purpose: "Read",
+						instructions: "Read",
+						validation: ["n/a", "Verify Read", "read() returns rows"],
+					},
+					{ title: "Write", purpose: "Write", instructions: "Write", validation: ["todo"] },
+				],
+			});
+			expect(plan.modules.map((module) => module.validation)).toEqual([
+				["read() returns rows"],
+				["write() stores a row"],
+			]);
+			// a leaf whose lists hold only placeholders has no criteria
+			await expect(
+				buildLivePlan("Build app", byGoal({ "Build app": leaf("TBD", "Verify Build app") }).decompose, {
+					requireCriteria: true,
+					retries: 0,
+				}),
+			).rejects.toThrow('Leaf "Build app" (root) has no done-when criteria');
+		});
+
+		it("with retries, the corrected leaf answer's criteria are kept", async () => {
+			const answers = [{ splittable: false }, leaf("add(2, 3) returns 5")];
+			const prompts: string[] = [];
+			const plan = await buildLivePlan(
+				"Implement add(a, b)",
+				async ({ prompt }) => {
+					prompts.push(prompt);
+					return answers.shift() as PlanNodeDecision;
+				},
+				{ requireCriteria: true, retries: 1 },
+			);
+			expect(plan.modules[0]?.validation).toEqual(["add(2, 3) returns 5"]);
+			expect(prompts[1]).toContain(
+				'Your previous answer was rejected: Leaf "Implement add(a, b)" (root) has no done-when criteria',
+			);
+		});
+
+		it("requireCriteria false (the default) keeps the old fallback", async () => {
+			const { decompose } = byGoal({ "Build app": split(spec("Schema"), { ...spec("Routes"), output: [] }) });
+			const plan = await buildLivePlan("Build app", decompose);
+			expect(plan.modules.map((module) => [module.title, module.validation])).toEqual([
+				["Schema", ["Schema"]],
+				["Routes", ["Verify Routes"]],
+			]);
+			// a simple request stays one leaf with the root's auto-output
+			const simple = await buildLivePlan("Add two numbers", async () => ({ splittable: false }));
+			expect(simple.modules[0]?.validation).toEqual(["Fulfill the user's request"]);
+		});
+	});
+
+	describe("drafts by tree position", () => {
+		it("a planner child whose goal equals a draft's title in another branch does not take that draft", async () => {
+			const plan = await buildLivePlan(
+				"Build app",
+				async ({ node }) =>
+					node.goal === "Apply"
+						? split(spec("Load"), spec("Registry"))
+						: { splittable: false, validation: [`${node.goal} works`] },
+				{
+					modules: [
+						{ id: "M1", title: "Registry", purpose: "Registry", instructions: "Registry from the draft" },
+						{ id: "M2", title: "Apply", purpose: "Apply", instructions: "Apply", dependsOn: ["M1"] },
+					],
+				},
+			);
+			// before, the second "Registry" took the draft's id M1 too
+			expect(plan.modules.map((module) => [module.id, module.title, module.instructions])).toEqual([
+				["M1", "Registry", "Registry from the draft"],
+				["M2.1", "Load", "Load\n\nLoad"],
+				["M2.2", "Registry", "Registry\n\nRegistry"],
+			]);
+			expect(plan.modules.map((module) => module.dependsOn)).toEqual([[], ["M1"], ["M1"]]);
+		});
+
+		it("a planner child whose goal equals a submitted parent goal elsewhere is asked, not seeded with its children", async () => {
+			const asked: string[] = [];
+			const plan = await buildLivePlan(
+				"Build app",
+				async ({ node }) => {
+					asked.push(node.goal);
+					return node.goal === "Help"
+						? split(spec("Storage"), spec("Docs"))
+						: { splittable: false, validation: [`${node.goal} works`] };
+				},
+				{
+					modules: [
+						{ title: "Read", purpose: "Read", instructions: "Read" },
+						{ title: "Write", purpose: "Write", instructions: "Write" },
+					],
+					tree: {
+						goal: "Build app",
+						children: [{ goal: "Storage", children: [{ goal: "Read" }, { goal: "Write" }] }, { goal: "Help" }],
+					},
+				},
+			);
+			expect(asked).toEqual(["Help", "Read", "Write", "Storage", "Docs"]);
+			expect(plan.modules.map((module) => [module.id, module.title])).toEqual([
+				["M1.1", "Read"],
+				["M1.2", "Write"],
+				["M2.1", "Storage"],
+				["M2.2", "Docs"],
+			]);
 		});
 	});
 });

@@ -17,6 +17,19 @@ afterEach(() => {
 const call = (name: string, args: object) =>
 	fauxAssistantMessage(fauxToolCall(name, args as Parameters<typeof fauxToolCall>[1]), { stopReason: "toolUse" });
 
+/**
+ * A completed finish_module with one result and its evidence (protocol 2.2 rejects a completed finish without
+ * evidence). A single-criterion module matches the result by position, so it needs no criterion text.
+ */
+function done(id: string, summary: string, evidence = "checked by the fixture") {
+	return call("finish_module", {
+		id,
+		status: "completed",
+		summary,
+		validation: [{ criterion: `${id} is done`, met: true, evidence }],
+	});
+}
+
 it("passes the exact benchmark prompt, plans and implements in place, and exports a usable patch", async () => {
 	const root = mkdtempSync(join(tmpdir(), "vcm-benchmark-"));
 	roots.push(root);
@@ -53,7 +66,7 @@ it("passes the exact benchmark prompt, plans and implements in place, and export
 					call("start_module", { id: "M1" }),
 					call("write", { path: "original.txt", content: "fixed\n" }),
 					call("write", { path: "new.txt", content: "new output\n" }),
-					call("finish_module", { id: "M1", status: "completed", summary: "Fixed regression" }),
+					done("M1", "Fixed regression"),
 					fauxAssistantMessage(fauxText("Implemented and verified the fix.")),
 				],
 				{ cwd, agentDir, sessionDir },

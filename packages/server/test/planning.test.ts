@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/compat";
-import type { PlanScript } from "@vcm/extension/testing";
+import { DEFAULT_LEAF, type PlanScript } from "@vcm/extension/testing";
 import { reduceTrace, type TraceEvent } from "@vcm/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEMO_TASK, demoSessionFactory } from "../src/demo-agent.ts";
@@ -72,11 +72,11 @@ describe("planning events in a run", () => {
 	it("ends the plan's planning before the after_plan checkpoint and hold, then records a goal repair", async () => {
 		const { run, raw } = await heldAfterPlan("planning-repair", {
 			planDecisions: [
-				{ splittable: false },
-				{ splittable: false },
+				DEFAULT_LEAF,
+				DEFAULT_LEAF,
 				{ splittable: true, children: [spec("Write a.txt"), spec("Write c.txt")] },
-				{ splittable: false },
-				{ splittable: false },
+				DEFAULT_LEAF,
+				DEFAULT_LEAF,
 			],
 			planUsage: { input: 3, output: 2, totalTokens: 5 },
 		});

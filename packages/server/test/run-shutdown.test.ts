@@ -16,6 +16,19 @@ import { Run } from "../src/run.ts";
 import { loadTask } from "../src/tasks.ts";
 import { call, type FauxPlanning, fauxFactory, makeTask, PLAN, untilAborted, waitFor } from "./helpers.ts";
 
+/**
+ * A completed finish_module with one result and its evidence (protocol 2.2 rejects a completed finish without
+ * evidence). A single-criterion module matches the result by position, so it needs no criterion text.
+ */
+function done(id: string, summary: string, evidence = "checked by the fixture") {
+	return call("finish_module", {
+		id,
+		status: "completed",
+		summary,
+		validation: [{ criterion: `${id} is done`, met: true, evidence }],
+	});
+}
+
 type Of<K extends TraceEvent["type"]> = Extract<TraceEvent, { type: K }>;
 
 const ofType = <K extends TraceEvent["type"]>(events: TraceEvent[], type: K): Of<K>[] =>
@@ -340,7 +353,7 @@ describe("Run.shutdown", () => {
 					call("plan_modules", { rationale: "One step.", modules: [PLAN.modules[0]] }),
 					call("start_module", { id: "M1" }),
 					call("write", { path: "a.txt", content: "draft" }),
-					call("finish_module", { id: "M1", status: "completed", summary: "Draft written" }),
+					done("M1", "Draft written"),
 					fauxAssistantMessage(fauxText("Done.")),
 					// what the redo would prompt, if it got that far
 					call("start_module", { id: "M1" }),
@@ -470,7 +483,7 @@ describe("Run.shutdown", () => {
 					call("plan_modules", { rationale: "One step.", modules: [PLAN.modules[0]] }),
 					call("start_module", { id: "M1" }),
 					call("write", { path: "a.txt", content: "draft" }),
-					call("finish_module", { id: "M1", status: "completed", summary: "Draft written" }),
+					done("M1", "Draft written"),
 					fauxAssistantMessage(fauxText("Done.")),
 					call("start_module", { id: "M1" }),
 					fauxAssistantMessage(fauxText("Redone.")),

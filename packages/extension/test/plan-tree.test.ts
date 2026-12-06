@@ -1,3 +1,4 @@
+import { isPlaceholderCriterion, REQUEST_OUTPUT } from "@vcm/protocol";
 import { describe, expect, it } from "vitest";
 import {
 	buildAgentPlanTree,
@@ -110,6 +111,42 @@ describe("BFS agent plan tree", () => {
 		await expect(buildAgentPlanTree("Task", split, { maxNodes: 2 })).rejects.toThrow("maxNodes");
 		const leaf = await buildAgentPlanTree("Task", async () => ({ splittable: false }), { maxDepth: 0, maxNodes: 1 });
 		expect(leaf.isLeaf).toBe(true);
+	});
+
+	it("keeps a leaf answer's validation on the node, and asks for it in the prompt", async () => {
+		const prompts: string[] = [];
+		const root = await buildAgentPlanTree(spec("Build app"), async ({ node, prompt }) => {
+			prompts.push(prompt);
+			if (node.goal === "Build app") return { splittable: true, children: [spec("UI"), spec("Storage")] };
+			return node.goal === "UI"
+				? { splittable: false, validation: ["The page renders the board"] }
+				: { splittable: false };
+		});
+		expect(root.children.map((node) => [node.goal, node.validation])).toEqual([
+			["UI", ["The page renders the board"]],
+			["Storage", undefined],
+		]);
+		// a split node has no criteria of its own
+		expect(root.validation).toBeUndefined();
+		expect(prompts[0]).toContain(
+			'If unsplittable, return {"splittable":false,"validation":["…"]} with 1-4 observable checks that prove this',
+		);
+		expect(prompts[0]).toContain("Do not restate the goal.");
+	});
+
+	it.each([{ validation: "npm test passes" }, { validation: [1] }, { validation: null }])(
+		"rejects a leaf answer whose validation is not an array of strings: %j",
+		async (extra) => {
+			await expect(
+				buildAgentPlanTree("Task", async () => ({ splittable: false, ...extra }) as unknown as PlanNodeDecision),
+			).rejects.toThrow("A leaf decision's validation must be an array of strings.");
+		},
+	);
+
+	it("gives the request's root its auto-output (REQUEST_OUTPUT), which is not a criterion", async () => {
+		const root = await buildAgentPlanTree("Add two numbers", async () => ({ splittable: false }));
+		expect(root.output).toEqual([REQUEST_OUTPUT]);
+		expect(isPlaceholderCriterion(root.output[0] as string, root.goal)).toBe(true);
 	});
 
 	it("stops between model calls when aborted", async () => {

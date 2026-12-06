@@ -1,4 +1,4 @@
-import { DEFAULT_KNOBS } from "@vcm/protocol";
+import { DEFAULT_KNOBS, REQUEST_OUTPUT } from "@vcm/protocol";
 import { PLAN_TREE_RULES } from "./prompt.ts";
 
 export interface PlanNodeSpec {
@@ -22,6 +22,8 @@ export class AgentPlanTreeNode implements PlanNodeSpec {
 	readonly dependsOn: string[];
 	readonly children: AgentPlanTreeNode[] = [];
 	status: "pending" | "branch" | "leaf" = "pending";
+	/** A leaf's done-when criteria, as the planner's leaf answer gave them (absent when it gave none). */
+	validation?: string[];
 
 	constructor(spec: PlanNodeSpec, id = "root", parentId: string | null = null, depth = 0) {
 		validateSpec(spec);
@@ -46,7 +48,10 @@ export class AgentPlanTreeNode implements PlanNodeSpec {
 	}
 }
 
-export type PlanNodeDecision = { splittable: false } | { splittable: true; children: PlanNodeSpec[] };
+/** A leaf answer may carry its done-when criteria (observable checks), which become the module's validation. */
+export type PlanNodeDecision =
+	| { splittable: false; validation?: string[] }
+	| { splittable: true; children: PlanNodeSpec[] };
 
 export interface PlanNodeContext {
 	node: Readonly<PlanNodeSpec> & { id: string; depth: number };
@@ -94,7 +99,8 @@ export function buildPlanNodePrompt(
 	return `${PLAN_TREE_RULES}
 
 Assess only the current node. Do not execute the task or recursively expand its children.
-If unsplittable, return {"splittable":false}.
+If unsplittable, return {"splittable":false,"validation":["…"]} with 1-4 observable checks that prove this
+goal is done (a test that passes, a command and its expected output, a visible behaviour). Do not restate the goal.
 Otherwise return {"splittable":true,"children":[...]} with at least two strictly smaller subgoals.
 Each child must have goal and description strings and input and output arrays of strings.
 Order children so prerequisites come first. Use optional dependsOn arrays of sibling goal names
@@ -126,7 +132,7 @@ export async function buildAgentPlanTree(
 					goal: request,
 					description: "Original user request",
 					input: [request],
-					output: ["Fulfill the user's request"],
+					output: [REQUEST_OUTPUT],
 				}
 			: request,
 	);
@@ -145,6 +151,7 @@ export async function buildAgentPlanTree(
 		validateDecision(decision);
 		if (!decision.splittable) {
 			node.status = "leaf";
+			if (decision.validation) node.validation = [...decision.validation];
 		} else {
 			if (node.depth >= maxDepth) throw new Error(`Plan tree exceeds maxDepth at ${node.id}.`);
 			if (queue.length + decision.children.length > maxNodes) throw new Error("Plan tree exceeds maxNodes.");
@@ -209,10 +216,15 @@ function validateSpec(value: unknown): asserts value is PlanNodeSpec {
 
 /** The structural check of one planner decision (plan-validate.ts's checkPlanAnswer adds the context checks). */
 export function validateDecision(value: unknown): asserts value is PlanNodeDecision {
-	const decision = value as Partial<{ splittable: boolean; children: unknown[] }> | null;
+	const decision = value as Partial<{ splittable: boolean; children: unknown[]; validation: unknown }> | null;
 	if (!decision || typeof decision.splittable !== "boolean") throw new Error("Expected a splittable boolean.");
 	if (!decision.splittable) {
 		if (decision.children !== undefined) throw new Error("A leaf decision must not include children.");
+		if (
+			decision.validation !== undefined &&
+			(!Array.isArray(decision.validation) || !decision.validation.every((item) => typeof item === "string"))
+		)
+			throw new Error("A leaf decision's validation must be an array of strings.");
 		return;
 	}
 	if (!Array.isArray(decision.children) || decision.children.length < 2) {

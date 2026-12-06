@@ -44,7 +44,9 @@ Commands:
   After planning, all work tools, including bash and read, require an active module.
   Continuing after the plan means execute its leaves; it does not finish the task.
 - finish_module({ id, status, summary, outputs, validation }): verify the outcome, report
-  completed or failed honestly, and include evidence for each validation criterion.
+  completed or failed honestly, and report every validation criterion as { criterion, met, evidence },
+  where evidence is the command you ran and what it printed, or what you checked. finish_module
+  rejects a completed module whose criteria lack evidence.
 - When the plan changes, call plan_modules with the full updated list, keeping existing ids
   and human edits. Finish the active module before starting another.
 
