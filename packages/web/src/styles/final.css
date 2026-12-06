@@ -104,11 +104,14 @@
 		pointer-events: none;
 		padding: 0 12px 0 98px;
 	}
+	/* (the end summary's actions stay open: its rows with nothing to expand are no controls, so no tap
+       makes them current, and one rule for the whole summary keeps a group from mixing open and shut) */
 	.lr.act .lra,
 	.lr.cur .lra,
 	.lr.open .lra,
 	.lr.edit .lra,
-	.lr:focus-within .lra {
+	.lr:focus-within .lra,
+	.lsum .lra {
 		max-height: none;
 		overflow: visible;
 		opacity: 1;

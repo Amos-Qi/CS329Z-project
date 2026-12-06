@@ -152,10 +152,12 @@ export interface DiffBarProps {
 	del: number;
 	/** false = bar only; "align" = keep a muted zero side and one width (`.dn.al`) so columns line up; default = omit the zero side. */
 	nums?: false | "align";
+	/** The counts are said in words beside it (an end-summary row's hidden text): hidden from screen readers, not an image. */
+	decorative?: boolean;
 }
 
 /** Five-block diff bar plus `+a −d`. The mockup's `diffbar(a, d, nums)`. */
-export function DiffBar({ add, del, nums }: DiffBarProps) {
+export function DiffBar({ add, del, nums, decorative = false }: DiffBarProps) {
 	const total = add + del;
 	let na = 0;
 	let nd = 0;
@@ -177,7 +179,10 @@ export function DiffBar({ add, del, nums }: DiffBarProps) {
 	const pd = del ? <span className="m">−{del}</span> : zero("−0");
 	return (
 		<>
-			<span className="db" role="img" aria-label={`+${add} −${del} lines`}>
+			<span
+				className="db"
+				{...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": `+${add} −${del} lines` })}
+			>
 				{blocks}
 			</span>
 			{nums === false ? null : (
@@ -202,10 +207,12 @@ export interface PipsProps {
 	nums?: false;
 	/** Max pips drawn (scaled down beyond it), default 12. */
 	cap?: number;
+	/** The counts are said in words beside it (an end-summary row's hidden text): hidden from screen readers, not an image. */
+	decorative?: boolean;
 }
 
 /** Test pips: dots passed, crosses failed, a ring while running, then `p/n`. The mockup's `pips()`. */
-export function Pips({ pass, fail, live = false, nums, cap = 12 }: PipsProps) {
+export function Pips({ pass, fail, live = false, nums, cap = 12, decorative = false }: PipsProps) {
 	const n = pass + fail;
 	const sp = n > cap ? Math.round((pass / n) * cap) : pass;
 	const sf = n > cap ? cap - sp : fail;
@@ -216,7 +223,7 @@ export function Pips({ pass, fail, live = false, nums, cap = 12 }: PipsProps) {
 	const label = `Tests: ${pass} passed, ${fail} failed${live ? ", still running" : ""}`;
 	return (
 		<>
-			<span className="pips" role="img" aria-label={label}>
+			<span className="pips" {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": label })}>
 				{items}
 			</span>
 			{nums === false ? null : (

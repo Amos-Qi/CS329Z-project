@@ -43,7 +43,10 @@ import {
 /** Props of LogView: the shared PanelProps. */
 export type LogViewProps = PanelProps;
 
-/** `<section class="log">` with the filters and `#logList` (rows' buttons carry `data-k="lr-<rowId>"`). */
+/**
+ * `<section class="log">` with the filters and `#logList` (rows' buttons carry `data-k="lr-<rowId>"`),
+ * then the end summary (its rows with nothing to expand are no buttons and carry no `data-k`).
+ */
 export function LogView({ panel, ui }: LogViewProps) {
 	const lf = ui.s.lf;
 	const ed = ui.s.editor;
@@ -554,7 +557,10 @@ function GoalNode({ node, items }: { node: PlanGoalView; items: Map<ModuleId, Pl
 
 /** One end-summary row: the log row's cells (time, tag, icon or glyph, one line, badges) and an optional detail. */
 interface SumRowData {
-	/** Row id for the expanded state (`lexp`) and focus (`lr-<id>`): `sum:…`, never a trace row's id. */
+	/**
+	 * Row id for the expanded state (`lexp`) and focus (`lr-<id>`) of a row with a detail: `sum:…`, never
+	 * a trace row's id. (A row without one is no control, so it is never expanded, current or focused.)
+	 */
 	id: string;
 	t: string;
 	mod: string;
@@ -563,10 +569,16 @@ interface SumRowData {
 	text: string;
 	/** What the row's line shows, when it is more than `text` (the outcome's parts). */
 	line?: ReactNode;
-	/** Accessible name when the cells alone would not read well (it says `flagged` itself). */
+	/**
+	 * A row button's accessible name, when its cells alone would not read well (it says `flagged`
+	 * itself). A row that is no control reads its visible cells instead, then `srExtra`.
+	 */
 	label?: string;
+	/** What a row that is no control says after its line, for screen readers only: the facts its badges draw. */
+	srExtra?: string;
+	/** Badges whose facts `label` and `srExtra` say in words are hidden from screen readers where they are made. */
 	badges?: ReactNode;
-	/** What the row expands into, if anything. */
+	/** What the row expands into, if anything: only a row with a detail is a button (SumRow). */
 	detail?: ReactNode;
 	flags?: string[];
 	/** A module, file or audit row: its module's events are one filter away (the log's way down into its steps). */
@@ -602,19 +614,24 @@ function LogSummary({ panel, ui, summary }: { panel: Panel; ui: Ui; summary: Sum
 			glyph: m.status,
 			text: `${m.title} · ${m.words}`,
 			label: [`${m.end ? `${m.end}, ` : ""}${m.label}`, m.desc].filter(Boolean).join(". "),
+			srExtra: m.desc ? `. ${m.desc}` : undefined,
 			// attempts and your interventions first, so the criteria and the tests (right-aligned) keep one
-			// column down the modules
+			// column down the modules; `desc` says them all
 			badges: (
 				<>
-					{m.attempts > 1 ? <span className="mono sum-att">{m.attempts} attempts</span> : null}
+					{m.attempts > 1 ? (
+						<span className="mono sum-att" aria-hidden="true">
+							{m.attempts} attempts
+						</span>
+					) : null}
 					{m.interventions ? (
-						<span className="sum-by">
+						<span className="sum-by" aria-hidden="true">
 							<Icon name="user" size={12} />
 							<span className="mono">{m.interventions}</span>
 						</span>
 					) : null}
 					<CriteriaFacts criteria={m.criteria} />
-					{m.tests ? <Pips pass={m.tests.pass} fail={m.tests.fail} /> : null}
+					{m.tests ? <Pips pass={m.tests.pass} fail={m.tests.fail} decorative /> : null}
 				</>
 			),
 			detail:
@@ -643,7 +660,14 @@ function LogSummary({ panel, ui, summary }: { panel: Panel; ui: Ui; summary: Sum
 			mod: d.to,
 			icon: "link",
 			text: `${d.from} → ${d.to}${d.via ? ` via ${d.via}` : ""} · ${d.implied ? dependencyNote(d) : "recorded, not declared"}`,
-			label: `${d.from} to ${d.to}${d.via ? ` via ${d.via}` : ""}, ${d.implied ? dependencyNote(d) : "recorded, not declared"}`,
+			// the arrow between the two modules reads as "to"
+			line: (
+				<>
+					{d.from} <span aria-hidden="true">→</span>
+					<span className="sr-only">to</span> {d.to}
+					{d.via ? ` via ${d.via}` : ""} · {d.implied ? dependencyNote(d) : "recorded, not declared"}
+				</>
+			),
 		}),
 	);
 	if (deps.length) {
@@ -667,17 +691,17 @@ function LogSummary({ panel, ui, summary }: { panel: Panel; ui: Ui; summary: Sum
 			mod: last,
 			icon: "file",
 			text: f.path,
-			label: `${f.path}, +${f.add} −${f.del} lines, changed by ${joinAnd(by)}`,
+			srExtra: `, +${f.add} −${f.del} lines, changed by ${joinAnd(by)}`,
 			badges: (
 				<>
 					{f.by.length > 1
 						? f.by.slice(0, -1).map((b) => (
-								<span key={b} className="tag">
+								<span key={b} className="tag" aria-hidden="true">
 									{b}
 								</span>
 							))
 						: null}
-					<DiffBar add={f.add} del={f.del} nums="align" />
+					<DiffBar add={f.add} del={f.del} nums="align" decorative />
 				</>
 			),
 			filter: last,
@@ -804,43 +828,45 @@ function auditRows(panel: Panel, summary: SummaryView): SumRowData[] {
 	return rows;
 }
 
-/** `li.lr` of the end summary, drawn like a trace row (RowButton) and expanding the same way. */
+/**
+ * `li.lr` of the end summary, drawn like a trace row (RowButton). A row with a detail is a button that
+ * expands it the same way (`lexp`, `cur`, focus on `lr-<id>`), named by `label` when it has one. A row
+ * with nothing to expand is no control: the same cells in `div.lrb.lrs`, with no `data-k`, so nothing
+ * asks to focus or toggle it and Tab goes straight to its actions. It reads its visible cells, then
+ * `srExtra` (never `label`), so a screen reader finds the text where it is drawn. A flagged one keeps
+ * its tooltip on hover, and its flag mark, an image named `Flagged: …`, takes keyboard focus to show
+ * the same tip.
+ */
 function SumRow({ r, ui }: { r: SumRowData; ui: Ui }) {
-	const open = !!r.detail && ui.s.lexp === r.id;
 	const flagged = !!r.flags?.length;
-	const cls = ["lr", open ? "open" : "", ui.s.lcur === r.id ? "cur" : ""].filter(Boolean).join(" ");
+	const tip = flagged ? r.flags?.join(" · ") : undefined;
+	const open = !!r.detail && ui.s.lexp === r.id;
+	const cur = !!r.detail && ui.s.lcur === r.id;
+	const cls = ["lr", open ? "open" : "", cur ? "cur" : ""].filter(Boolean).join(" ");
 	return (
 		<li className={cls}>
 			<div className="lrh">
-				<button
-					type="button"
-					className="lrb"
-					data-k={`lr-${r.id}`}
-					aria-expanded={r.detail ? open : undefined}
-					aria-label={r.label}
-					data-tip={flagged ? r.flags?.join(" · ") : undefined}
-					onClick={() => ui.toggleRow(r.id)}
-				>
-					<span className="tm">{r.t}</span>
-					<span className="tag">{r.mod}</span>
-					{r.glyph ? (
-						<Glyph status={r.glyph} size={16} />
-					) : (
-						<Icon name={r.icon ?? "list"} className={r.flag ? "ic fl" : "ic"} />
-					)}
-					<span className="sm2">
-						{r.line ?? r.text}
-						{flagged ? <span className="sr-only">, flagged</span> : null}
-					</span>
-					<span className="bdg">
-						{r.badges}
-						{flagged ? (
-							<span className="lflag" aria-hidden="true">
-								<Icon name="flag" size={14} />
-							</span>
-						) : null}
-					</span>
-				</button>
+				{r.detail ? (
+					<button
+						type="button"
+						className="lrb"
+						data-k={`lr-${r.id}`}
+						aria-expanded={open}
+						aria-label={r.label}
+						data-tip={tip}
+						onClick={() => ui.toggleRow(r.id)}
+					>
+						<SumCells r={r} said={flagged ? ", flagged" : undefined} flag={flagged ? <FlagMark /> : null} />
+					</button>
+				) : (
+					<div className="lrb lrs" data-tip={tip}>
+						<SumCells
+							r={r}
+							said={r.srExtra}
+							flag={flagged ? <FlagMark tip={tip} label={`Flagged: ${r.flags?.join("; ")}`} /> : null}
+						/>
+					</div>
+				)}
 				<div className="lra">
 					{r.filter ? (
 						<button
@@ -869,6 +895,46 @@ function SumRow({ r, ui }: { r: SumRowData; ui: Ui }) {
 			</div>
 			{open ? <div className="lrd">{r.detail}</div> : null}
 		</li>
+	);
+}
+
+/**
+ * The cells of an end-summary row (time, tag, icon or glyph, one line, badges, then the flag mark), the
+ * grid `.lrb` lays out in either element. `said`: hidden text read after the line (the glyph and icons
+ * are decoration).
+ */
+function SumCells({ r, said, flag }: { r: SumRowData; said?: string; flag: ReactNode }) {
+	return (
+		<>
+			<span className="tm">{r.t}</span>
+			<span className="tag">{r.mod}</span>
+			{r.glyph ? (
+				<Glyph status={r.glyph} size={16} />
+			) : (
+				<Icon name={r.icon ?? "list"} className={r.flag ? "ic fl" : "ic"} />
+			)}
+			<span className="sm2">
+				{r.line ?? r.text}
+				{said ? <span className="sr-only">{said}</span> : null}
+			</span>
+			<span className="bdg">
+				{r.badges}
+				{flag}
+			</span>
+		</>
+	);
+}
+
+/**
+ * A row's flag mark. In a row button it is decoration: the button's tooltip and name carry the flags.
+ * In a row that is no control it is what says the row is flagged, and what keyboard focus can reach:
+ * an image named by the flags, showing the row's tooltip on focus as on hover (tipImg).
+ */
+function FlagMark({ tip, label }: { tip?: string; label?: string }) {
+	return (
+		<span className="lflag" {...(tip && label ? tipImg(label, tip) : { "aria-hidden": true })}>
+			<Icon name="flag" size={14} />
+		</span>
 	);
 }
 

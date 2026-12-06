@@ -1336,26 +1336,33 @@ describe("RunSummary and the log's end summary (server render)", () => {
 		const out = renderToStaticMarkup(createElement(LogView, { panel, ui: { ...ui(), s } }));
 		const end = out.slice(out.indexOf('class="lsum"'));
 		expect(out.indexOf('class="lsum"')).toBeGreaterThan(out.indexOf('id="logList"'));
-		const rows = end.match(/data-k="lr-sum:[^"]+"/g)?.map((k) => k.slice(11, -1));
+		// every row, in order: a row that expands is a button (its data-k), one with nothing to expand is
+		// no control (`div.lrb.lrs`, no data-k): the outcome, the pause, the dependencies, the flag, the files
+		const rows = [...end.matchAll(/<div class="lrh">(?:<button[^>]*data-k="lr-([^"]+)"|<div class="lrb lrs")/g)].map(
+			(m) => m[1] ?? "static",
+		);
 		expect(rows).toEqual([
-			"sum:out",
+			"static",
 			"sum:m:M1",
 			"sum:m:M2",
 			"sum:m:M3",
 			"sum:i:i1",
 			"sum:i:i2",
-			"sum:i:i3",
+			"static",
 			"sum:i:i4",
-			"sum:d:M1:M3",
-			"sum:d:declared",
-			"sum:fl:unverified:M2.1",
-			"sum:f:shop/discounts.py",
-			"sum:f:shop/cart.py",
+			"static",
+			"static",
+			"static",
+			"static",
+			"static",
 		]);
+		expect(end.match(/<button type="button" class="lrb"[^>]*>/g)?.every((b) => /aria-expanded="false"/.test(b))).toBe(
+			true,
+		);
+		expect(end).not.toMatch(/<div class="lrb lrs"[^>]*(data-k|tabindex|aria-expanded)=/);
 		expect(text(end)).toContain("3 of 3 modules finished · 2 verified by tests · 1 claimed by the agent · 1 redo");
 		expect(text(end)).toContain("Module M2 · claimed by the agent");
 		expect(text(end)).toContain("Note to the agent: Check the contributing guide first not delivered");
-		expect(text(end)).toContain("M1 → M3 via shop/discounts.py · implied by M1 → M2 → M3");
 		expect(text(end)).toContain("Interventions 4");
 		// the card's title, then its groups; the flags and the whole-run files as in the card
 		expect(end).toMatch(/<header class="ch lsum-h"><svg class="g"[^>]*>.*?<\/svg><h2 id="lsumH"/);
@@ -1364,8 +1371,16 @@ describe("RunSummary and the log's end summary (server render)", () => {
 		}
 		expect(text(end)).toContain("M2 claimed done without a passing test");
 		expect(end).toContain('data-k="la-sum:fl:unverified:M2.1"');
-		expect(end).toContain('aria-label="shop/cart.py, +');
-		expect(end).toMatch(/changed by M2 and M3"/);
+		// a file row is no button: it reads its own cells, then (hidden) what its badges draw, which are
+		// hidden from screen readers where they are made
+		expect(end).toMatch(
+			/<span class="sm2">shop\/cart\.py<span class="sr-only">, \+\d+ −\d+ lines, changed by M2 and M3<\/span><\/span>/,
+		);
+		expect(end).toMatch(/<span class="tag" aria-hidden="true">M2<\/span><span class="db" aria-hidden="true">/);
+		// a dependency row reads its arrow as "to", as the row button's name did
+		expect(end).toContain(
+			'M1 <span aria-hidden="true">→</span><span class="sr-only">to</span> M3 via shop/discounts.py · implied by M1 → M2 → M3',
+		);
 		expect(end).toContain('data-k="la-sum:f:shop/cart.py"');
 		expect(text(end)).toContain("Show M3 events");
 		// the outcome row keeps each part on one line, as the card's line does
@@ -1390,8 +1405,9 @@ describe("RunSummary and the log's end summary (server render)", () => {
 		const s = { ...store.state, view: "log" as const, sel: null };
 		const out = renderToStaticMarkup(createElement(LogView, { panel, ui: { ...ui(), s } }));
 		const end = out.slice(out.indexOf('class="lsum"'));
+		// the unattributed changes expand into their paths; the missing actions have nothing to expand
 		expect(end).toContain('data-k="lr-sum:a:unattributed"');
-		expect(end).toContain('data-k="lr-sum:a:missing"');
+		expect(end).not.toContain('data-k="lr-sum:a:missing"');
 		expect(text(end)).toContain("1 unattributed change");
 		expect(text(end)).toContain("1 action missing from the trace");
 		expect(text(end)).toMatch(/Flags and audit|Audit/);
