@@ -13,7 +13,10 @@
 import type { Flag, ModuleId } from "@vcm/protocol";
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { joinAnd, plural } from "../model/format.ts";
+import { FIELD_WORDS, fieldText, type GoalChangeView, goalTarget, rerunWords } from "../model/goal-change.ts";
 import {
+	byIcon,
+	byWords,
 	type GlyphStatus,
 	type LogDetail,
 	type LogEvent,
@@ -21,6 +24,7 @@ import {
 	type Panel,
 	type PlanGoalView,
 	type PlanItem,
+	type PlanLead,
 	PRE,
 	STATUS_LABEL,
 	type SummaryView,
@@ -341,7 +345,7 @@ function hasDetail(panel: Panel, d: LogDetail): boolean {
 		case "none":
 			return false;
 		case "finish":
-			return d.criteria.length > 0;
+			return d.criteria.length > 0 || !!d.summary;
 		case "versions":
 			return !!panel.byId[d.moduleId];
 		case "flags":
@@ -363,20 +367,34 @@ function RowDetail({ panel, detail: d }: { panel: Panel; detail: LogDetail }) {
 			return m ? <VersionList mod={m} /> : null;
 		}
 		case "plan":
-			return <PlanDetail modules={d.modules} rationale={d.rationale} tree={d.tree} />;
+			return <PlanDetail modules={d.modules} lead={d.lead} tree={d.tree} />;
 		case "start":
 			// the instructions this attempt started with
 			return (
 				<TextDetail
-					icon={d.version.by === "you" ? "user" : "bot"}
-					head={`instructions v${d.version.v} · by ${d.version.by}`}
+					icon={byIcon(d.version.by)}
+					head={`instructions v${d.version.v} · by ${byWords(d.version.by)}`}
 					text={d.version.text}
 				/>
 			);
 		case "finish": {
 			const m = panel.byId[d.moduleId];
-			return <CriteriaList criteria={d.criteria} tests={m?.attemptId === d.attemptId ? m.tests : undefined} />;
+			// the agent's finish summary, or why the attempt ended without one, above its done-when results
+			return (
+				<>
+					{d.summary ? (
+						<TextDetail
+							icon={d.closed ? "stop" : "say"}
+							head={d.closed ? "not finished" : "agent’s summary"}
+							text={d.summary}
+						/>
+					) : null}
+					<CriteriaList criteria={d.criteria} tests={m?.attemptId === d.attemptId ? m.tests : undefined} />
+				</>
+			);
 		}
+		case "goal":
+			return <GoalChangeDetail change={d.change} />;
 		case "flags":
 			return (
 				<>
@@ -396,17 +414,66 @@ function RowDetail({ panel, detail: d }: { panel: Panel; detail: LogDetail }) {
 }
 
 /**
- * The plan as proposed (the agent's reason, then id, title, deps, goal, done-when, instructions of that
- * version): the same plan text as the Modules view's overview. A plan with a goal tree shows its
- * modules in that tree, read-only (GoalNode); a plan recorded before trees keeps the flat list.
+ * What a goal change you made did (the goal row's detail): each field you changed, before and after (a list
+ * one item per line), then what runs again once the repair applied, or that it did not apply. Read-only, as
+ * every Log detail: goal edit stays a Modules-only live control.
  */
-function PlanDetail({ modules, rationale, tree }: { modules: PlanItem[]; rationale?: string; tree?: PlanGoalView }) {
+function GoalChangeDetail({ change: c }: { change: GoalChangeView }) {
+	const target = goalTarget(c);
+	return (
+		<>
+			{c.changed.length ? (
+				c.changed.map((field) => (
+					<div key={field} className="gchg">
+						<TextDetail icon="target" head={`${FIELD_WORDS[field]} · before`} text={fieldText(c.before, field)} />
+						<TextDetail icon="user" head={`${FIELD_WORDS[field]} · after`} text={fieldText(c.after, field)} />
+					</div>
+				))
+			) : (
+				<TextDetail
+					icon="target"
+					head={`${target} · after`}
+					text={c.after ? fieldText(c.after, "goal") : "The trace does not record what changed."}
+				/>
+			)}
+			{c.outcome === "applied" ? (
+				<TextDetail
+					icon="plan"
+					head={`${c.planVersion ? `plan v${c.planVersion} · ` : ""}files are kept`}
+					text={rerunWords(c.affected, c.dropped)}
+				/>
+			) : c.outcome === "failed" ? (
+				<TextDetail
+					glyph="failed"
+					head="not applied · the previous plan stays"
+					text={c.error ?? "The repair failed."}
+				/>
+			) : c.outcome === "stopped" ? (
+				<TextDetail glyph="stopped" head="not applied" text="Stop cancelled the repair." />
+			) : null}
+		</>
+	);
+}
+
+/**
+ * The plan as proposed (its lead: the agent's reason, or the goal change you made; then id, title, deps,
+ * goal, done-when, instructions of that version): the same plan text as the Modules view's overview. A plan
+ * with a goal tree shows its modules in that tree, read-only (GoalNode); a plan recorded before trees keeps
+ * the flat list.
+ */
+function PlanDetail({ modules, lead, tree }: { modules: PlanItem[]; lead?: PlanLead; tree?: PlanGoalView }) {
 	const byId = new Map(modules.map((m) => [m.id, m]));
 	// a module the tree has no leaf for still shows, after the tree
 	const rest = tree ? modules.filter((m) => !tree.leaves.includes(m.id)) : modules;
 	return (
 		<>
-			{rationale ? <TextDetail icon="say" head="agent’s reason" text={rationale} /> : null}
+			{lead ? (
+				<TextDetail
+					icon={lead.by === "you" ? "user" : "say"}
+					head={lead.head}
+					text={lead.text || `Re-planned ${lead.head}.`}
+				/>
+			) : null}
 			{tree ? (
 				<ol className="plan gtree" aria-label="Goal tree">
 					<GoalNode node={tree} items={byId} />
@@ -490,6 +557,7 @@ function Criteria({ m }: { m: PlanItem }) {
 function GoalNode({ node, items }: { node: PlanGoalView; items: Map<ModuleId, PlanItem> }) {
 	const m = node.moduleId ? items.get(node.moduleId) : undefined;
 	const status = node.status;
+	// its status words as the Modules view says them (a module left open, or one a goal change set aside)
 	const words = status && (node.statusLabel ?? STATUS_LABEL[status]);
 	const label = words && (node.moduleId ? words : `${words}, rolled up from ${joinAnd(node.leaves)}`);
 	// a leaf linked by module id may word its goal unlike the module's title: then both show
@@ -634,7 +702,7 @@ function LogSummary({ panel, ui, summary }: { panel: Panel; ui: Ui; summary: Sum
 				</>
 			),
 			detail:
-				card?.criteria.length && m.outcome !== "replaced" ? (
+				card?.criteria.length && m.outcome !== "replaced" && m.outcome !== "rerun" ? (
 					<CriteriaList criteria={card.criteria} tests={card.tests} />
 				) : undefined,
 			flags: card?.flags.map((f) => f.text),
@@ -645,7 +713,7 @@ function LogSummary({ panel, ui, summary }: { panel: Panel; ui: Ui; summary: Sum
 		(iv): SumRowData => ({
 			id: `sum:i:${iv.id}`,
 			t: iv.t,
-			mod: iv.moduleId ?? "run",
+			mod: iv.moduleId ?? iv.goalId ?? "run",
 			icon: iv.icon,
 			text: interventionText(iv),
 			badges: iv.undelivered ? <span className="sum-nd">not delivered</span> : null,

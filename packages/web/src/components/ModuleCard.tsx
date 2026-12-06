@@ -18,6 +18,8 @@ import { goalRow, goalTrail } from "../model/goal-navigation.ts";
 import {
 	ACT_ICON,
 	type ActView,
+	byIcon,
+	byWords,
 	type GlyphStatus,
 	type ModView,
 	type Panel,
@@ -312,11 +314,20 @@ function attemptWord(a: ModView["attempts"][number]): string {
 	return a.closedBy === "unfinished" ? "never finished" : "stopped";
 }
 
-/** Attempt chips, only when a module has more than one attempt: replaced ones slashed, the shown one plain. */
+/**
+ * Attempt chips, only when a module has more than one attempt: replaced ones slashed (by a redo, or set aside by
+ * a goal change that re-runs the module), the shown one plain.
+ */
 function AttemptChips({ mod: m }: { mod: ModView }) {
 	if (m.attempts.length < 2) return null;
 	const say = (a: ModView["attempts"][number]) =>
-		a.replaced ? "replaced by redo" : a.current ? "shown" : attemptWord(a);
+		a.replaced
+			? a.cause === "goal_edit"
+				? "re-run after goal change"
+				: "replaced by redo"
+			: a.current
+				? "shown"
+				: attemptWord(a);
 	const label = `Attempts: ${m.attempts.map((a) => `#${a.n} ${say(a)}`).join(", ")}`;
 	return (
 		<span className="chips" {...tipImg(label)}>
@@ -347,7 +358,8 @@ function CardTools({ ui, mod: m, redoHere }: { ui: Ui; mod: ModView; redoHere: b
 			</>
 		);
 	}
-	const you = m.cur.by === "you";
+	const by = m.cur.by;
+	const you = by === "you";
 	return (
 		<>
 			{m.dur ? (
@@ -360,15 +372,15 @@ function CardTools({ ui, mod: m, redoHere }: { ui: Ui; mod: ModView; redoHere: b
 			<button
 				type="button"
 				className={you ? "vchip you" : "vchip"}
-				aria-label={`Instructions v${m.cur.v}, written by ${you ? "you" : "the agent"}. Show history`}
-				data-tip={`Instructions v${m.cur.v} · by ${you ? "you" : "agent"}`}
+				aria-label={`Instructions v${m.cur.v}, written by ${you ? "you" : `the ${byWords(by)}`}. Show history`}
+				data-tip={`Instructions v${m.cur.v} · by ${byWords(by)}`}
 				data-k="vchip"
 				aria-disabled={redoHere || undefined}
 				onClick={() => {
 					if (!redoHere) ui.openEv("versions", "vchip");
 				}}
 			>
-				<Icon name={you ? "user" : "bot"} size={14} />v{m.cur.v}
+				<Icon name={byIcon(by)} size={14} />v{m.cur.v}
 			</button>
 			<EvToggle ui={ui} redoHere={redoHere} />
 		</>
@@ -712,16 +724,23 @@ function StepRow({ ui, step, open }: { ui: Ui; step: StepView; open: boolean }) 
 	const toggle = () => ui.toggleStep(key);
 	if (step.kind === "you") {
 		const what = step.what === "note" ? "Note · by you" : "Correction · by you";
-		/* sent to an attempt a redo replaced: it stays reviewable, marked with that attempt */
+		/* sent to an attempt a redo replaced (or a goal change set aside): it stays reviewable, marked with that attempt */
 		const to = step.attemptN ? `#${step.attemptN}` : undefined;
+		const aside = step.attemptCause === "goal_edit";
 		return (
 			<button
 				type="button"
 				className="step you"
 				data-k={`step-${key}`}
 				aria-expanded={open}
-				aria-label={`${what}${to ? `, to attempt ${to} (replaced)` : ""}: ${step.text}${step.queued ? ", queued" : ""}`}
-				data-tip={step.queued ? "Queued" : to ? `Sent to attempt ${to}, replaced by a redo` : undefined}
+				aria-label={`${what}${to ? `, to attempt ${to} (${aside ? "set aside by your goal change" : "replaced"})` : ""}: ${step.text}${step.queued ? ", queued" : ""}`}
+				data-tip={
+					step.queued
+						? "Queued"
+						: to
+							? `Sent to attempt ${to}, ${aside ? "set aside by your goal change" : "replaced by a redo"}`
+							: undefined
+				}
 				onClick={toggle}
 			>
 				<Icon name="note" size={16} className="ic" />
@@ -890,9 +909,9 @@ export function VersionList({ mod }: VersionListProps) {
 				.map((v, i) => (
 					<li key={v.v} className={i === 0 ? "cur" : ""}>
 						<div className="vh2">
-							<Icon name={v.by === "you" ? "user" : "bot"} size={14} />
+							<Icon name={byIcon(v.by)} size={14} />
 							<span className="mono">v{v.v}</span>
-							<span>· by {v.by === "you" ? "you" : "agent"}</span>
+							<span>· by {byWords(v.by)}</span>
 							<span className="spacer" />
 							<span className="mono">{v.t}</span>
 						</div>
@@ -1295,12 +1314,14 @@ export function interventionText(iv: SumIntervention): string {
 
 function SumIvRow({ iv }: { iv: SumIntervention }) {
 	const text = interventionText(iv);
-	const name = `${iv.t}, ${iv.moduleId ? `${iv.moduleId}, ` : ""}${text}${iv.undelivered ? ", not delivered" : ""}`;
+	// a goal change is about a goal, not a module: its goal id takes the module's place
+	const tag = iv.moduleId ?? iv.goalId;
+	const name = `${iv.t}, ${tag ? `${tag}, ` : ""}${text}${iv.undelivered ? ", not delivered" : ""}`;
 	return (
 		/* focusable when it has a note, so the whole note shows as a tooltip on keyboard focus */
 		<li tabIndex={iv.note ? 0 : undefined} data-tip={iv.note ? text : undefined} aria-label={name}>
 			<Icon name={iv.icon} size={16} className="muted" />
-			<span>{iv.moduleId ? <span className="tag">{iv.moduleId}</span> : null}</span>
+			<span>{tag ? <span className="tag">{tag}</span> : null}</span>
 			<span className="sum-ivt">
 				<span className="sum-ivw">
 					{iv.what}

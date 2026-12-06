@@ -28,21 +28,26 @@ import {
 	type DisplayStatus,
 	decision,
 	diffStats,
+	discarded,
 	displayStatus,
 	endedInAttempt,
 	type Flag,
 	fileStats,
 	type InterventionKind,
+	type InvalidationCause,
 	isIncompletePlan,
 	isLive,
 	isTest,
 	lastEnded,
 	legacyIncomplete,
+	legacyInvalidationCause,
+	legacyPlanCause,
 	type ModuleId,
 	type ModuleVersion,
 	neverFinished,
 	nextModule,
 	normalizePath,
+	type PlanCause,
 	type PlanGoalNode,
 	type PlanVersion,
 	pauseSlot,
@@ -72,6 +77,7 @@ import {
 	plural,
 	textLines,
 } from "./format.ts";
+import { changeWords, type GoalChangeView, goalChanges, goalTarget, rerunWords } from "./goal-change.ts";
 
 // ---- ids, statuses and labels ----------------------------------------------------------------
 
@@ -104,6 +110,34 @@ export const STATUS_LABEL: Record<GlyphStatus, string> = {
 /** A station a redo panel would replace (the preview's `replaced`; STATUS_LABEL.replaced is a redo that happened). */
 export const REDO_PREVIEW_LABEL = "Will be replaced by redo";
 
+/**
+ * The status words of a module whose work a goal change invalidated (ModView.replacedBy `goal_edit`): it draws
+ * the replaced shape, but nothing was rewound (its files stay) and it runs again.
+ */
+export const GOAL_EDIT_LABEL = "Runs again after your goal change";
+
+/**
+ * The status words of a module whose work a goal change set aside and that the repaired plan no longer has (the
+ * repair re-planned its goal under other modules): its files stay, but it does not run again.
+ */
+export const GOAL_DROP_LABEL = "Dropped after your goal change";
+
+/** Who wrote an instruction version: you, the agent, or the goal repair after you changed a goal (X3). */
+export type VersionBy = "agent" | "you" | "repair";
+
+const BY_WORDS: Record<VersionBy, string> = { you: "you", agent: "agent", repair: "goal repair" };
+const BY_ICON: Record<VersionBy, IconName> = { you: "user", agent: "bot", repair: "target" };
+
+/** `you` / `agent` / `goal repair`, for `· by …` lines. */
+export function byWords(by: VersionBy): string {
+	return BY_WORDS[by];
+}
+
+/** The icon of who wrote a version: `user` / `bot` / `target`. */
+export function byIcon(by: VersionBy): IconName {
+	return BY_ICON[by];
+}
+
 /** STATUS_LABEL for a shown status: the preview wording when only an open redo panel makes it `replaced`. */
 export function shownLabel(real: StationStatus, shown: StationStatus): string {
 	return shown === "replaced" && real !== "replaced" ? REDO_PREVIEW_LABEL : STATUS_LABEL[shown];
@@ -135,13 +169,19 @@ const STATUS_SENTENCE: Record<StationStatus, string> = {
 export const NEVER_FINISHED_LABEL = "Never finished (no finish_module)";
 
 /**
- * The status words of a goal that rolls up `leaves` (rollUpStatus gives `status`): a group whose leaves all
- * read done, but one of which the agent left open, is not "Done" either.
+ * The status words of a goal that rolls up `leaves` (rollUpStatus gives `status`): STATUS_LABEL, except
+ * - a group whose leaves all read done, but one of which the agent left open, is not "Done" either;
+ * - a goal all of whose leaves a goal change set aside (`replaced` with ModView.replacedBy `goal_edit`) runs again.
  */
-export function rollUpLabel(status: StationStatus, leaves: readonly { statusLabel?: string }[]): string {
-	return status === "unverified" && leaves.some((leaf) => leaf.statusLabel === NEVER_FINISHED_LABEL)
-		? NEVER_FINISHED_LABEL
-		: STATUS_LABEL[status];
+export function rollUpLabel(
+	status: StationStatus,
+	leaves: readonly { statusLabel?: string; replacedBy?: InvalidationCause }[],
+): string {
+	if (status === "unverified" && leaves.some((leaf) => leaf.statusLabel === NEVER_FINISHED_LABEL))
+		return NEVER_FINISHED_LABEL;
+	if (status === "replaced" && leaves.length > 0 && leaves.every((leaf) => leaf.replacedBy === "goal_edit"))
+		return GOAL_EDIT_LABEL;
+	return STATUS_LABEL[status];
 }
 
 /**
@@ -287,16 +327,19 @@ export type StepView =
 			interventionId: string;
 			/** Sent to an earlier attempt of this module that a redo replaced: its number. */
 			attemptN?: number;
+			/** That attempt was set aside by a goal change (its files stay), not replaced by a redo. Absent otherwise. */
+			attemptCause?: "goal_edit";
 	  };
 
 /** One instruction version of a module (the Versions tab and the vchip). */
 export interface VersionView {
 	v: number;
-	by: "agent" | "you";
+	/** repair: the goal repair wrote it after you changed a goal (its author "repair", or "user" in older traces). */
+	by: VersionBy;
 	/** `m:ss` since run start when it was created. */
 	t: string;
 	text: string;
-	/** The user's note or the agent's re-plan reason, if any. */
+	/** The user's note or the agent's re-plan reason, if any (a repair version: `after your change to goal M2`). */
 	note?: string;
 }
 
@@ -327,8 +370,10 @@ export interface AttemptChip {
 	status: AttemptStatus;
 	/** Closed without finish_module (status `abandoned`): why. */
 	closedBy?: AttemptCloseCause;
-	/** Invalidated by a redo. */
+	/** Invalidated by a redo or a goal change (slashed either way). */
 	replaced: boolean;
+	/** Set only when a goal change invalidated it (its files stay; it runs again); absent for a redo. */
+	cause?: InvalidationCause;
 	/** The attempt the card shows. */
 	current: boolean;
 }
@@ -353,9 +398,12 @@ export interface ModView {
 	status: StationStatus;
 	/**
 	 * The status in words (tooltips, screen readers): STATUS_LABEL of `status`, except for a module the
-	 * agent left open (NEVER_FINISHED_LABEL).
+	 * agent left open (NEVER_FINISHED_LABEL) and one a goal change replaced (GOAL_EDIT_LABEL, or GOAL_DROP_LABEL
+	 * when the repaired plan no longer has it).
 	 */
 	statusLabel: string;
+	/** status `replaced`: what invalidated its latest attempt (a redo rewound it; a goal change kept its files). */
+	replacedBy?: InvalidationCause;
 	/** Any flag points at this module (pre: edits outside modules, run-level command changes). */
 	flag: boolean;
 	flags: Flag[];
@@ -532,7 +580,10 @@ export interface PlanGoalView extends Omit<PlanGoalNode, "children"> {
 	 * statuses would misreport the modules it dropped as not started or stopped).
 	 */
 	status?: StationStatus;
-	/** `status` in words, as the Modules view says it (ModView.statusLabel; a parent: rollUpLabel). */
+	/**
+	 * `status` in words, with it: a leaf its module's statusLabel (a module left open, or one a goal change set
+	 * aside, says so), a parent rollUpLabel.
+	 */
 	statusLabel?: string;
 	/** The modules of its leaves, in tree order (a leaf: its own module). */
 	leaves: ModuleId[];
@@ -545,8 +596,10 @@ export type LogDetail =
 	| {
 			kind: "plan";
 			version: number;
-			/** planReason */
+			/** planReason (the agent's reason only; kept for readers of the field). */
 			rationale?: string;
+			/** What the detail leads with (planLead): the agent's reason, or the goal change you made. */
+			lead?: PlanLead;
 			modules: PlanItem[];
 			/**
 			 * The goal tree, only when this plan_version carries one: a plan recorded before hierarchical
@@ -560,9 +613,14 @@ export type LogDetail =
 			moduleId: ModuleId;
 			attemptId: string;
 			criteria: { text: string; st: CriterionStatus }[];
+			/** The agent's finish summary, or (closed) why the attempt ended without finish_module. */
 			summary?: string;
+			/** Closed without finish_module (attempt_ended "abandoned"): `summary` is the host's words, not the agent's. */
+			closed?: boolean;
 	  }
 	| { kind: "versions"; moduleId: ModuleId }
+	/** A goal change you made: what changed (before and after), and what runs again. */
+	| { kind: "goal"; change: GoalChangeView }
 	| { kind: "text"; icon?: IconName; glyph?: GlyphStatus; head: string; text: string }
 	| { kind: "flags"; flags: Flag[] }
 	| { kind: "none" };
@@ -596,6 +654,11 @@ export interface LogEvent {
 	current?: boolean;
 	/** user notes/corrections: not delivered yet. */
 	queued?: boolean;
+	/**
+	 * Modules a row is also about besides its tag (a goal change: the leaves under the goal and the modules that
+	 * run again), so each one's module filter keeps it.
+	 */
+	mods?: ModuleId[];
 }
 
 /** One module of the plan overview: what it does, what it needs first, how its result is checked. */
@@ -605,6 +668,8 @@ export interface OverviewRow {
 	/** One line: the module's purpose. */
 	goal: string;
 	status: StationStatus;
+	/** status `replaced`: what invalidated its work (ModView.replacedBy), for a parent goal's roll-up words. */
+	replacedBy?: InvalidationCause;
 	/** Declared prerequisites on the plan. */
 	deps: ModuleId[];
 	/** Done-when criteria: how its result will be checked. */
@@ -630,8 +695,13 @@ export interface PlanOverview {
 	 * Otherwise it starts folded to its header line.
 	 */
 	expand: boolean;
-	/** The agent's reason for this plan (the overview's one lead line), if it gave one (planReason). */
+	/** The agent's reason for this plan, if it gave one (planReason). */
 	rationale?: string;
+	/**
+	 * The overview's one lead line: the agent's reason, or for a plan your goal change produced
+	 * `Re-planned after your change to goal M2` (by `you`).
+	 */
+	lead?: { by: "agent" | "you"; text: string };
 	/** Plan modules in plan order. */
 	rows: OverviewRow[];
 	/** Parent goals group the executable leaf rows. */
@@ -639,9 +709,17 @@ export interface PlanOverview {
 }
 
 /** How a module ended, for the run summary's counts and plain words (SUMMARY_OUTCOME). */
-export type SummaryOutcome = "verified" | "claimed" | "unfinished" | "failed" | "stopped" | "pending" | "replaced";
+export type SummaryOutcome =
+	| "verified"
+	| "claimed"
+	| "unfinished"
+	| "failed"
+	| "stopped"
+	| "pending"
+	| "replaced"
+	| "rerun";
 
-/** A module's outcome in plain words (the summary's module rows). */
+/** A module's outcome in plain words (the summary's module rows). rerun: a goal change replaced its work (files kept). */
 export const SUMMARY_OUTCOME: Record<SummaryOutcome, string> = {
 	verified: "verified by tests",
 	claimed: "claimed by the agent",
@@ -650,6 +728,7 @@ export const SUMMARY_OUTCOME: Record<SummaryOutcome, string> = {
 	stopped: "stopped",
 	pending: "not started",
 	replaced: "replaced by a redo",
+	rerun: "runs again after your goal change",
 };
 
 /** One module of the run summary: how it ended, in plain words and as facts. */
@@ -678,7 +757,7 @@ export interface SummaryModule {
 	tests: { pass: number; fail: number } | null;
 	/** Every attempt, also the ones a redo replaced. */
 	attempts: number;
-	/** Your interventions about this module (a correction, a change, a redo from it). */
+	/** Your interventions about this module (a correction, a change, a redo from it, a change to a goal above it). */
 	interventions: number;
 	flag: boolean;
 	/** `m:ss` from run start when its shown attempt ended (the log row's time); none for a replaced module. */
@@ -696,7 +775,12 @@ export interface SummaryIntervention {
 	icon: IconName;
 	/** The module it was about (a correction, a change, a redo), if any. */
 	moduleId?: ModuleId;
-	/** `Pause armed after M3`, `Pause removed`, `Note to the agent`, `Correction`, `Changed instructions`, `Redo`, `Stopped the agent`. */
+	/** A goal change: the goal it changed (a goal id, shown where a module id would be). */
+	goalId?: string;
+	/**
+	 * `Pause armed after M3`, `Pause removed`, `Note to the agent`, `Correction`, `Changed instructions`,
+	 * `Changed goal M2` (` (failed)`, ` (cancelled)`), `Redo`, `Stopped the agent`.
+	 */
 	what: string;
 	/** What you wrote with it, if anything. */
 	note?: string;
@@ -739,13 +823,15 @@ export interface SummaryView {
 	/** A benchmark trial (PanelContext.benchmark): what its verifier said. */
 	verifier?: Verifier;
 	/**
-	 * Modules per outcome (the final plan's), redos that happened, and the done-when criteria of finished
-	 * modules the agent said were not met (`unmet`) or gave no result for (`unreported`).
+	 * Modules per outcome (the final plan's), redos that happened, goal changes whose repair applied, and the
+	 * done-when criteria of finished modules the agent said were not met (`unmet`) or gave no result for
+	 * (`unreported`).
 	 */
 	counts: Record<SummaryOutcome, number> & {
 		modules: number;
 		finished: number;
 		redos: number;
+		goalEdits: number;
 		unmet: number;
 		unreported: number;
 	};
@@ -819,6 +905,8 @@ export interface Panel {
 	now: NowView;
 	/** Log rows, oldest first. */
 	events: LogEvent[];
+	/** Your goal changes and their repairs, in trace order (the Log's goal rows, the goal card's "Changed by you"). */
+	goalChanges: GoalChangeView[];
 	/** Present once the run has ended (also for a recorded run whose trace never ended). */
 	summary?: SummaryView;
 	/** The selection when you have not picked one: the active/held module; null after the run ends. */
@@ -943,6 +1031,11 @@ class Builder {
 	private readonly endTime: number;
 	private readonly state: RunState;
 	private readonly ctx: PanelContext;
+	/** Your goal changes, in trace order, and by the intervention that recorded each. */
+	private readonly goalChanges: GoalChangeView[];
+	private readonly changeOf = new Map<string, GoalChangeView>();
+	/** `moduleId@version` of each module version a goal repair wrote → the goal change it followed. */
+	private readonly repairOf = new Map<string, PlanCause & { kind: "goal_edit" }>();
 
 	constructor(state: RunState, ctx: PanelContext) {
 		this.state = state;
@@ -952,6 +1045,14 @@ class Builder {
 		this.flags = computeFlags(state);
 		this.stoppedByYou = stoppedByYou(state);
 		this.endTime = this.liveRun ? ctx.now : (state.endedAt ?? ctx.events.at(-1)?.t ?? ctx.now);
+		this.goalChanges = goalChanges(state, ctx.events, (t) => this.rel(t));
+		for (const change of this.goalChanges) this.changeOf.set(change.interventionId, change);
+		for (const e of ctx.events) {
+			if (e.type !== "plan_version") continue;
+			const cause = planCause(e.plan, e.modules);
+			if (cause?.kind !== "goal_edit") continue;
+			for (const v of e.modules) this.repairOf.set(`${v.moduleId}@${v.version}`, cause);
+		}
 		this.walkInterventions();
 	}
 
@@ -1022,8 +1123,11 @@ class Builder {
 		const moduleId = action.attemptId ? (state.attempts[action.attemptId]?.moduleId ?? null) : null;
 		const test = isTest(action);
 		const done = action.endedAt !== undefined;
-		// a redo that stopped its attempt cut it off too (it never gets a result)
-		const cut = !!action.attemptId && state.attempts[action.attemptId]?.status === "invalidated";
+		// a redo or a goal change that stopped its attempt cut it off too (it never gets a result), as does a
+		// close without finish_module while the run goes on (a goal repair that failed)
+		const owner = action.attemptId ? state.attempts[action.attemptId] : undefined;
+		const cut = owner?.status === "invalidated" || owner?.status === "abandoned";
+		const forGoal = owner?.invalidatedBy === "goal_edit" || owner?.closedBy === "goal_revision";
 		const live = !done && this.liveRun && !cut;
 		const stopped = !done && (!this.liveRun || cut);
 		const path = actionPath(state, action);
@@ -1110,7 +1214,8 @@ class Builder {
 		else out = outputLines(action.resultPreview, cmd ?? target);
 		if (live && type !== "read") out = [...out, ["h", "  running …"]];
 		if (stopped) {
-			out = [...out, ["h", `  stopped${this.stoppedByYou ? " by you" : ""} before ${target} finished`]];
+			const why = forGoal ? " for your goal change" : this.stoppedByYou ? " by you" : "";
+			out = [...out, ["h", `  stopped${why} before ${target} finished`]];
 		}
 
 		const view: ActView = {
@@ -1145,13 +1250,22 @@ class Builder {
 	// ---- modules --------------------------------------------------------------------------------
 
 	private version(v: ModuleVersion): VersionView {
+		const by: VersionBy = v.author === "user" ? "you" : v.author === "repair" ? "repair" : "agent";
+		// a version the goal repair wrote says which change it followed (the reducer marks older ones "repair")
+		const repair = by === "repair" ? this.repairOf.get(`${v.moduleId}@${v.version}`) : undefined;
 		return {
 			v: v.version,
-			by: v.author === "user" ? "you" : "agent",
+			by,
 			t: this.rel(v.createdAt),
 			text: v.instructions,
-			note: v.reason,
+			note: repair ? `after your change to ${this.goalWords(repair.nodeId)}` : v.reason,
 		};
+	}
+
+	/** `goal M2`, or `the request` when `nodeId` is the root of the plan's goal tree. */
+	private goalWords(nodeId: string): string {
+		const tree = this.state.plans.findLast((p) => p.tree)?.tree;
+		return goalTarget({ nodeId, root: tree ? tree.id === nodeId : nodeId === "root" });
 	}
 
 	private tests(actions: ActView[]): TestsView | null {
@@ -1181,6 +1295,7 @@ class Builder {
 					queued: boolean;
 					id: string;
 					attemptN?: number;
+					attemptCause?: "goal_edit";
 			  };
 		const raw: Raw[] = [
 			...actions.map((act): Raw => ({ kind: "act", seq: act.seq, act })),
@@ -1202,6 +1317,9 @@ class Builder {
 				queued: i.deliveredAt === undefined,
 				id: i.interventionId,
 				attemptN: replaced ? this.state.attempts[replaced]?.n : undefined,
+				...(replaced && this.state.attempts[replaced]?.invalidatedBy === "goal_edit"
+					? { attemptCause: "goal_edit" as const }
+					: {}),
 			});
 		}
 		raw.sort((a, b) => a.seq - b.seq);
@@ -1247,6 +1365,7 @@ class Builder {
 					queued: r.queued,
 					interventionId: r.id,
 					...(r.attemptN ? { attemptN: r.attemptN } : {}),
+					...(r.attemptN && r.attemptCause ? { attemptCause: r.attemptCause } : {}),
 				});
 		}
 		return out;
@@ -1263,9 +1382,18 @@ class Builder {
 		const latest = module.latest;
 		const attempt = this.shownAttempt(id);
 		const status = displayStatus(state, id);
+		// replaced: by a redo (rewound) or by your goal change (its files stay, it runs again)
+		const replacedBy = status === "replaced" ? attemptsOf(state, id).at(-1)?.invalidatedBy : undefined;
 		// the agent left it open: the unverified shape, but not "done"
+		// (one the repaired plan dropped does not run again)
 		const statusLabel =
-			status === "unverified" && attempt && neverFinished(state, attempt) ? NEVER_FINISHED_LABEL : STATUS_LABEL[status];
+			status === "unverified" && attempt && neverFinished(state, attempt)
+				? NEVER_FINISHED_LABEL
+				: replacedBy === "goal_edit"
+					? plan.includes(id)
+						? GOAL_EDIT_LABEL
+						: GOAL_DROP_LABEL
+					: STATUS_LABEL[status];
 		// a finished module shows the definition its attempt ran (a later re-plan may restate it); one that
 		// has not started (or was replaced) shows the latest, which its next attempt will use
 		const ended = !!attempt && attempt.status !== "running" && status !== "pending" && status !== "replaced";
@@ -1312,6 +1440,7 @@ class Builder {
 			instr: ran.instructions,
 			status,
 			statusLabel,
+			...(replacedBy ? { replacedBy } : {}),
 			flag: flags.length > 0,
 			flags,
 			start: attempt ? this.rel(attempt.startedAt) : undefined,
@@ -1331,6 +1460,7 @@ class Builder {
 				status: a.status,
 				...(a.status === "abandoned" && a.closedBy ? { closedBy: a.closedBy } : {}),
 				replaced: a.status === "invalidated",
+				...(a.status === "invalidated" && a.invalidatedBy === "goal_edit" ? { cause: "goal_edit" as const } : {}),
 				current: a.attemptId === attempt?.attemptId,
 			})),
 			attemptId: attempt?.attemptId,
@@ -1348,9 +1478,12 @@ class Builder {
 		};
 		view.evidenceText = evidenceText(view);
 		view.depsText = depsText(view);
-		// after a redo the shown evidence is the replaced attempt's, not current work
+		// after a redo the shown evidence is the replaced attempt's, not current work; after a goal change it is
+		// an earlier attempt's, whose files are still there
 		const evidence =
-			status === "replaced" && view.evidenceText ? `replaced attempt: ${view.evidenceText}` : view.evidenceText;
+			status === "replaced" && view.evidenceText
+				? `${replacedBy === "goal_edit" ? "earlier attempt, files kept" : "replaced attempt"}: ${view.evidenceText}`
+				: view.evidenceText;
 		view.desc = [evidence, view.depsText].filter(Boolean).join(" · ");
 		view.tip = `${id} · ${view.title} — ${statusLabel}${view.desc ? ` · ${view.desc}` : ""}`;
 		return view;
@@ -1483,6 +1616,7 @@ class Builder {
 			...panelBase,
 			now,
 			events,
+			goalChanges: this.goalChanges,
 			summary: this.liveRun || state.status === "idle" ? undefined : this.summary(byId, now.runClock),
 			defaultSel: this.defaultSel(now),
 			between: this.between(),
@@ -1512,6 +1646,7 @@ class Builder {
 				title: m.title,
 				goal: m.goal,
 				status: m.status,
+				...(m.replacedBy ? { replacedBy: m.replacedBy } : {}),
 				deps: m.deps,
 				checks,
 				yours,
@@ -1521,10 +1656,19 @@ class Builder {
 				desc: desc.charAt(0).toUpperCase() + desc.slice(1),
 			};
 		});
+		const lead = planLead(plan);
 		return {
 			version: plan.version,
 			expand: this.liveRun && (fresh || now.decision?.boundary === "after_plan"),
 			rationale: planReason(plan),
+			...(lead
+				? {
+						lead: {
+							by: lead.by,
+							text: lead.by === "you" ? `Re-planned ${lead.head}` : lead.text,
+						},
+					}
+				: {}),
 			rows,
 			tree: plan.tree ?? {
 				id: "root",
@@ -1728,6 +1872,8 @@ class Builder {
 		const ended = !this.liveRun && state.status !== "idle";
 		let active: string | null = null;
 		let planned = false;
+		// the plan's modules at this point of the trace (a goal repair's invalidation follows its plan)
+		let planOrder: readonly ModuleId[] = [];
 		const startSeqs = this.ctx.events.filter((e) => e.type === "attempt_started");
 		// a redo after the run ended appends a second audit and run end: later repeats get their seq as a suffix
 		const used = new Set<string>();
@@ -1754,6 +1900,7 @@ class Builder {
 					break;
 				case "plan_version": {
 					planned = true;
+					planOrder = event.plan.moduleOrder;
 					const n = event.plan.moduleOrder.length;
 					const items = event.plan.moduleOrder.map((id): PlanItem => {
 						const v =
@@ -1769,6 +1916,15 @@ class Builder {
 							text: v?.instructions ?? "",
 						};
 					});
+					// an older trace's repair plan has no recorded cause: the reducer's classifier finds it, as here
+					const cause = planCause(event.plan, event.modules);
+					const lead = planLead({ ...event.plan, cause });
+					const repaired =
+						cause?.kind === "goal_edit"
+							? cause.nodeId && event.plan.tree?.id === cause.nodeId
+								? " · after your change to the request"
+								: ` · after your goal change${cause.nodeId ? ` (${cause.nodeId})` : ""}`
+							: "";
 					row({
 						id: `plan:${event.plan.version}`,
 						seq,
@@ -1776,11 +1932,12 @@ class Builder {
 						mod: "plan",
 						type: "plan",
 						icon: "plan",
-						text: `Plan v${event.plan.version} · ${plural(n, "module")}`,
+						text: `Plan v${event.plan.version} · ${plural(n, "module")}${repaired}`,
 						detail: {
 							kind: "plan",
 							version: event.plan.version,
 							rationale: planReason(event.plan),
+							...(lead ? { lead } : {}),
 							modules: items,
 							tree: event.plan.tree
 								? goalView(event.plan.tree, event.plan.version === latestPlan ? { byId, ended } : undefined)
@@ -1793,15 +1950,15 @@ class Builder {
 				}
 				case "module_version": {
 					const m = event.module;
-					const you = m.author === "user";
+					const by = this.version(m).by;
 					row({
 						id: `v:${m.moduleId}:${m.version}`,
 						seq,
 						t,
 						mod: m.moduleId,
 						type: "plan",
-						icon: you ? "user" : "bot",
-						text: `${m.moduleId} instructions v${m.version} · by ${you ? "you" : "agent"}`,
+						icon: byIcon(by),
+						text: `${m.moduleId} instructions v${m.version} · by ${byWords(by)}`,
 						detail: { kind: "versions", moduleId: m.moduleId },
 						moduleId: m.moduleId,
 					});
@@ -1850,6 +2007,7 @@ class Builder {
 							attemptId: a.attemptId,
 							criteria: this.attemptCriteria(a),
 							summary: event.summary ?? close?.text,
+							...(event.status === "abandoned" ? { closed: true } : {}),
 						},
 						kind: "finish",
 						moduleId: a.moduleId,
@@ -1864,6 +2022,50 @@ class Builder {
 						const a = state.attempts[id];
 						return a ? `${a.moduleId} #${a.n}` : id;
 					});
+					const goal = (event.cause ?? legacyInvalidationCause(event.reason)) === "goal_edit";
+					if (goal) {
+						// your goal change: nothing was rewound, the files stay and these modules run again, except one
+						// the repaired plan no longer has (the repair re-planned its goal under other modules)
+						const node = this.invalidationGoal(event.interventionId, event.reason);
+						const modules = [...new Set(event.attemptIds.flatMap((id) => state.attempts[id]?.moduleId ?? []))];
+						const planned = event.attemptIds.map((id) => {
+							const moduleId = state.attempts[id]?.moduleId;
+							return !moduleId || planOrder.includes(moduleId);
+						});
+						const again = names.filter((_, i) => planned[i]);
+						const gone = names.filter((_, i) => !planned[i]);
+						const dropped = modules.filter((id) => !planOrder.includes(id));
+						const rerun = modules.length - dropped.length;
+						const what = [
+							again.length ? `Runs again: ${again.join(", ")}` : "",
+							gone.length ? `${again.length ? "dropped" : "Dropped"}: ${gone.join(", ")}` : "",
+						]
+							.filter(Boolean)
+							.join(" · ");
+						row({
+							id: `x:${seq}`,
+							seq,
+							t,
+							mod: "run",
+							type: "run",
+							glyph: "replaced",
+							text: `${what}${node ? ` (${goalTarget(node)} changed)` : ""}`,
+							detail: {
+								kind: "text",
+								glyph: "replaced",
+								head: names.join(", "),
+								text: [
+									event.reason,
+									`Files are kept${rerun ? `; ${rerun > 1 ? "the modules run" : "the module runs"} again` : ""}.`,
+									dropped.length ? `No longer in the plan: ${joinAnd(dropped)}.` : "",
+								]
+									.filter(Boolean)
+									.join("\n"),
+							},
+							mods: modules,
+						});
+						break;
+					}
 					row({
 						id: `x:${seq}`,
 						seq,
@@ -1953,7 +2155,21 @@ class Builder {
 						event.intervention;
 					const id = `u:${i.interventionId}`;
 					const base = { id, seq, t, detail: { kind: "none" } as LogDetail };
-					if (i.kind === "pause") {
+					const change = this.changeOf.get(i.interventionId);
+					if (change) {
+						// your goal change (an older server recorded it only after the repair applied, as an edit_instructions)
+						const revising = change.outcome === "pending" && this.liveRun;
+						const what = change.root ? "Request" : `Goal ${change.nodeId}`;
+						row({
+							...base,
+							mod: "plan",
+							type: "user",
+							icon: "target",
+							text: `${what} changed · by you${revising ? " · revising…" : ""}`,
+							detail: { kind: "goal", change },
+							mods: changeMods(change),
+						});
+					} else if (i.kind === "pause") {
 						const where = active
 							? `after ${state.attempts[active]?.moduleId ?? ""}`
 							: !planned
@@ -1987,6 +2203,52 @@ class Builder {
 						});
 					} else if (i.kind === "stop") {
 						row({ ...base, mod: "run", type: "user", glyph: "stopped", text: "Stopped by you" });
+					}
+					break;
+				}
+				case "goal_repair_ended": {
+					const change = this.changeOf.get(event.interventionId);
+					if (!change) break;
+					const base = { id: `g:${event.interventionId}`, seq, t, mod: "plan", type: "plan" as const };
+					const target = change.root ? "the request" : change.nodeId;
+					const held = change.held ? " · held for your review" : "";
+					if (event.outcome === "applied") {
+						const n = change.affected.length;
+						const again = n ? `${plural(n, "module")} ${n === 1 ? "runs" : "run"} again` : "nothing runs again";
+						const dropped = change.dropped.length ? ` · ${change.dropped.length} dropped` : "";
+						row({
+							...base,
+							icon: "plan",
+							text: `Plan repaired after your change to ${target} · ${again}${dropped}${held}`,
+							detail: {
+								kind: "text",
+								icon: "plan",
+								head: `${change.planVersion ? `plan v${change.planVersion} · ` : ""}after your change to ${goalTarget(change)}`,
+								text: `${rerunWords(change.affected, change.dropped).replace(/$/gm, ".")}${n || change.dropped.length ? "\nFiles are kept." : ""}`,
+							},
+							mods: changeMods(change),
+						});
+					} else if (event.outcome === "failed") {
+						row({
+							...base,
+							glyph: "failed",
+							text: `Goal change failed${event.error ? ` · ${oneLine(event.error, 80)}` : ""}${held}`,
+							detail: {
+								kind: "text",
+								glyph: "failed",
+								head: "goal repair failed · the previous plan stays",
+								text: event.error ?? "The repair gave no reason.",
+							},
+							mods: changeMods(change),
+						});
+					} else {
+						row({
+							...base,
+							glyph: "stopped",
+							text: "Goal change cancelled by Stop",
+							detail: { kind: "none" },
+							mods: changeMods(change),
+						});
 					}
 					break;
 				}
@@ -2087,6 +2349,22 @@ class Builder {
 		return rows;
 	}
 
+	/**
+	 * The goal a goal-edit invalidation followed: its recorded change (by intervention id), else the goal its
+	 * reason names (the fixed text goal repairs write, also in older traces).
+	 */
+	private invalidationGoal(
+		interventionId: string | undefined,
+		reason: string,
+	): { nodeId: string; root: boolean } | undefined {
+		const change = interventionId ? this.changeOf.get(interventionId) : undefined;
+		if (change) return change;
+		const nodeId = /^Goal (\S+) changed/.exec(reason)?.[1];
+		if (!nodeId) return undefined;
+		const tree = this.state.plans.findLast((p) => p.tree)?.tree;
+		return { nodeId, root: tree ? tree.id === nodeId : nodeId === "root" };
+	}
+
 	/** Unassigned actions after the first plan (none when there is no plan: all of it is before the plan). */
 	private outsideAfterPlan(): number {
 		const first = this.state.firstPlanSeq;
@@ -2144,8 +2422,13 @@ class Builder {
 			}
 		};
 		addFiles(PRE, this.files(null));
-		// every module whose work stays, also one a re-plan dropped after it ran
-		for (const m of Object.values(byId)) if (!m.isPre && m.status !== "replaced") addFiles(m.id, m.files);
+		// every module whose work stays, also one a re-plan dropped after it ran; and the attempts a goal change
+		// invalidated: nothing was rewound, so their changes are still on disk
+		for (const m of Object.values(byId)) {
+			if (m.isPre) continue;
+			if (m.status !== "replaced") addFiles(m.id, m.files);
+			for (const a of attemptsOf(state, m.id)) if (this.keptByGoalEdit(a)) addFiles(m.id, this.files(a));
+		}
 		const audit = state.audit;
 		// files commands changed outside any module (the audit's final diff)
 		for (const c of audit?.unattributedChanges ?? []) {
@@ -2182,8 +2465,11 @@ class Builder {
 			stopped: count("stopped"),
 			pending: count("pending"),
 			replaced: count("replaced"),
-			// redos that happened (each discarded a span of work), not redo requests
+			rerun: count("rerun"),
+			// redos that happened (each discarded a span of work), not redo requests; a goal change discards none
 			redos: state.discarded.length,
+			// goal changes whose repair applied (one that failed or was stopped changed nothing)
+			goalEdits: state.goalRepairs.filter((r) => r.outcome === "applied").length,
 			unmet: finished.reduce((n, m) => n + m.criteria.failed, 0),
 			unreported: finished.reduce((n, m) => n + m.criteria.unreported, 0),
 		};
@@ -2198,9 +2484,11 @@ class Builder {
 			counts.failed ? `${counts.failed} failed` : "",
 			counts.stopped ? `${counts.stopped} stopped` : "",
 			counts.replaced ? `${counts.replaced} replaced by a redo` : "",
+			counts.rerun ? `${counts.rerun} to run again after a goal change` : "",
 			counts.pending ? `${counts.pending} not started` : "",
 			...openCriteria(counts.unmet, counts.unreported),
 			counts.redos ? plural(counts.redos, "redo") : "",
+			counts.goalEdits ? plural(counts.goalEdits, "goal change") : "",
 		].filter(Boolean);
 		const declared: [ModuleId, ModuleId][] = [];
 		for (const id of ids) for (const d of byId[id]?.deps ?? []) declared.push([d, id]);
@@ -2236,6 +2524,18 @@ class Builder {
 		};
 	}
 
+	/**
+	 * An attempt a goal change invalidated whose work is still in the workspace (no later redo rewound past its
+	 * start): its files count, and what it read and wrote still links modules.
+	 */
+	private keptByGoalEdit(attempt: Attempt): boolean {
+		return (
+			attempt.status === "invalidated" &&
+			attempt.invalidatedBy === "goal_edit" &&
+			!discarded(this.state, this.state.attemptSeq[attempt.attemptId]?.start)
+		);
+	}
+
 	/** The agent left this attempt open (neverFinished): it ended its turn without finish_module. */
 	private leftOpen(attemptId: string): boolean {
 		const attempt = this.state.attempts[attemptId];
@@ -2258,7 +2558,10 @@ class Builder {
 						: m.status === "stopped"
 							? "stopped"
 							: m.status === "replaced"
-								? "replaced"
+								? // a goal change kept its files and runs it again; a redo threw its work away
+									m.replacedBy === "goal_edit"
+									? "rerun"
+									: "replaced"
 								: "pending";
 		const by = (st: CriterionStatus) => m.criteria.filter((c) => c.st === st).length;
 		const criteria = {
@@ -2269,10 +2572,15 @@ class Builder {
 			total: m.criteria.length,
 		};
 		// a module a redo replaced (and that never ran again) left nothing: its card shows the thrown-away
-		// attempt's evidence, the summary does not count it as what the run came to
-		const replaced = outcome === "replaced";
+		// attempt's evidence, the summary does not count it as what the run came to; nor an earlier attempt a
+		// goal change set aside (its files stay, in the whole-run files)
+		const replaced = outcome === "replaced" || outcome === "rerun";
 		const tests = m.tests && !replaced ? { pass: m.tests.pass, fail: m.tests.fail } : null;
-		const interventions = this.state.interventions.filter((i) => i.moduleId === m.id).length;
+		// your interventions about it: a correction, a change or a redo from it, and each goal change on a goal
+		// above it (counted for the leaves under the goal you changed, not for the modules that merely run again)
+		const interventions =
+			this.state.interventions.filter((i) => i.moduleId === m.id && !this.changeOf.has(i.interventionId)).length +
+			this.goalChanges.filter((c) => c.leaves.includes(m.id)).length;
 		// a finished module: the criteria the agent itself said were not met or gave no result for
 		const open =
 			outcome === "verified" || outcome === "claimed" ? openCriteria(criteria.failed, criteria.unreported) : [];
@@ -2322,8 +2630,11 @@ class Builder {
 	 */
 	private summaryDependencies(): SummaryDependency[] {
 		const state = this.state;
-		const gone = (attemptId: string | null | undefined) =>
-			!attemptId || state.attempts[attemptId]?.status === "invalidated";
+		// a redo threw an attempt's work away; a goal change did not (its files stay, so its links do too)
+		const gone = (attemptId: string | null | undefined) => {
+			const attempt = attemptId ? state.attempts[attemptId] : undefined;
+			return !attempt || (attempt.status === "invalidated" && !this.keptByGoalEdit(attempt));
+		};
 		const moduleOf = (attemptId: string) => state.attempts[attemptId]?.moduleId;
 		const writer = new Map<string, ModuleId>();
 		const found = new Map<string, SummaryDependency>();
@@ -2378,7 +2689,7 @@ class Builder {
 			pause: "Pause armed",
 			resume: "Pause removed",
 			edit_instructions: "Changed instructions",
-			edit_goal: "Changed a goal",
+			edit_goal: "Changed goal",
 			note: "Note to the agent",
 			correct: "Correction",
 			revise: "Redo",
@@ -2398,6 +2709,22 @@ class Builder {
 			.map((i) => ({ i, seq: this.interventionSeq.get(i.interventionId) ?? 0 }))
 			.sort((a, b) => a.seq - b.seq)
 			.map(({ i }): SummaryIntervention => {
+				const change = this.changeOf.get(i.interventionId);
+				if (change) {
+					// a goal change (an older server's post-success edit_instructions too): the goal, not a module
+					const end = change.outcome === "failed" ? " (failed)" : change.outcome === "stopped" ? " (cancelled)" : "";
+					const words = changeWords(change);
+					return {
+						id: i.interventionId,
+						kind: "edit_goal",
+						icon: ICON.edit_goal,
+						goalId: change.nodeId,
+						what: `${change.root ? "Changed the request" : `${WHAT.edit_goal} ${change.nodeId}`}${end}`,
+						...(words ? { note: words } : {}),
+						t: this.rel(i.at),
+						undelivered: false,
+					};
+				}
 				const at = where.get(i.interventionId);
 				const note = i.note?.trim();
 				return {
@@ -2467,6 +2794,46 @@ export function planReason(plan: Pick<PlanVersion, "author" | "rationale">): str
 	return plan.author === "agent" ? plan.rationale?.trim() || undefined : undefined;
 }
 
+/** What a plan's detail leads with: whose it is, a head line, and the text under it. */
+export interface PlanLead {
+	by: "agent" | "you";
+	/** `agent’s reason`, or `after your change to goal M2` (`… to the request` for the root). */
+	head: string;
+	text: string;
+}
+
+/**
+ * The lead of a plan version, for both views (the Log's plan row, the overview's line): the agent's reason
+ * (planReason), or for the plan a goal repair produced, the goal change you made (its rationale under it).
+ * A plan a redo restored, or one without a reason, has none.
+ */
+export function planLead(plan: Pick<PlanVersion, "author" | "rationale" | "cause" | "tree">): PlanLead | undefined {
+	if (plan.cause?.kind === "goal_edit") {
+		const { nodeId } = plan.cause;
+		const root = !!nodeId && plan.tree?.id === nodeId;
+		return {
+			by: "you",
+			head: `after your change to ${goalTarget({ nodeId, root })}`,
+			text: plan.rationale?.trim() ?? "",
+		};
+	}
+	const reason = planReason(plan);
+	return reason ? { by: "agent", head: "agent’s reason", text: reason } : undefined;
+}
+
+/** A plan_version's cause: recorded, or for an older trace the reducer's classifier (legacyPlanCause). */
+function planCause(plan: PlanVersion, modules: readonly ModuleVersion[]): PlanCause | undefined {
+	return plan.cause ?? legacyPlanCause(plan, modules);
+}
+
+/**
+ * The modules a goal change's rows are also about: the leaves under the goal, then the ones that run again and
+ * the ones the repaired plan dropped.
+ */
+function changeMods(change: GoalChangeView): ModuleId[] {
+	return [...new Set([...change.leaves, ...change.affected, ...change.dropped])];
+}
+
 /**
  * A parent goal's status from its leaves' statuses (the overview, the Metro's top-level stations and
  * the log's goal tree). Leaves a re-plan replaced do not count. A branch with some leaves finished and
@@ -2497,7 +2864,8 @@ function goalView(
 	if (!live) return { ...node, status: undefined, leaves, children };
 	if (node.moduleId) {
 		const view = live.byId[node.moduleId];
-		return { ...node, status: view?.status ?? "pending", statusLabel: view?.statusLabel, leaves, children };
+		const status = view?.status ?? "pending";
+		return { ...node, status, statusLabel: view?.statusLabel ?? STATUS_LABEL[status], leaves, children };
 	}
 	// as goalRow: a leaf with no module view does not count
 	const views = leaves.flatMap((id) => live.byId[id] ?? []);

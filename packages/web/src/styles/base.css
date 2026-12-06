@@ -2575,6 +2575,16 @@ button.frow[aria-disabled="true"]:hover {
 .lrd .det {
 	margin: 0;
 }
+/* a goal change's field before and after, side by side where the row has room, else one under the other */
+.lrd .gchg {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+	gap: 8px;
+}
+.lrd .gchg .det {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
 .lrd .plan {
 	display: flex;
 	flex-direction: column;
@@ -3045,6 +3055,25 @@ select.field {
 .rlb .nm {
 	overflow: hidden;
 	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+/* a benchmark trial's verifier tag is the point of its row: where the row is too narrow for the instance and
+   the tag (a phone), the tag goes under the instance instead of being cut off with it; on a wide row both stay
+   on one line, as an app run's variant tag does */
+.rlb .nm.trial {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	column-gap: 6px;
+	row-gap: 2px;
+}
+.rlb .nm.trial > .inst {
+	min-width: 0;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.rlb .nm.trial > .tag {
 	white-space: nowrap;
 }
 .rlb .tm {
@@ -3585,6 +3614,10 @@ select.field {
 	flex-wrap: wrap;
 }
 .goal-detail-head h3 {
+	margin: 0;
+}
+/* "Changed by you at 3:12 · plan v2": the goal's latest change of yours that applied */
+.goal-changed {
 	margin: 0;
 }
 .goal-description {

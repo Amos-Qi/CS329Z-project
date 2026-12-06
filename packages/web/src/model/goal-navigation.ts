@@ -136,7 +136,10 @@ export function topLevelPlan(panel: Panel): Panel {
 			short: node.goal,
 			goal: node.description,
 			status,
+			// its own words, not the sampled leaf's (a leaf's statusLabel may say "Never finished"; every leaf a goal
+			// change set aside: it runs again)
 			statusLabel,
+			replacedBy: undefined,
 			flag: leaves.some((leaf) => leaf.flag),
 			flags: leaves.flatMap((leaf) => leaf.flags),
 			tests: null,
@@ -182,6 +185,7 @@ export function topLevelPlan(panel: Panel): Panel {
 				dependents,
 				depsText,
 				desc,
+				// a leaf's own status words (a module left open says "Never finished"); a branch's roll-up
 				tip: `${id} ${view.title} — ${view.statusLabel}. ${desc}`,
 			};
 		}

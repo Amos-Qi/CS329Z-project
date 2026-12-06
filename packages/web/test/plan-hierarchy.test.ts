@@ -658,7 +658,7 @@ describe("the goal editor in a live run (DOM)", () => {
 			el?.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
 		});
 
-	it("opens the root with the whole prompt and saves on Ctrl+Enter with its paragraphs and original arrays", async () => {
+	it("opens the root with the whole prompt and saves on Ctrl+Enter with its paragraphs; the prompt input follows the new request", async () => {
 		const { $, sent } = await mount("root");
 		const title = $<HTMLTextAreaElement>("textarea#goalTitle");
 		expect(title?.value).toBe(RAW);
@@ -675,12 +675,15 @@ describe("the goal editor in a live run (DOM)", () => {
 		await type(title, changed);
 		await press(title, { key: "Enter", ctrlKey: true });
 		expect(sent).toHaveLength(1);
+		// the planner recorded the request as the root's one input: it follows the new request (the old prompt
+		// must not stay the root's input under it); the expected outputs go back as they were
+		const next = `${PROMPT.replace("current directory", "repo root")}\n\nKeep the public API.`;
 		expect(sent[0]).toEqual({
 			planVersion: 1,
 			nodeId: "root",
-			goal: `${PROMPT.replace("current directory", "repo root")}\n\nKeep the public API.`,
+			goal: next,
 			description: "Original user request",
-			input: [RAW],
+			input: [next],
 			output: ["Fulfill the user's request"],
 		});
 		expect($('[role="status"]')?.textContent).toContain("Goal revision requested");
@@ -729,11 +732,44 @@ describe("the goal editor in a live run (DOM)", () => {
 		await type($("textarea#goalTitle"), `${PROMPT}\n\nKeep the public API.`);
 		await press($("textarea#goalTitle"), { key: "Enter", metaKey: true });
 		expect(sent).toHaveLength(1);
-		expect(sent[0]).toMatchObject({ nodeId: "app", input: [RAW], output: ["Fulfill the user's request"] });
+		expect(sent[0]).toMatchObject({
+			nodeId: "app",
+			input: [`${PROMPT}\n\nKeep the public API.`],
+			output: ["Fulfill the user's request"],
+		});
 		// a request with no modules yet does not count them
 		const empty = { ...view, overview: { ...view.overview!, tree: goal("app", "Fix it") } };
 		expect(goalChangeCost(empty, "app")).toBe(
 			"Changing the request re-plans every goal (files are kept). The run pauses before the next module.",
 		);
+	});
+
+	it("keeps a root's inputs as they are when they are not just the request, and when only the description changed", async () => {
+		// a root whose input is not the prompt itself (another planner, or an edited contract): it goes back unchanged
+		const request = Object.assign(promptTree(), { input: ["shop/cart.py", "README.md"] });
+		const view = panel(request, { M2: ["M1"], M4: ["M2"] }, RAW);
+		const { $, sent } = await mount("root", view);
+		await type($("textarea#goalTitle"), `${PROMPT}\n\nKeep the public API.`);
+		await press($("textarea#goalTitle"), { key: "Enter", ctrlKey: true });
+		expect(sent).toHaveLength(1);
+		expect(sent[0]).toMatchObject({
+			nodeId: "root",
+			goal: `${PROMPT}\n\nKeep the public API.`,
+			input: ["shop/cart.py", "README.md"],
+		});
+		await act(async () => root?.unmount());
+		root = undefined;
+		host?.remove();
+
+		// the planner's shape, but the goal unchanged (only the description): the prompt input stays the prompt
+		const same = await mount("root");
+		await act(async () => {
+			const field = same.$<HTMLTextAreaElement>("textarea#goalDescription");
+			Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(field, "The whole request");
+			field?.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await press(same.$("textarea#goalTitle"), { key: "Enter", ctrlKey: true });
+		expect(same.sent).toHaveLength(1);
+		expect(same.sent[0]).toMatchObject({ goal: RAW, description: "The whole request", input: [RAW] });
 	});
 });
