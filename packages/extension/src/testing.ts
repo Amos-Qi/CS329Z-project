@@ -25,6 +25,9 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { PlanNodeDecision } from "./plan-tree.ts";
 
+/** The scripted planner's default answer: a leaf, with the criterion protocol 2.2 requires of every leaf. */
+export const DEFAULT_LEAF: PlanNodeDecision = { splittable: false, validation: ["The scripted check passes"] };
+
 export interface FauxSession {
 	session: AgentSession;
 	dir: string;
@@ -44,7 +47,7 @@ export interface FauxSessionOptions {
 	 * verbatim (e.g. a malformed answer); a provider message is returned as it is (e.g.
 	 * `fauxAssistantMessage("", { stopReason: "error", errorMessage })`, as a real provider reports a failure); a
 	 * function is called with the prompt and signal (e.g. to hold planning until it is aborted) and may return any
-	 * of these. Default: every node is a leaf.
+	 * of these. Default: every node is a leaf with one done-when criterion (DEFAULT_LEAF).
 	 */
 	planDecisions?: PlanScript<PlanNodeDecision>[];
 	/** Captures planning prompts for assertions about BFS traversal. */
@@ -169,7 +172,7 @@ export async function createFauxSession(
 							await delay(options.planDelayMs ?? 0, signal);
 							signal?.throwIfAborted();
 							options.planPrompts?.push(prompt);
-							const decision = planDecisions ? planDecisions.shift() : { splittable: false };
+							const decision = planDecisions ? planDecisions.shift() : DEFAULT_LEAF;
 							return answer(decision, "No scripted plan decision remains.", prompt, signal);
 						};
 					});

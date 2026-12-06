@@ -11,6 +11,7 @@
 import { StringEnum, type Usage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
+	type Attempt,
 	addUsage,
 	type BlockKind,
 	type BoundaryKind,
@@ -18,9 +19,12 @@ import {
 	type GoalEdit,
 	goalRepairInvalidation,
 	goalRepairRationale,
+	isPlaceholderEvidence,
 	isTestCommand,
 	type ModelUsage,
+	type ModuleToolErrorCode,
 	type ModuleVersion,
+	matchCriteria,
 	type PlanningPurpose,
 	type PlanVersion,
 	type ProtocolKnobs,
@@ -38,7 +42,7 @@ import type { BoundaryDecision, ModulesExtensionOptions, ModulesHost } from "./h
 import { buildLivePlan, type LivePlanProgress, type PlanAnswerRejection } from "./live-plan.ts";
 import type { PlanNodeContext, PlanNodeDecision } from "./plan-tree.ts";
 import { MODULE_PROTOCOL } from "./prompt.ts";
-import { formatModule, ModuleStore, type PlannedGoalInput } from "./store.ts";
+import { formatModule, MissingCriteriaError, ModuleStore, type PlannedGoalInput } from "./store.ts";
 
 export { captureArgs, contentText, preview, stripAnsi } from "./capture.ts";
 export { goalEditIsUnchanged } from "./goal-repair.ts";
@@ -61,7 +65,13 @@ export {
 	type PlanTreeOptions,
 } from "./plan-tree.ts";
 export { MODULE_PROTOCOL } from "./prompt.ts";
-export { formatModule, ModuleStore, type PlannedGoalInput, type PlannedModuleInput } from "./store.ts";
+export {
+	formatModule,
+	MissingCriteriaError,
+	ModuleStore,
+	type PlannedGoalInput,
+	type PlannedModuleInput,
+} from "./store.ts";
 
 const EDIT_TOOLS = new Set(["edit", "write"]);
 
@@ -168,7 +178,12 @@ const FinishParams = Type.Object({
 			Type.Object({
 				criterion: Type.String(),
 				met: Type.Boolean(),
-				evidence: Type.Optional(Type.String({ description: "E.g. the test command and its result." })),
+				evidence: Type.Optional(
+					Type.String({
+						description:
+							"The command you ran and what it printed (e.g. the test command and its result), or what you checked.",
+					}),
+				),
 			}),
 		),
 	),
@@ -176,6 +191,26 @@ const FinishParams = Type.Object({
 
 function text(value: string) {
 	return [{ type: "text" as const, text: value }];
+}
+
+type ModuleTool = "plan_modules" | "start_module" | "finish_module";
+
+const quoted = (items: readonly string[]) => items.map((item) => `"${item}"`).join(", ");
+
+/** What finish_module tells the agent when a finish lacks results or evidence (knob requireEvidence). */
+function finishRejection(moduleId: string, status: "completed" | "failed", missing: string[], unsupported: string[]) {
+	const head =
+		status === "completed"
+			? `finish_module for ${moduleId} needs one result with evidence per done-when criterion.`
+			: `finish_module for ${moduleId} needs evidence for each result it reports (a failed module may leave criteria unreported).`;
+	return [
+		head,
+		missing.length ? `Missing: ${quoted(missing)}.` : undefined,
+		unsupported.length ? `No evidence: ${quoted(unsupported)}.` : undefined,
+		"Give each as { criterion, met, evidence }, where evidence is the command you ran and what it printed, or what you checked.",
+	]
+		.filter(Boolean)
+		.join(" ");
 }
 
 function describeEdits(versions: ModuleVersion[], note: string | undefined): string {
@@ -292,6 +327,7 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 	const store = new ModuleStore((event) => host.emit(event), {
 		treeNodes: knobs.maxNodes,
 		treeDepth: 2 * knobs.maxDepth,
+		requireCriteria: knobs.requireCriteria,
 	});
 	const treeLimits = { maxDepth: knobs.maxDepth, maxNodes: knobs.maxNodes };
 	const testPattern = options.testCommandPattern;
@@ -306,6 +342,78 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 	let directCalls = 0;
 	let userRequest: string | undefined;
 	let modelContext: ExtensionContext | undefined;
+	/** finish_module calls rejected per attempt (the finishRejectLimit loop guard). */
+	const finishRejections = new Map<string, number>();
+	/** Errors of a planner model call (a provider error, no model): a plan_modules failure the agent did not cause. */
+	const providerFailures = new WeakSet<object>();
+	function providerFailure<T>(error: T): T {
+		if (typeof error === "object" && error !== null) providerFailures.add(error);
+		return error;
+	}
+
+	/**
+	 * Records a module tool's rejected call: module tools are not recorded as actions, so this is its only trace.
+	 * No code: pi refused the call before the tool ran (its arguments failed the tool's schema).
+	 */
+	function toolError(
+		tool: ModuleTool,
+		toolCallId: string,
+		code: ModuleToolErrorCode | undefined,
+		message: string,
+		where: { moduleId?: string; attemptId?: string } = {},
+	) {
+		host.emit({
+			type: "module_tool_error",
+			tool,
+			toolCallId,
+			...(where.moduleId !== undefined && { moduleId: where.moduleId }),
+			...(where.attemptId !== undefined && { attemptId: where.attemptId }),
+			...(code !== undefined && { code }),
+			message: clip(message, 500),
+		});
+	}
+
+	/**
+	 * Knob requireEvidence: a completed module needs a result whose evidence is not a placeholder for each criterion
+	 * of its latest version (what the agent was last told, a mid-module edit included); a failed one only for the
+	 * criteria it reports (a result that matches no criterion is not checked). Rejects the call (recorded, then thrown) while the attempt has had fewer than
+	 * finishRejectLimit rejections; after that it accepts and returns the warnings to record. Undefined: nothing is
+	 * missing.
+	 */
+	function finishWarnings(
+		toolCallId: string,
+		attempt: Attempt,
+		status: "completed" | "failed",
+		results: readonly ValidationResult[],
+	): string[] | undefined {
+		if (!knobs.requireEvidence) return undefined;
+		const criteria = store.latest(attempt.moduleId)?.validation ?? [];
+		const matched = matchCriteria(criteria, results);
+		const missing: string[] = [];
+		const unsupported: string[] = [];
+		criteria.forEach((criterion, i) => {
+			const result = matched[i];
+			if (!result) {
+				if (status === "completed") missing.push(criterion);
+			} else if (isPlaceholderEvidence(result.evidence)) unsupported.push(criterion);
+		});
+		if (!missing.length && !unsupported.length) return undefined;
+		const rejected = finishRejections.get(attempt.attemptId) ?? 0;
+		if (rejected < knobs.finishRejectLimit) {
+			finishRejections.set(attempt.attemptId, rejected + 1);
+			const message = finishRejection(attempt.moduleId, status, missing, unsupported);
+			toolError("finish_module", toolCallId, "missing_evidence", message, {
+				moduleId: attempt.moduleId,
+				attemptId: attempt.attemptId,
+			});
+			throw new Error(message);
+		}
+		const after = rejected ? ` after ${rejected} rejected finish${rejected === 1 ? "" : "es"}` : "";
+		return [
+			...(missing.length ? [`Finished without a result for ${quoted(missing)}${after}`] : []),
+			...(unsupported.length ? [`Finished without evidence for ${quoted(unsupported)}${after}`] : []),
+		];
+	}
 
 	function halt(ctx: ExtensionContext) {
 		halted = true;
@@ -374,14 +482,19 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 		/** One model call: counted, its usage added; a provider error or abort is recorded as an "error" step and thrown. */
 		async function ask(prompt: string, answer: Omit<PlanningAnswer, "durationMs">, maxTokens: number) {
 			const model = ctx.model;
-			if (!model) throw new Error("No model is configured for plan decomposition.");
+			if (!model) throw providerFailure(new Error("No model is configured for plan decomposition."));
 			const started = Date.now();
 			calls++;
-			const response = await ctx.modelRegistry.complete(
-				model,
-				{ messages: [{ role: "user", content: prompt, timestamp: Date.now() }] },
-				{ signal, maxTokens },
-			);
+			let response: Awaited<ReturnType<typeof ctx.modelRegistry.complete>>;
+			try {
+				response = await ctx.modelRegistry.complete(
+					model,
+					{ messages: [{ role: "user", content: prompt, timestamp: Date.now() }] },
+					{ signal, maxTokens },
+				);
+			} catch (error) {
+				throw providerFailure(error);
+			}
 			const spent = response.usage ? modelUsage(response.usage) : undefined;
 			if (spent) usage = addUsage(usage, spent);
 			const recorded: PlanningAnswer = {
@@ -393,7 +506,7 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			if (response.stopReason === "error" || response.stopReason === "aborted") {
 				const message = response.errorMessage ?? "Planning was interrupted.";
 				step(recorded, "error", { error: clip(message, 300) });
-				throw new Error(message);
+				throw providerFailure(new Error(message));
 			}
 			return { text: contentText(response.content), recorded };
 		}
@@ -493,29 +606,44 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			parameters: planParams(knobs.maxDraftModules),
 			executionMode: "sequential",
 			async execute(toolCallId, params, signal, onUpdate, ctx) {
-				const goal = userRequest ?? params.goal ?? params.tree?.goal;
-				if (!goal?.trim()) throw new Error("Provide the user's goal to build a plan tree.");
-				// store.plan is part of the planning (its rejection fails it); the planning ends before the
-				// checkpoint and the gate, which can hold for minutes
-				const plan = await withPlanning("plan", { toolCallId }, ctx, signal, async (planning) => {
-					const refined = await buildLivePlan(
-						goal,
-						async ({ prompt, node }) => {
-							onUpdate?.({ content: text("Building the goal tree…"), details: undefined });
-							return planning.decide(prompt, node);
-						},
-						{
-							modules: params.modules,
-							tree: params.tree,
-							signal,
-							...treeLimits,
-							retries: knobs.planNodeRetries,
-							onProgress: planning.progress,
-							onInvalid: planning.invalid,
-						},
-					);
-					return store.plan(refined.modules, params.rationale, "agent", refined.tree);
-				});
+				let plan: PlanVersion;
+				try {
+					const goal = userRequest ?? params.goal ?? params.tree?.goal;
+					if (!goal?.trim()) throw new Error("Provide the user's goal to build a plan tree.");
+					// store.plan is part of the planning (its rejection fails it); the planning ends before the
+					// checkpoint and the gate, which can hold for minutes
+					plan = await withPlanning("plan", { toolCallId }, ctx, signal, async (planning) => {
+						const refined = await buildLivePlan(
+							goal,
+							async ({ prompt, node }) => {
+								onUpdate?.({ content: text("Building the goal tree…"), details: undefined });
+								return planning.decide(prompt, node);
+							},
+							{
+								modules: params.modules,
+								tree: params.tree,
+								signal,
+								...treeLimits,
+								retries: knobs.planNodeRetries,
+								requireCriteria: knobs.requireCriteria,
+								onProgress: planning.progress,
+								onInvalid: planning.invalid,
+							},
+						);
+						return store.plan(refined.modules, params.rationale, "agent", refined.tree);
+					});
+				} catch (error) {
+					// the plan the agent asked for could not be built; an abort or a failed planner call is not its mistake
+					const notTheAgents =
+						signal?.aborted || (typeof error === "object" && error !== null && providerFailures.has(error));
+					if (!notTheAgents) {
+						const missing =
+							error instanceof MissingCriteriaError ||
+							(error instanceof Error && error.cause instanceof MissingCriteriaError);
+						toolError("plan_modules", toolCallId, missing ? "missing_criteria" : "invalid_plan", errorText(error));
+					}
+					throw error;
+				}
 				await checkpoint("after_plan", undefined);
 				const decision = await gate("after_plan", undefined, signal);
 				if (decision.action !== "continue") return halt(ctx);
@@ -547,15 +675,19 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			executionMode: "sequential",
 			async execute(toolCallId, params, signal, _onUpdate, ctx) {
 				if (!store.hasModule(params.id) || !store.currentPlan?.moduleOrder.includes(params.id)) {
-					throw new Error(
-						`Unknown module "${params.id}". Known modules: ${store.currentPlan?.moduleOrder.join(", ") ?? "none (call plan_modules first)"}.`,
-					);
+					const known = store.currentPlan?.moduleOrder.join(", ") ?? "none (call plan_modules first)";
+					const message = `Unknown module "${params.id}". Known modules: ${known}.`;
+					toolError("start_module", toolCallId, "unknown_module", message, { moduleId: params.id });
+					throw new Error(message);
 				}
 				const active = store.activeAttempt;
 				if (active) {
-					throw new Error(
-						`Module ${active.moduleId} is still active. Call finish_module for it before starting ${params.id}.`,
-					);
+					const message = `Module ${active.moduleId} is still active. Call finish_module for it before starting ${params.id}.`;
+					toolError("start_module", toolCallId, "module_active", message, {
+						moduleId: params.id,
+						attemptId: active.attemptId,
+					});
+					throw new Error(message);
 				}
 				const decision = await gate("before_start", params.id, signal);
 				if (decision.action !== "continue") return halt(ctx);
@@ -585,26 +717,37 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			name: "finish_module",
 			label: "Finish module",
 			description:
-				"Finish the active module with an honest status, a summary, its outputs and one validation result per criterion.",
+				"Finish the active module with an honest status, a summary, its outputs and one validation result per criterion, each with evidence.",
 			promptSnippet: "finish_module: end the active module with status, summary and validation results",
 			parameters: FinishParams,
 			executionMode: "sequential",
-			async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+			async execute(toolCallId, params, signal, _onUpdate, ctx) {
 				const attempt = store.activeAttempt;
-				if (!attempt) throw new Error("No module is active. Call start_module first.");
-				if (attempt.moduleId !== params.id) {
-					throw new Error(`The active module is ${attempt.moduleId}, not ${params.id}.`);
+				if (!attempt) {
+					const message = "No module is active. Call start_module first.";
+					toolError("finish_module", toolCallId, "no_active_module", message, { moduleId: params.id });
+					throw new Error(message);
 				}
-				const cp = await checkpoint("after_finish", attempt.attemptId);
-				const diffed =
-					cp && attempt.startCheckpoint && host.diffCheckpoints
-						? await host.diffCheckpoints(attempt.startCheckpoint, cp.commit)
-						: undefined;
+				if (attempt.moduleId !== params.id) {
+					const message = `The active module is ${attempt.moduleId}, not ${params.id}.`;
+					toolError("finish_module", toolCallId, "wrong_module", message, {
+						moduleId: params.id,
+						attemptId: attempt.attemptId,
+					});
+					throw new Error(message);
+				}
 				const validation: ValidationResult[] | undefined = params.validation?.map((v) => ({
 					criterion: v.criterion,
 					met: v.met,
 					evidence: v.evidence,
 				}));
+				// before the checkpoint: a rejected finish leaves the attempt running, with nothing recorded but the error
+				const protocolWarnings = finishWarnings(toolCallId, attempt, params.status, validation ?? []);
+				const cp = await checkpoint("after_finish", attempt.attemptId);
+				const diffed =
+					cp && attempt.startCheckpoint && host.diffCheckpoints
+						? await host.diffCheckpoints(attempt.startCheckpoint, cp.commit)
+						: undefined;
 				store.endAttempt(attempt.attemptId, {
 					status: params.status,
 					summary: params.summary,
@@ -612,6 +755,7 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 					validation,
 					endCheckpoint: cp?.commit,
 					fileChanges: diffed,
+					protocolWarnings,
 				});
 
 				const decision = await gate("after_finish", params.id, signal);
@@ -653,7 +797,38 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			return terminate ? { block: true, reason, terminate } : { block: true, reason };
 		}
 
+		/**
+		 * Module tool calls pi has started whose tool_call hook has not run yet, with their arguments. pi refuses a
+		 * call whose arguments fail the tool's schema (or that a response cut off at the token limit holds) before any
+		 * hook, so neither execute nor the hook records it: tool_execution_end does (module_tool_error, no code).
+		 * A call the hook saw is execute's to record (a halted one, or one aborted before it ran, is no rejection).
+		 */
+		const unchecked = new Map<string, Record<string, unknown>>();
+		pi.on("tool_execution_start", (event) => {
+			if (MODULE_TOOLS.has(event.toolName) && !event.parentToolCallId)
+				unchecked.set(event.toolCallId, (event.args ?? {}) as Record<string, unknown>);
+		});
+		pi.on("tool_execution_end", (event) => {
+			const args = unchecked.get(event.toolCallId);
+			if (!args) return;
+			unchecked.delete(event.toolCallId);
+			if (!event.isError) return;
+			const content = (event.result as { content?: unknown } | undefined)?.content;
+			toolError(
+				event.toolName as ModuleTool,
+				event.toolCallId,
+				undefined,
+				(Array.isArray(content) ? contentText(content) : "") || `pi refused the ${event.toolName} call`,
+				{
+					...(typeof args.id === "string" && { moduleId: args.id }),
+					// as execute records them: plan_modules is the plan's (no attempt), the others the active attempt's
+					...(event.toolName !== "plan_modules" && store.activeAttemptId && { attemptId: store.activeAttemptId }),
+				},
+			);
+		});
+
 		pi.on("tool_call", (event) => {
+			unchecked.delete(event.toolCallId);
 			const recorded = !MODULE_TOOLS.has(event.toolName) && !event.parentToolCallId;
 			if (halted)
 				return recorded
@@ -788,6 +963,7 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 					{
 						...treeLimits,
 						retries: knobs.planNodeRetries,
+						requireCriteria: knobs.requireCriteria,
 						onProgress: planning.progress,
 						onInvalid: planning.invalid,
 					},

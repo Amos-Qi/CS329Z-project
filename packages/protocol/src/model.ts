@@ -210,8 +210,9 @@ export interface Dependency {
 
 /**
  * pause/resume arm and disarm "pause at the next boundary". note = note to the agent (whole run);
- * correct = a correction for the running module. Both are delivered with session.steer(). edit_goal = the
- * overseer changed a goal's contract (recorded when the repair starts).
+ * correct = a correction for the running module. Both are steered as vcm-overseer custom messages; each is
+ * delivered (deliveredVia steer|boundary|prompt) or dropped (intervention_dropped). edit_goal = the overseer
+ * changed a goal's contract (recorded when the repair starts).
  */
 export type InterventionKind =
 	| "pause"

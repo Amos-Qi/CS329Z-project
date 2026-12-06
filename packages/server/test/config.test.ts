@@ -44,6 +44,9 @@ describe("readProtocolKnobs", () => {
 				VCM_PREPLAN_CALLS: "0",
 				VCM_PREPLAN_POLICY: "remind",
 				VCM_PLAN_RETRIES: "0",
+				VCM_REQUIRE_CRITERIA: "0",
+				VCM_REQUIRE_EVIDENCE: "false",
+				VCM_FINISH_REJECT_LIMIT: "5",
 			}),
 		).toEqual({
 			...DEFAULT_KNOBS,
@@ -54,6 +57,9 @@ describe("readProtocolKnobs", () => {
 			prePlanCalls: 0,
 			prePlanPolicy: "remind",
 			planNodeRetries: 0,
+			requireCriteria: false,
+			requireEvidence: false,
+			finishRejectLimit: 5,
 		});
 		expect(readProtocolKnobs({ VCM_PREPLAN_POLICY: "remind" })).toEqual({ ...DEFAULT_KNOBS, prePlanPolicy: "remind" });
 	});
@@ -76,6 +82,25 @@ describe("readProtocolKnobs", () => {
 		expect(() => readProtocolKnobs({ VCM_PREPLAN_POLICY: "warn" })).toThrow("VCM_PREPLAN_POLICY");
 		expect(() => readProtocolKnobs({ VCM_PLAN_RETRIES: "6" })).toThrow(/VCM_PLAN_RETRIES.*0 to 5/);
 		expect(() => readProtocolKnobs({ VCM_PLAN_RETRIES: "one" })).toThrow("VCM_PLAN_RETRIES");
+		expect(() => readProtocolKnobs({ VCM_REQUIRE_CRITERIA: "yes" })).toThrow(
+			/VCM_REQUIRE_CRITERIA="yes": expected 1, 0, true or false/,
+		);
+		expect(() => readProtocolKnobs({ VCM_REQUIRE_EVIDENCE: "constructor" })).toThrow("VCM_REQUIRE_EVIDENCE");
+		expect(() => readProtocolKnobs({ VCM_FINISH_REJECT_LIMIT: "11" })).toThrow(/VCM_FINISH_REJECT_LIMIT.*0 to 10/);
+		expect(() => readProtocolKnobs({ VCM_FINISH_REJECT_LIMIT: "two" })).toThrow("VCM_FINISH_REJECT_LIMIT");
+	});
+
+	it("reads the validation knobs' booleans as 1/0 or true/false, case ignored", () => {
+		expect(readProtocolKnobs({ VCM_REQUIRE_CRITERIA: "1", VCM_REQUIRE_EVIDENCE: "TRUE" })).toMatchObject({
+			requireCriteria: true,
+			requireEvidence: true,
+		});
+		expect(readProtocolKnobs({ VCM_REQUIRE_CRITERIA: " False ", VCM_REQUIRE_EVIDENCE: "0" })).toMatchObject({
+			requireCriteria: false,
+			requireEvidence: false,
+		});
+		// strict by default (protocol 2.2)
+		expect(readProtocolKnobs({})).toMatchObject({ requireCriteria: true, requireEvidence: true, finishRejectLimit: 2 });
 	});
 });
 

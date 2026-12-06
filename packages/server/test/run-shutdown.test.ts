@@ -14,7 +14,7 @@ import { runBenchmark } from "../src/benchmark.ts";
 import { ApiError } from "../src/errors.ts";
 import { Run } from "../src/run.ts";
 import { loadTask } from "../src/tasks.ts";
-import { call, type FauxPlanning, fauxFactory, makeTask, PLAN, untilAborted, waitFor } from "./helpers.ts";
+import { call, done, type FauxPlanning, fauxFactory, makeTask, PLAN, untilAborted, waitFor } from "./helpers.ts";
 
 type Of<K extends TraceEvent["type"]> = Extract<TraceEvent, { type: K }>;
 
@@ -340,7 +340,7 @@ describe("Run.shutdown", () => {
 					call("plan_modules", { rationale: "One step.", modules: [PLAN.modules[0]] }),
 					call("start_module", { id: "M1" }),
 					call("write", { path: "a.txt", content: "draft" }),
-					call("finish_module", { id: "M1", status: "completed", summary: "Draft written" }),
+					done("M1", "Draft written"),
 					fauxAssistantMessage(fauxText("Done.")),
 					// what the redo would prompt, if it got that far
 					call("start_module", { id: "M1" }),
@@ -470,7 +470,7 @@ describe("Run.shutdown", () => {
 					call("plan_modules", { rationale: "One step.", modules: [PLAN.modules[0]] }),
 					call("start_module", { id: "M1" }),
 					call("write", { path: "a.txt", content: "draft" }),
-					call("finish_module", { id: "M1", status: "completed", summary: "Draft written" }),
+					done("M1", "Draft written"),
 					fauxAssistantMessage(fauxText("Done.")),
 					call("start_module", { id: "M1" }),
 					fauxAssistantMessage(fauxText("Redone.")),

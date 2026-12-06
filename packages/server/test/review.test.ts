@@ -17,6 +17,19 @@ function call(name: string, args: object) {
 	});
 }
 
+/**
+ * A completed finish_module with one result and its evidence (protocol 2.2 rejects a completed finish without
+ * evidence). A single-criterion module matches the result by position, so it needs no criterion text.
+ */
+function done(id: string, summary: string, evidence = "checked by the fixture") {
+	return call("finish_module", {
+		id,
+		status: "completed",
+		summary,
+		validation: [{ criterion: `${id} is done`, met: true, evidence }],
+	});
+}
+
 const PLAN = {
 	rationale: "Two steps.",
 	modules: [
@@ -80,7 +93,7 @@ async function stoppedAfterM1(rest: FauxResponseStep[]): Promise<Run> {
 			call("plan_modules", PLAN),
 			call("start_module", { id: "M1" }),
 			call("write", { path: "a.txt", content: "v1" }),
-			call("finish_module", { id: "M1", status: "completed", summary: "Wrote v1." }),
+			done("M1", "Wrote v1."),
 			...rest,
 		]),
 	});
@@ -112,10 +125,10 @@ describe("Run: stop and redo", () => {
 		const run = await stoppedAfterM1([
 			call("start_module", { id: "M1" }),
 			call("write", { path: "a.txt", content: "v2" }),
-			call("finish_module", { id: "M1", status: "completed", summary: "Wrote v2." }),
+			done("M1", "Wrote v2."),
 			call("start_module", { id: "M2" }),
 			call("write", { path: "b.txt", content: "done" }),
-			call("finish_module", { id: "M2", status: "completed", summary: "Wrote b." }),
+			done("M2", "Wrote b."),
 			fauxAssistantMessage(fauxText("Finished.")),
 		]);
 		expect(reduceTrace(run.trace.events).status).toBe("aborted");

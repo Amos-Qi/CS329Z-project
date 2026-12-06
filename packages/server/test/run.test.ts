@@ -5,12 +5,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type FauxResponseStep, fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/compat";
-import { computeFlags, displayStatus, incompletePlanError, queuedNotes, reduceTrace } from "@vcm/protocol";
+import { DEFAULT_LEAF } from "@vcm/extension/testing";
+import {
+	computeFlags,
+	displayStatus,
+	incompletePlanError,
+	isPlaceholderEvidence,
+	queuedNotes,
+	reduceTrace,
+} from "@vcm/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEMO_TASK, demoSessionFactory } from "../src/demo-agent.ts";
 import { Run } from "../src/run.ts";
 import { loadTask } from "../src/tasks.ts";
-import { call, fauxFactory, makeTask, PLAN, toolCall, waitFor } from "./helpers.ts";
+import { call, done, fauxFactory, makeTask, PLAN, toolCall, waitFor } from "./helpers.ts";
 
 describe("Run", () => {
 	const cleanups: (() => void)[] = [];
@@ -31,10 +39,10 @@ describe("Run", () => {
 					call("bash", { command: "echo untracked > stray.txt" }),
 					call("start_module", { id: "M1" }),
 					call("write", { path: "a.txt", content: "draft" }),
-					call("finish_module", { id: "M1", status: "completed", summary: "Draft written" }),
+					done("M1", "Draft written"),
 					call("start_module", { id: "M2" }),
 					call("write", { path: "b.txt", content: "finished" }),
-					call("finish_module", { id: "M2", status: "completed", summary: "Finished" }),
+					done("M2", "Finished"),
 					fauxAssistantMessage(fauxText("Done.")),
 				],
 				cleanups,
@@ -112,11 +120,11 @@ describe("Run", () => {
 				cleanups,
 				{
 					planDecisions: [
-						{ splittable: false },
-						{ splittable: false },
+						DEFAULT_LEAF,
+						DEFAULT_LEAF,
 						{ splittable: true, children: [spec("Write a.txt"), spec("Write c.txt")] },
-						{ splittable: false },
-						{ splittable: false },
+						DEFAULT_LEAF,
+						DEFAULT_LEAF,
 					],
 				},
 			),
@@ -246,7 +254,7 @@ describe("Run", () => {
 			call("start_module", { id: "M1" }),
 			call("write", { path: "a.txt", content: "v1" }),
 			call("write", { path: "junk.txt", content: "junk" }),
-			call("finish_module", { id: "M1", status: "completed", summary: "Wrote v1." }),
+			done("M1", "Wrote v1."),
 			call("start_module", { id: "M2" }), // the overseer revises M1 here
 			// after the rewind:
 			(context) => {
@@ -254,10 +262,10 @@ describe("Run", () => {
 				return call("start_module", { id: "M1" });
 			},
 			call("write", { path: "a.txt", content: "v2" }),
-			call("finish_module", { id: "M1", status: "completed", summary: "Wrote v2." }),
+			done("M1", "Wrote v2."),
 			call("start_module", { id: "M2" }),
 			call("write", { path: "b.txt", content: "done" }),
-			call("finish_module", { id: "M2", status: "completed", summary: "Wrote b." }),
+			done("M2", "Wrote b."),
 			fauxAssistantMessage(fauxText("Finished.")),
 		];
 		const run = await Run.create({
@@ -330,11 +338,11 @@ describe("Run", () => {
 				call("plan_modules", report),
 				call("start_module", { id: "M1" }),
 				call("bash", { command: "mkdir -p out && echo x > out/r.txt" }),
-				call("finish_module", { id: "M1", status: "completed", summary: "Wrote the report." }),
+				done("M1", "Wrote the report."),
 				fauxAssistantMessage(fauxText("Done.")),
 				// the redo: M1 again, without the report
 				call("start_module", { id: "M1" }),
-				call("finish_module", { id: "M1", status: "completed", summary: "Nothing to write." }),
+				done("M1", "Nothing to write."),
 				fauxAssistantMessage(fauxText("Done.")),
 			],
 			cleanups,
@@ -444,7 +452,7 @@ describe("Run interventions", () => {
 					call("write", { path: "a.txt", content: "v1" }),
 					(context) => {
 						contextAfterNote = JSON.stringify(context.messages);
-						return call("finish_module", { id: "M1", status: "completed", summary: "Wrote v1." });
+						return done("M1", "Wrote v1.");
 					},
 					fauxAssistantMessage(fauxText("Done.")),
 				],
@@ -480,9 +488,9 @@ describe("Run interventions", () => {
 				[
 					call("plan_modules", PLAN),
 					call("start_module", { id: "M1" }),
-					call("finish_module", { id: "M1", status: "completed", summary: "x" }),
+					done("M1", "x"),
 					call("start_module", { id: "M2" }),
-					call("finish_module", { id: "M2", status: "completed", summary: "y" }),
+					done("M2", "y"),
 					fauxAssistantMessage(fauxText("Done.")),
 				],
 				cleanups,
@@ -527,9 +535,9 @@ describe("Run interventions", () => {
 				[
 					call("plan_modules", PLAN),
 					call("start_module", { id: "M1" }),
-					call("finish_module", { id: "M1", status: "completed", summary: "x" }),
+					done("M1", "x"),
 					call("start_module", { id: "M2" }),
-					call("finish_module", { id: "M2", status: "completed", summary: "y" }),
+					done("M2", "y"),
 					fauxAssistantMessage(fauxText("Done.")),
 				],
 				cleanups,
@@ -593,6 +601,7 @@ describe("scripted demo agent", () => {
 		const afterPlan = run.gate.current?.boundaryId;
 		const node = run.store.currentPlan?.tree?.children.find((child) => child.moduleId === "M2");
 		expect(node).toBeDefined();
+		const criteria = run.store.latest("M2")?.validation;
 		const description = `${node?.description} Also reject an expired code with a clear error.`;
 		await run.handle({
 			type: "edit_goal",
@@ -616,6 +625,8 @@ describe("scripted demo agent", () => {
 			"repair",
 		]);
 		expect(state.plans.at(-1)?.tree?.children.find((child) => child.moduleId === "M2")?.description).toBe(description);
+		// a new description keeps the goal's done-when criteria (not its output file names)
+		expect(run.store.latest("M2")?.validation).toEqual(criteria);
 		await run.stop();
 	});
 
@@ -765,6 +776,9 @@ describe("scripted demo agent", () => {
 				(e) => e.type === "action_started" && e.action.tool === "edit" && e.action.attemptId?.startsWith("M3"),
 			);
 			expect(edits.length).toBeLessThanOrEqual(2);
+			// the goal change kept M3's criteria, so its finish (one result per criterion) is not rejected
+			expect(run.trace.events.filter((e) => e.type === "module_tool_error")).toEqual([]);
+			expect(state.attemptOrder.filter((id) => state.attempts[id]?.protocolWarnings)).toEqual([]);
 		},
 	);
 
@@ -879,6 +893,17 @@ describe("scripted demo agent", () => {
 		]);
 		expect(computeFlags(state).map((f) => f.id)).toEqual(["unverified:M3.1"]);
 		expect(readFileSync(join(run.workspace, "shop/cart.py"), "utf8")).toContain("truncate fractional cents");
+		// protocol 2.2: every result carries evidence (M3's cites the guide and the code, not a test run), and no
+		// finish was rejected or accepted with warnings
+		const results = state.attemptOrder.flatMap((id) => state.attempts[id]?.validation ?? []);
+		expect(results).toHaveLength(5);
+		expect(results.filter((r) => isPlaceholderEvidence(r.evidence))).toEqual([]);
+		expect(state.attempts["M3.1"]?.validation?.map((r) => r.evidence)).toEqual([
+			"Integer division truncates fractional cents, as docs/CONTRIBUTING.md asks",
+			"discount_cents re-checks min_subtotal_cents before applying",
+		]);
+		expect(run.trace.events.filter((e) => e.type === "module_tool_error")).toEqual([]);
+		expect(state.attemptOrder.filter((id) => state.attempts[id]?.protocolWarnings)).toEqual([]);
 
 		await run.revise(
 			"M3.1",
@@ -1085,7 +1110,7 @@ describe("the Snake demo task", () => {
 						content: "const test = require('node:test');\ntest('moves', () => {});\n",
 					}),
 					call("bash", { command: "npm test" }),
-					call("finish_module", { id: "M1", status: "completed", summary: "Tests pass." }),
+					done("M1", "Tests pass."),
 					fauxAssistantMessage(fauxText("Done.")),
 				],
 				cleanups,

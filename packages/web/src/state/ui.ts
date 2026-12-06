@@ -899,7 +899,7 @@ export class UiStore implements UiActions {
 		const m = this.panel?.byId[this.sel() ?? ""];
 		const step = m?.steps.find(
 			(st) =>
-				(st.kind === "act" && st.act.type === "read" && st.act.path === path) ||
+				(st.kind === "act" && st.act.type === "read" && !st.act.blocked && st.act.path === path) ||
 				(st.kind === "fold" && st.items.some((x) => x.path === path)),
 		);
 		this.set({

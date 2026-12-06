@@ -18,7 +18,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Run } from "../src/run.ts";
 import { loadTask } from "../src/tasks.ts";
-import { call, type FauxPlanning, fauxFactory, makeTask, PLAN, untilAborted, waitFor } from "./helpers.ts";
+import { call, done, type FauxPlanning, fauxFactory, makeTask, PLAN, untilAborted, waitFor } from "./helpers.ts";
 
 type Of<K extends TraceEvent["type"]> = Extract<TraceEvent, { type: K }>;
 
@@ -173,10 +173,10 @@ describe("Run end", () => {
 					call("plan_modules", PLAN),
 					call("start_module", { id: "M1" }),
 					call("write", { path: "a.txt", content: "draft" }),
-					call("finish_module", { id: "M1", status: "completed", summary: "Draft written" }),
+					done("M1", "Draft written"),
 					call("start_module", { id: "M2" }),
 					call("write", { path: "b.txt", content: "finished" }),
-					call("finish_module", { id: "M2", status: "completed", summary: "Finished" }),
+					done("M2", "Finished"),
 					fauxAssistantMessage(fauxText("Done.")),
 				],
 				cleanups,
@@ -210,10 +210,10 @@ describe("Run end", () => {
 					call("plan_modules", PLAN),
 					call("start_module", { id: "M1" }),
 					call("write", { path: "a.txt", content: "draft" }),
-					call("finish_module", { id: "M1", status: "completed", summary: "Draft written" }),
+					done("M1", "Draft written"),
 					call("start_module", { id: "M2" }),
 					call("write", { path: "b.txt", content: "v1" }),
-					call("finish_module", { id: "M2", status: "completed", summary: "Finished" }),
+					done("M2", "Finished"),
 					// one more fix needs an active module: the agent starts M2 again and never finishes it
 					call("start_module", { id: "M2" }),
 					call("write", { path: "b.txt", content: "v2" }),
@@ -455,7 +455,7 @@ describe("Run end", () => {
 					call("plan_modules", { rationale: "One step.", modules: [PLAN.modules[0]] }),
 					call("start_module", { id: "M1" }),
 					call("write", { path: "a.txt", content: "draft" }),
-					call("finish_module", { id: "M1", status: "completed", summary: "Draft written" }),
+					done("M1", "Draft written"),
 					fauxAssistantMessage(fauxText("Done.")),
 				],
 				cleanups,

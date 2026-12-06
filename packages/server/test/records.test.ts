@@ -23,7 +23,7 @@ import { RunManager } from "../src/manager.ts";
 import { Run, type RunOptions } from "../src/run.ts";
 import { appendToSuite, buildRunRecord, isSuiteName, type RunRecord } from "../src/run-record.ts";
 import { loadTask } from "../src/tasks.ts";
-import { call, type FauxPlanning, fauxFactory, makeTask, PLAN, waitFor } from "./helpers.ts";
+import { call, done, type FauxPlanning, fauxFactory, makeTask, PLAN, waitFor } from "./helpers.ts";
 
 type Of<K extends TraceEvent["type"]> = Extract<TraceEvent, { type: K }>;
 const ofType = <K extends TraceEvent["type"]>(events: TraceEvent[], type: K): Of<K>[] =>
@@ -167,10 +167,10 @@ describe("run records", () => {
 			call("read", { path: "README.md" }),
 			call("start_module", { id: "M1" }),
 			call("write", { path: "a.txt", content: "v1" }),
-			call("finish_module", { id: "M1", status: "completed", summary: "Draft written" }),
+			done("M1", "Draft written"),
 			call("start_module", { id: "M2" }),
 			call("write", { path: "b.txt", content: "done" }),
-			call("finish_module", { id: "M2", status: "completed", summary: "Finished" }),
+			done("M2", "Finished"),
 			fauxAssistantMessage(fauxText("Done.")),
 		]);
 		const state = reduceTrace(run.trace.events);
@@ -193,15 +193,15 @@ describe("run records", () => {
 			call("plan_modules", PLAN),
 			call("start_module", { id: "M1" }),
 			call("write", { path: "a.txt", content: "v1" }),
-			call("finish_module", { id: "M1", status: "completed", summary: "Draft written" }),
+			done("M1", "Draft written"),
 			call("start_module", { id: "M2" }),
 			call("write", { path: "b.txt", content: "done" }),
-			call("finish_module", { id: "M2", status: "completed", summary: "Finished" }),
+			done("M2", "Finished"),
 			fauxAssistantMessage(fauxText("Done.")),
 			// the redo of M2
 			call("start_module", { id: "M2" }),
 			call("write", { path: "b.txt", content: "again" }),
-			call("finish_module", { id: "M2", status: "completed", summary: "Finished again" }),
+			done("M2", "Finished again"),
 			fauxAssistantMessage(fauxText("Done again.")),
 		]);
 		const first: RunRecord = readJson(join(runDir, "record.json"));

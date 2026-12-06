@@ -14,10 +14,12 @@ import {
 	type AttemptStatus,
 	actionPath,
 	actionsOf,
+	activePlanning,
 	attemptCriteria,
 	attemptEvidence,
 	attemptsOf,
 	type BenchmarkInfo,
+	type BlockKind,
 	type BoundaryKind,
 	type CriterionStatus,
 	computeFlags,
@@ -33,9 +35,11 @@ import {
 	endedInAttempt,
 	type Flag,
 	fileStats,
+	type Intervention,
 	type InterventionKind,
 	type InvalidationCause,
 	interruptedTest,
+	isBlocked,
 	isIncompletePlan,
 	isLive,
 	isTest,
@@ -44,14 +48,19 @@ import {
 	legacyIncomplete,
 	legacyInvalidationCause,
 	legacyPlanCause,
+	type ModelUsage,
 	type ModuleId,
+	type ModuleToolErrorCode,
 	type ModuleVersion,
+	type NoteDropReason,
 	neverFinished,
 	nextModule,
 	normalizePath,
+	noteDelivery,
 	openGoalRepair,
 	type PlanCause,
 	type PlanGoalNode,
+	type PlanningRun,
 	type PlanVersion,
 	pauseSlot,
 	planModules,
@@ -266,6 +275,93 @@ export const ACT_ICON: Record<ActType | "fold", IconName> = {
 	fold: "layers",
 };
 
+/**
+ * Why the module gate refused a call, in words (web-live-gaps T5): the blocked row's detail, the step's tooltip.
+ * The call never ran. `plan_required`'s allowance is a knob (prePlanCalls), so its words name no count.
+ */
+export const BLOCK_WORDS: Record<BlockKind, string> = {
+	no_module: "no module was active",
+	plan_required: "plan first (too many calls before a plan)",
+	plan_first: "this run requires a plan first",
+	halted: "the run was stopped at a module boundary earlier in this step",
+};
+
+/** What the audit says about calls the module gate refused (the Log's audit row, the summary's pill and row). */
+export const BLOCKED_TIP = "Audit · tool calls the module gate refused; they did not run";
+
+/** How a note or correction reached the agent, or why it never did (steering-stop D4). */
+export interface NoteDeliveryView {
+	/**
+	 * carried: in the prompt that followed a redo or a goal change; boundary: with the agent's continue at a hold;
+	 * dropped: never (the run was stopped or ended first).
+	 */
+	kind: "carried" | "boundary" | "dropped";
+	/** `Not delivered · the run was stopped first`, `Delivered with the redo prompt`, … */
+	words: string;
+	/** dropped: why (`unknown`: a finished older trace that recorded no drop). */
+	reason?: NoteDropReason | "unknown";
+}
+
+/** The words of a dropped note, by why (steering-stop D4). */
+const DROP_WORDS: Record<NoteDropReason | "unknown", string> = {
+	stop: "Not delivered · the run was stopped first",
+	run_ended: "Not delivered · the run ended first",
+	unknown: "Not delivered",
+};
+
+/** A module tool's rejection reason in words (module_tool_error.code). */
+const TOOL_ERROR_WORDS: Record<ModuleToolErrorCode, string> = {
+	missing_criteria: "no done-when criteria",
+	missing_evidence: "missing evidence",
+	unknown_module: "unknown module",
+	module_active: "another module is active",
+	no_active_module: "no module is active",
+	wrong_module: "not the active module",
+	invalid_plan: "invalid plan",
+};
+
+/**
+ * One planner run (protocol-plumbing §7): the goal tree plan_modules builds, or the revision a goal repair makes.
+ * The Log's planning row (a plan planning; a repair's goes into its goal-change row, X6), and a line of the
+ * before-plan station's card and a step of its Steps tab (the Modules view's twin, 7-D1).
+ */
+export interface PlanningView {
+	planningId: string;
+	/** Trace position of its planning_started (where the Log row and the step sit). */
+	seq: number;
+	/** `m:ss` since run start when it started, and the wall-clock ms. */
+	t: string;
+	at: number;
+	kind: "plan" | "repair";
+	/** repair: the goal that changed, and the goal change it belongs to. */
+	nodeId?: string;
+	interventionId?: string;
+	/** running only while the run is live (a planning a run that ended never finished reads `aborted`). */
+	status: PlanningRun["status"];
+	/** `Planned the goal tree · 23 goals checked · 1:42`, `Planning failed · …`, `Revising the plan · 3 goals checked`. */
+	text: string;
+	/** A status glyph (working, failed, stopped), or the plan icon once it completed. */
+	glyph?: GlyphStatus;
+	icon?: IconName;
+	/** Evidence level (L3): the model calls, tokens and cost (head); each answer, the error in full (text). */
+	detail: { head: string; text: string };
+}
+
+/**
+ * A call the module gate refused (it never ran): the summary's `N blocked calls`, listed in its Log row's detail
+ * and its pill's tooltip.
+ */
+export interface BlockedCall {
+	id: string;
+	t: string;
+	moduleId: ModuleId | null;
+	tool: string;
+	target: string;
+	kind: BlockKind;
+	/** BLOCK_WORDS of `kind`. */
+	why: string;
+}
+
 // ---- view types ------------------------------------------------------------------------------
 
 /** One tool call, ready to draw as a step, a log row, an activity tick or a Now-bar action. */
@@ -305,8 +401,10 @@ export interface ActView {
 	live: boolean;
 	/** No result and the run is no longer live (cut off by a stop or an error). */
 	stopped: boolean;
-	/** A non-test command (or read/edit) that returned an error. */
+	/** A non-test command (or read/edit) that returned an error (never a call the gate refused: it did not run). */
 	exit: boolean;
+	/** The module gate refused it: it never ran (its `out` says why). Absent for every call that ran. */
+	blocked?: BlockKind;
 	/** The call as text for detail headers: `read(path="x")`, `bash("pytest -q")`. */
 	call: string;
 	/** Unassigned actions after the plan: where they happened (`after M2`, `after plan`). */
@@ -336,13 +434,35 @@ export type StepView =
 			/** note = note to agent; correct = correction for this module. */
 			what: "note" | "correct";
 			text: string;
-			/** Not delivered to the agent yet. */
+			/** Not delivered to the agent yet, and the run is live (it may still be). */
 			queued: boolean;
+			/** Carried into a later prompt, delivered with a continue, or never delivered (absent: steered as usual, or queued). */
+			delivery?: NoteDeliveryView;
 			interventionId: string;
 			/** Sent to an earlier attempt of this module that a redo replaced: its number. */
 			attemptN?: number;
 			/** That attempt was set aside by a goal change (its files stay), not replaced by a redo. Absent otherwise. */
 			attemptCause?: "goal_edit";
+	  }
+	/**
+	 * Something besides a tool call that the Log has a row for: a planner run (the before-plan station) or a module
+	 * tool's rejection (module_tool_error), with the row's text and detail.
+	 */
+	| {
+			kind: "event";
+			key: string;
+			seq: number;
+			t: string;
+			icon?: IconName;
+			glyph?: GlyphStatus;
+			/** The status glyph is the working arc of something still running. */
+			animate?: boolean;
+			/** A failure (a planning that failed, a rejected tool call): the step's failed tint. */
+			fail?: boolean;
+			text: string;
+			detail: { icon?: IconName; glyph?: GlyphStatus; head: string; text: string };
+			/** After the plan (pre station): where it happened (`after M2`). */
+			where?: string;
 	  };
 
 /** One instruction version of a module (the Versions tab and the vchip). */
@@ -468,6 +588,8 @@ export interface ModView {
 	tip: string;
 	/** pre only: the clock range it covers, e.g. `0:00–0:20` (before plan). */
 	span?: string;
+	/** pre only, when the run planned: every planner run, one line each (the Log's planning rows, 7-D1). */
+	planning?: PlanningView[];
 }
 
 /** The action the Now bar shows (icon + object). */
@@ -606,6 +728,30 @@ export interface NowView {
 	detail?: string;
 	/** revising: Panel.revising. */
 	revising?: Revising;
+	/**
+	 * While live, a planner run in progress (activePlanning): the goal tree plan_modules builds (the title says
+	 * `Planning the goal tree · 12 checked, 5 waiting`), or a goal repair's revision (its count joins the revising
+	 * title). No action runs meanwhile, so the bar shows none.
+	 */
+	planning?: NowPlanning;
+}
+
+/** NowView.planning. */
+export interface NowPlanning {
+	kind: "plan" | "repair";
+	/** repair: the goal that changed. */
+	nodeId?: string;
+	/** Goals assessed so far (seeded ones included) and goals still queued. */
+	checked: number;
+	pending: number;
+	/** Wall-clock ms it started, and `m:ss` since then (ticks while live). */
+	since: number;
+	clock: string;
+}
+
+/** `12 checked, 5 waiting` (only the non-zero parts; empty before the first answer). */
+export function planningCount(p: Pick<NowPlanning, "checked" | "pending">): string {
+	return [p.checked ? `${p.checked} checked` : "", p.pending ? `${p.pending} waiting` : ""].filter(Boolean).join(", ");
 }
 
 /** Log event types: the mockup's types plus `say` (agent narration). */
@@ -673,8 +819,11 @@ export type LogDetail =
 			closed?: boolean;
 	  }
 	| { kind: "versions"; moduleId: ModuleId }
-	/** A goal change you made: what changed (before and after), and what runs again. */
-	| { kind: "goal"; change: GoalChangeView }
+	/**
+	 * A goal change you made: what changed (before and after), and what runs again; with the repair's planner runs
+	 * (their steps, tokens and cost), which get no Log row of their own (X6).
+	 */
+	| { kind: "goal"; change: GoalChangeView; planning?: PlanningView[] }
 	| { kind: "text"; icon?: IconName; glyph?: GlyphStatus; head: string; text: string }
 	| { kind: "flags"; flags: Flag[] }
 	| { kind: "none" };
@@ -706,8 +855,10 @@ export interface LogEvent {
 	attemptId?: string;
 	/** plan rows: this is the latest plan; start/finish rows: the module's shown attempt (not replaced). */
 	current?: boolean;
-	/** user notes/corrections: not delivered yet. */
+	/** user notes/corrections: not delivered yet, and the run is live. */
 	queued?: boolean;
+	/** user notes/corrections: carried into a later prompt, delivered with a continue, or never delivered. */
+	delivery?: NoteDeliveryView;
 	/**
 	 * Modules a row is also about besides its tag (a goal change: the leaves under the goal and the modules that
 	 * run again), so each one's module filter keeps it.
@@ -854,6 +1005,10 @@ export interface SummaryIntervention {
 	t: string;
 	/** A note or correction that never reached the agent (no intervention_delivered). */
 	undelivered: boolean;
+	/** undelivered: why, in words (`Not delivered · the run was stopped first`). */
+	undeliveredWhy?: string;
+	/** A note or correction carried into a later prompt, delivered with a continue, or never delivered: in words. */
+	delivery?: NoteDeliveryView;
 }
 
 /**
@@ -919,6 +1074,8 @@ export interface SummaryView {
 		unassigned: number;
 		unattributed: { attemptId: string | null; path: string }[];
 	};
+	/** Calls the module gate refused (they never ran), in trace order; absent when there were none. */
+	blocked?: BlockedCall[];
 }
 
 /** Inputs besides the state: the trace it was reduced from, the clock, and the server's control state. */
@@ -1081,6 +1238,57 @@ export function buildPanel(state: RunState, ctx: PanelContext): Panel {
 	return b.build();
 }
 
+type ToolErrorEvent = Extract<TraceEvent, { type: "module_tool_error" }>;
+type PlanningStepEvent = Extract<TraceEvent, { type: "planning_step" }>;
+
+/** A Steps-tab row besides a tool call, before its time is put as `m:ss` (StepView `event`). */
+type RawEvent = Omit<Extract<StepView, { kind: "event" }>, "key" | "t"> & { t: number };
+
+/** One planner answer as a line of its planning's detail: `root.2 “Server” → split into 3`, `invalid: …`. */
+function stepWords(s: PlanningStepEvent): string {
+	const node = [s.path, s.goal ? `“${oneLine(s.goal, 80)}”` : ""].filter(Boolean).join(" ");
+	const what =
+		s.outcome === "leaf"
+			? "a module"
+			: s.outcome === "split"
+				? `split into ${s.children ?? "?"}`
+				: s.outcome === "review"
+					? "reviewed the change"
+					: `${s.outcome === "invalid" ? "invalid answer" : "error"}${s.error ? `: ${s.error}` : ""}`;
+	return node ? `${node} → ${what}` : what;
+}
+
+/** `1,234 tokens · $0.0123` (a planning's detail head). */
+function usageWords(u: ModelUsage): string {
+	return `${u.tokens.total.toLocaleString("en-US")} tokens · ${costWords(u.cost)}`;
+}
+
+/** `1,234 (1,000 in, 234 out, 50 cache read)` (only the cache parts that are non-zero). */
+function tokenWords(u: ModelUsage): string {
+	const n = (k: number) => k.toLocaleString("en-US");
+	const parts = [
+		`${n(u.tokens.input)} in`,
+		`${n(u.tokens.output)} out`,
+		u.tokens.cacheRead ? `${n(u.tokens.cacheRead)} cache read` : "",
+		u.tokens.cacheWrite ? `${n(u.tokens.cacheWrite)} cache write` : "",
+	].filter(Boolean);
+	return `${n(u.tokens.total)} (${parts.join(", ")})`;
+}
+
+/** USD with cents, or with four places below a cent (`$0.04`, `$0.0031`, `$0.00`). */
+function costWords(cost: number): string {
+	return `$${cost.toFixed(cost > 0 && cost < 0.01 ? 4 : 2)}`;
+}
+
+/** A module tool's rejection as a row (`finish_module M2 rejected · No evidence: …`) and its detail's head. */
+function toolErrorWords(e: ToolErrorEvent): { text: string; head: string } {
+	const what = `${e.tool}${e.moduleId ? ` ${e.moduleId}` : ""} rejected`;
+	return {
+		text: `${what} · ${oneLine(e.message, 80)}`,
+		head: `${what}${e.code ? ` · ${TOOL_ERROR_WORDS[e.code] ?? e.code}` : ""}`,
+	};
+}
+
 const VERB: Record<ActType, string> = { read: "Read", write: "Write", edit: "Edit", bash: "Run", test: "Run" };
 const NOW_VERB: Record<ActType, string> = {
 	read: "reading",
@@ -1109,6 +1317,12 @@ class Builder {
 	private readonly repairOf = new Map<string, PlanCause & { kind: "goal_edit" }>();
 	/** The plan is being revised or a redo set up (Panel.revising). */
 	private readonly revising: Revising | undefined;
+	/** Trace position of each note's intervention_delivered (what a note carried into a prompt followed). */
+	private readonly deliveredSeq = new Map<string, number>();
+	/** Every planner run, in trace order (PlanningView). */
+	private readonly plannings: PlanningView[];
+	/** Module tools' rejections that get a row: all but a plan_modules call whose planning row already says it failed. */
+	private readonly toolErrors: ToolErrorEvent[];
 
 	constructor(state: RunState, ctx: PanelContext) {
 		this.state = state;
@@ -1128,6 +1342,213 @@ class Builder {
 		}
 		this.walkInterventions();
 		this.revising = this.revisingNow();
+		this.plannings = this.planningViews();
+		// a plan_modules call whose planning failed or stopped: its planning row says so (one that completed does not,
+		// so a rejection after it, e.g. once the plan was written, keeps its own row)
+		const planned = new Set(state.planning.flatMap((p) => (p.status !== "completed" && p.toolCallId) || []));
+		this.toolErrors = ctx.events.filter(
+			(e): e is ToolErrorEvent =>
+				e.type === "module_tool_error" && !(e.tool === "plan_modules" && planned.has(e.toolCallId)),
+		);
+	}
+
+	// ---- planning -------------------------------------------------------------------------------
+
+	/** Every planner run as a PlanningView, with its answers (the planning_step events between its start and end). */
+	private planningViews(): PlanningView[] {
+		const { state, ctx } = this;
+		if (!state.planning.length) return [];
+		// steps by the seq of their planning_started (planning ids restart with each extension instance)
+		const open = new Map<string, number>();
+		const steps = new Map<number, PlanningStepEvent[]>();
+		for (const e of ctx.events) {
+			if (e.type === "planning_started") {
+				open.set(e.planningId, e.seq);
+				steps.set(e.seq, []);
+			} else if (e.type === "planning_step") {
+				const at = open.get(e.planningId);
+				if (at !== undefined) steps.get(at)?.push(e);
+			} else if (e.type === "planning_ended") open.delete(e.planningId);
+		}
+		return state.planning.map((p) => this.planningView(p, steps.get(p.startSeq) ?? []));
+	}
+
+	private planningView(p: PlanningRun, steps: readonly PlanningStepEvent[]): PlanningView {
+		// a planning the run ended under (or a recorded run whose trace stops mid-planning) never finished
+		const status = p.status === "running" && !this.liveRun ? "aborted" : p.status;
+		const repair = p.kind === "repair";
+		// a repair's planning belongs to the goal change whose repair it ran inside
+		const change = repair ? this.repairChange(p) : undefined;
+		const nodeId = p.nodeId ?? change?.nodeId;
+		const goals = p.checked ? ` · ${plural(p.checked, "goal")} checked` : "";
+		const took = p.endedAt !== undefined ? ` · ${clock(p.endedAt - p.startedAt)}` : "";
+		const error = p.error ? ` · ${oneLine(p.error, 80)}` : "";
+		// `after your change to goal M2`; with the goal unknown (no nodeId, no goal change found), `after your goal change`
+		const after = nodeId !== undefined ? `after your change to ${this.goalWords(nodeId)}` : "after your goal change";
+		const text = repair
+			? status === "running"
+				? `Revising the plan${goals}`
+				: status === "completed"
+					? `Revised the plan ${after}${goals}${took}`
+					: status === "failed"
+						? `Plan revision failed${error}`
+						: `Plan revision stopped${goals}`
+			: status === "running"
+				? `Planning the goal tree${goals}`
+				: status === "completed"
+					? `Planned the goal tree${goals}${took}`
+					: status === "failed"
+						? `Planning failed${error}`
+						: `Planning stopped${goals}`;
+		const mark: Pick<PlanningView, "glyph" | "icon"> =
+			status === "running"
+				? { glyph: "working" }
+				: status === "completed"
+					? { icon: "plan" }
+					: { glyph: status === "failed" ? "failed" : "stopped" };
+		const usage = p.usage ? ` · ${usageWords(p.usage)}` : "";
+		const lines = [
+			...steps.map(stepWords),
+			p.error ? `Error: ${p.error}` : "",
+			p.usage ? `Tokens: ${tokenWords(p.usage)} · cost ${costWords(p.usage.cost)}` : "",
+			p.endedAt !== undefined ? `Took ${clock(p.endedAt - p.startedAt)}` : "",
+		].filter(Boolean);
+		return {
+			planningId: p.planningId,
+			seq: p.startSeq,
+			t: this.rel(p.startedAt),
+			at: p.startedAt,
+			kind: p.kind,
+			...(nodeId !== undefined ? { nodeId } : {}),
+			...(change ? { interventionId: change.interventionId } : {}),
+			status,
+			text,
+			...mark,
+			detail: {
+				head: `${repair ? "plan revision" : "planning"} ${p.planningId} · ${plural(p.calls, "model call")}${usage}`,
+				text: lines.length ? lines.join("\n") : "No planner answers recorded.",
+			},
+		};
+	}
+
+	/**
+	 * The goal change a repair's planning ran inside: the edit_goal recorded before it whose repair had not ended;
+	 * else, from a server that recorded a change only once its repair applied (legacy), the first such change to the
+	 * same goal after it, with no other repair's planning between them. A repair that failed or stopped under that
+	 * recording has none.
+	 */
+	private repairChange(p: PlanningRun): RunState["goalRepairs"][number] | undefined {
+		const { goalRepairs, planning } = this.state;
+		const sameGoal = (nodeId: string) => p.nodeId === undefined || nodeId === p.nodeId;
+		return (
+			goalRepairs.findLast(
+				(r) =>
+					!r.legacy && r.seq < p.startSeq && (r.endSeq === undefined || p.startSeq < r.endSeq) && sameGoal(r.nodeId),
+			) ??
+			goalRepairs.find(
+				(r) =>
+					r.legacy &&
+					r.seq > p.startSeq &&
+					sameGoal(r.nodeId) &&
+					!planning.some((q) => q.kind === "repair" && q.startSeq > p.startSeq && q.startSeq < r.seq),
+			)
+		);
+	}
+
+	/** A planner run or a module tool's rejection as a step of the station it belongs to (the Log row's twin). */
+	private eventStep(seq: number, at: number, owner: SelId): RawEvent | undefined {
+		const planning = this.plannings.find((p) => p.seq === seq);
+		const where = owner === PRE && this.state.firstPlanSeq !== undefined && seq > this.state.firstPlanSeq;
+		if (planning) {
+			return {
+				kind: "event",
+				seq,
+				t: at,
+				...(planning.glyph ? { glyph: planning.glyph } : { icon: planning.icon }),
+				...(planning.status === "running" ? { animate: true } : {}),
+				...(planning.status === "failed" ? { fail: true } : {}),
+				text: planning.text,
+				detail: { ...(planning.glyph ? { glyph: planning.glyph } : { icon: planning.icon }), ...planning.detail },
+				...(where ? { where: this.whereAt(seq) } : {}),
+			};
+		}
+		const error = this.toolErrors.find((e) => e.seq === seq);
+		if (!error) return undefined;
+		const words = toolErrorWords(error);
+		return {
+			kind: "event",
+			seq,
+			t: at,
+			icon: "x",
+			fail: true,
+			text: words.text,
+			detail: { icon: "x", head: words.head, text: error.message },
+			...(where ? { where: this.whereAt(seq) } : {}),
+		};
+	}
+
+	/** The station a module tool's rejection belongs to: the module of its attempt, else the before-plan station. */
+	private toolErrorOwner(e: ToolErrorEvent): SelId {
+		return (e.attemptId ? this.state.attempts[e.attemptId]?.moduleId : undefined) ?? PRE;
+	}
+
+	/** The rows of `owner`'s Steps tab besides actions, narration and notes: planner runs (pre) and rejected module tools. */
+	private eventSteps(owner: SelId, attemptId: string | undefined): RawEvent[] {
+		const out: RawEvent[] = [];
+		if (owner === PRE) {
+			for (const p of this.plannings) {
+				const step = this.eventStep(p.seq, p.at, owner);
+				if (step) out.push(step);
+			}
+		}
+		for (const e of this.toolErrors) {
+			if (this.toolErrorOwner(e) !== owner) continue;
+			// a module's card shows its shown attempt: a rejection inside an earlier one stays in the Log
+			if (owner !== PRE && e.attemptId !== attemptId) continue;
+			const step = this.eventStep(e.seq, e.t, owner);
+			if (step) out.push(step);
+		}
+		return out;
+	}
+
+	// ---- notes ----------------------------------------------------------------------------------
+
+	/**
+	 * Where a note or correction stands (noteDelivery): `queued` while it may still reach the agent (live only), and
+	 * how it was delivered when that is worth saying (carried into a later prompt, with a continue), or why it never
+	 * was. A note steered as usual has neither.
+	 */
+	private delivery(i: Intervention): { queued: boolean; delivery?: NoteDeliveryView } {
+		const fate = noteDelivery(this.state, i);
+		if (!fate || fate.status === "queued") return { queued: !!fate };
+		if (fate.status === "dropped") {
+			const reason = fate.reason ?? "unknown";
+			return { queued: false, delivery: { kind: "dropped", reason, words: DROP_WORDS[reason] } };
+		}
+		if (fate.via === "boundary")
+			return { queued: false, delivery: { kind: "boundary", words: "Delivered when the agent continued" } };
+		if (fate.via !== "prompt") return { queued: false };
+		// carried into the prompt that followed the redo or the goal change before its delivery
+		const at = this.deliveredSeq.get(i.interventionId) ?? Number.POSITIVE_INFINITY;
+		const cause = this.state.interventions
+			.filter(
+				(x) =>
+					(x.kind === "revise" || x.kind === "edit_goal" || !!legacyGoalEdit(x)) &&
+					(this.interventionSeq.get(x.interventionId) ?? Number.POSITIVE_INFINITY) < at,
+			)
+			.at(-1);
+		const causeSeq = cause ? (this.interventionSeq.get(cause.interventionId) ?? -1) : -1;
+		// a repair's planning is a goal change too: a server without edit_goal records none for a repair that failed
+		const repairSeq = this.state.planning.findLast((p) => p.kind === "repair" && p.startSeq < at)?.startSeq ?? -1;
+		const words =
+			repairSeq > causeSeq
+				? "Delivered after the goal change"
+				: !cause
+					? "Delivered with the next prompt"
+					: cause.kind === "revise"
+						? "Delivered with the redo prompt"
+						: "Delivered after the goal change";
+		return { queued: false, delivery: { kind: "carried", words } };
 	}
 
 	/**
@@ -1208,7 +1629,10 @@ class Builder {
 			if (event.type === "intervention") {
 				this.interventionSeq.set(event.intervention.interventionId, event.seq);
 				pending.set(event.intervention.interventionId, event.seq);
-			} else if (event.type === "intervention_delivered") pending.set(event.interventionId, event.seq);
+			} else if (event.type === "intervention_delivered") {
+				pending.set(event.interventionId, event.seq);
+				this.deliveredSeq.set(event.interventionId, event.seq);
+			}
 		}
 		for (const intervention of this.state.interventions) {
 			if (intervention.kind !== "note" && intervention.kind !== "correct") continue;
@@ -1254,8 +1678,11 @@ class Builder {
 		const owner = action.attemptId ? state.attempts[action.attemptId] : undefined;
 		const cut = owner?.status === "invalidated" || owner?.status === "abandoned";
 		const forGoal = owner?.invalidatedBy === "goal_edit" || owner?.closedBy === "goal_revision";
-		const live = !done && this.liveRun && !cut;
-		const stopped = !done && (!this.liveRun || cut);
+		// a call the module gate refused never runs: never running, and nothing a stop cut short (the extension
+		// writes `blocked` at action_started, a moment before the gate's text arrives as its result)
+		const blocked = action.blocked;
+		const live = !done && this.liveRun && !cut && !blocked;
+		const stopped = !done && (!this.liveRun || cut) && !blocked;
 		const path = actionPath(state, action);
 		const args = action.args;
 		const command = typeof args.command === "string" ? args.command : undefined;
@@ -1334,8 +1761,10 @@ class Builder {
 			}
 		}
 
+		// a call the module gate refused never ran: why, then the gate's text the agent got back
 		let out: CodeLine[];
-		if (type === "read") out = textLines(action.resultPreview);
+		if (blocked) out = [["h", `  not run: ${BLOCK_WORDS[blocked]}`], ...textLines(action.resultPreview)];
+		else if (type === "read") out = textLines(action.resultPreview);
 		else if (type === "write" || type === "edit") out = action.isError ? textLines(action.resultPreview) : [];
 		else out = outputLines(action.resultPreview, cmd ?? target);
 		if (live && type !== "read") out = [...out, ["h", "  running …"]];
@@ -1356,7 +1785,7 @@ class Builder {
 			target,
 			cmd,
 			path,
-			lines: type === "read" && done ? lineCount(action.resultPreview) : undefined,
+			lines: type === "read" && done && !blocked ? lineCount(action.resultPreview) : undefined,
 			add,
 			del,
 			diff: capLines(diff),
@@ -1365,7 +1794,8 @@ class Builder {
 			fail: (action.test?.failed ?? 0) + (action.test?.errors ?? 0),
 			live,
 			stopped,
-			exit: !test && done && action.isError === true,
+			exit: !blocked && !test && done && action.isError === true,
+			...(blocked ? { blocked } : {}),
 			call,
 			flags: this.flags.filter((f) => f.actionId === action.actionId && f.rule !== "unverified"),
 		};
@@ -1395,7 +1825,7 @@ class Builder {
 	}
 
 	private tests(actions: ActView[]): TestsView | null {
-		const latest = actions.filter((a) => a.type === "test").at(-1);
+		const latest = actions.filter((a) => a.type === "test" && !a.blocked).at(-1);
 		if (!latest) return null;
 		return { pass: latest.pass, fail: latest.fail, live: latest.live, stopped: latest.stopped, act: latest };
 	}
@@ -1419,28 +1849,34 @@ class Builder {
 					what: "note" | "correct";
 					text: string;
 					queued: boolean;
+					delivery?: NoteDeliveryView;
 					id: string;
 					attemptN?: number;
 					attemptCause?: "goal_edit";
-			  };
+			  }
+			| RawEvent;
+		const shown = this.state.modules[owner] ? this.shownAttempt(owner)?.attemptId : undefined;
 		const raw: Raw[] = [
 			...actions.map((act): Raw => ({ kind: "act", seq: act.seq, act })),
 			...narration.map((n): Raw => ({ kind: "say", seq: n.seq, t: n.t, text: n.text, where: n.where })),
+			// planner runs (pre) and module tools' rejections: the Log's rows, here too
+			...this.eventSteps(owner, shown),
 		];
-		const shown = this.state.modules[owner] ? this.shownAttempt(owner)?.attemptId : undefined;
 		for (const i of this.state.interventions) {
 			if (i.kind !== "note" && i.kind !== "correct") continue;
 			const target = this.noteTarget.get(i.interventionId);
 			if (!target || target.moduleId !== owner) continue;
 			// what reached an attempt a redo replaced stays reviewable here, marked with that attempt
 			const replaced = target.attemptId && shown && target.attemptId !== shown ? target.attemptId : undefined;
+			const { queued, delivery } = this.delivery(i);
 			raw.push({
 				kind: "you",
 				seq: this.interventionSeq.get(i.interventionId) ?? 0,
 				t: i.at,
 				what: i.kind,
 				text: i.note ?? "",
-				queued: i.deliveredAt === undefined,
+				queued,
+				...(delivery ? { delivery } : {}),
 				id: i.interventionId,
 				attemptN: replaced ? this.state.attempts[replaced]?.n : undefined,
 				...(replaced && this.keptByGoalEdit(this.state.attempts[replaced])
@@ -1452,9 +1888,9 @@ class Builder {
 		const out: StepView[] = [];
 		for (let i = 0; i < raw.length; i++) {
 			const r = raw[i] as Raw;
-			// runs of 2+ finished, successful reads fold; a failed, running or cut-off read stays its own row
+			// runs of 2+ finished, successful reads fold; a failed, running, cut-off or refused read stays its own row
 			const foldable = (x: Raw) =>
-				x.kind === "act" && x.act.type === "read" && !x.act.exit && !x.act.live && !x.act.stopped;
+				x.kind === "act" && x.act.type === "read" && !x.act.exit && !x.act.live && !x.act.stopped && !x.act.blocked;
 			if (foldable(r)) {
 				let j = i;
 				const items: ActView[] = [];
@@ -1471,6 +1907,7 @@ class Builder {
 				}
 			}
 			if (r.kind === "act") out.push({ kind: "act", key: `${owner}:${r.act.id}`, seq: r.seq, t: r.act.t, act: r.act });
+			else if (r.kind === "event") out.push({ ...r, key: `${owner}:ev:${r.seq}`, t: this.rel(r.t) });
 			else if (r.kind === "say")
 				out.push({
 					kind: "say",
@@ -1489,6 +1926,7 @@ class Builder {
 					what: r.what,
 					text: r.text,
 					queued: r.queued,
+					...(r.delivery ? { delivery: r.delivery } : {}),
 					interventionId: r.id,
 					...(r.attemptN ? { attemptN: r.attemptN } : {}),
 					...(r.attemptN && r.attemptCause ? { attemptCause: r.attemptCause } : {}),
@@ -1550,7 +1988,9 @@ class Builder {
 		);
 		const files = attempt ? this.files(attempt) : [];
 		const looked: string[] = [];
-		for (const a of actions) if (a.type === "read" && a.path && !looked.includes(a.path)) looked.push(a.path);
+		// a read the gate refused looked at nothing
+		for (const a of actions)
+			if (a.type === "read" && !a.blocked && a.path && !looked.includes(a.path)) looked.push(a.path);
 		const crit = criteria(state, id).map((c) => ({ text: c.text, st: c.status }));
 		const end = attempt?.endedAt;
 		const durEnd = end ?? (attempt ? this.endTime : undefined);
@@ -1636,26 +2076,34 @@ class Builder {
 		const state = this.state;
 		const firstPlanSeq = state.firstPlanSeq ?? Number.POSITIVE_INFINITY;
 		const actions = actionsOf(state, null).map((a) => this.act(a));
-		const outside = actions.some((a) => a.seq > firstPlanSeq);
-		if (outside) for (const a of actions) a.where = a.seq < firstPlanSeq ? "before plan" : this.whereAt(a.seq);
+		// work outside modules after the plan; a call the gate refused there did not run, so it is none (T5)
+		const outside = actions.some((a) => a.seq > firstPlanSeq && !a.blocked);
+		// where each call happened, once any came after the plan (a refused one too: its step says where)
+		if (actions.some((a) => a.seq > firstPlanSeq))
+			for (const a of actions) a.where = a.seq < firstPlanSeq ? "before plan" : this.whereAt(a.seq);
 		// unassigned narration after the plan (between modules, the final report, acknowledgments) belongs
 		// here too, tagged with where it happened as unassigned actions are
 		const narration = state.narration
 			.filter((n) => n.attemptId === null)
 			.map((n) => (n.seq > firstPlanSeq ? { ...n, where: this.whereAt(n.seq) } : n));
 		const flags = this.flags.filter((f) => !f.moduleId);
-		const reads = actions.filter((a) => a.type === "read");
+		// what it read and ran: the calls that ran (a refused call is counted apart)
+		const ran = actions.filter((a) => !a.blocked);
+		const blocked = actions.length - ran.length;
+		const reads = ran.filter((a) => a.type === "read");
 		const looked: string[] = [];
 		for (const a of reads) if (a.path && !looked.includes(a.path)) looked.push(a.path);
-		const commands = actions.filter((a) => a.type === "bash" || a.type === "test");
+		const commands = ran.filter((a) => a.type === "bash" || a.type === "test");
 		const planAt = state.firstPlanSeq !== undefined ? this.ctx.events[state.firstPlanSeq]?.t : undefined;
 		const tipParts = [
 			looked.length ? `read ${looked.join(", ")}` : "",
 			commands.length ? `ran ${[...new Set(commands.map((c) => c.target))].join(", ")}` : "",
+			blocked ? `${plural(blocked, "call")} blocked (not run)` : "",
 		].filter(Boolean);
 		const descParts = [
 			reads.length ? `Read ${plural(looked.length, "file")}` : "",
 			commands.length ? `ran ${plural(commands.length, "command")}` : "",
+			blocked ? `${blocked} blocked` : "",
 		].filter(Boolean);
 		const title = outside ? "Outside modules" : "Before plan";
 		const files = this.files(null);
@@ -1692,6 +2140,7 @@ class Builder {
 			desc: desc.charAt(0).toUpperCase() + desc.slice(1),
 			tip: tipParts.length ? `${title}: ${tipParts.join(" · ")}` : title,
 			span: outside ? undefined : `0:00–${planAt !== undefined ? this.rel(planAt) : this.rel(this.endTime)}`,
+			...(this.plannings.length ? { planning: this.plannings } : {}),
 		};
 	}
 
@@ -1930,10 +2379,24 @@ class Builder {
 			}
 		}
 
+		// a planner run in progress: the goal tree being built (before the plan, or a re-plan between modules or inside
+		// one: plan_modules takes no module), or a goal repair's revision; no action runs meanwhile
+		const run = kind === "starting" || kind === "working" || kind === "revising" ? activePlanning(state) : undefined;
+		const planning: NowPlanning | undefined = run
+			? {
+					kind: run.kind,
+					...(run.nodeId !== undefined ? { nodeId: run.nodeId } : {}),
+					checked: run.checked,
+					pending: run.pending,
+					since: run.startedAt,
+					clock: clock(ctx.now - run.startedAt),
+				}
+			: undefined;
+
 		const current = currentAction(state);
 		const actView = current ? this.act(current) : undefined;
 		const action: NowAction | undefined =
-			actView && this.liveRun
+			actView && this.liveRun && !planning
 				? {
 						id: actView.id,
 						type: actView.type,
@@ -1993,6 +2456,7 @@ class Builder {
 			incomplete: kind === "error" && isIncompletePlan(state) ? { next: state.endNext } : undefined,
 			detail: this.liveRun ? undefined : state.endDetail,
 			...(kind === "revising" && revising ? { revising } : {}),
+			...(planning ? { planning } : {}),
 		};
 	}
 
@@ -2271,8 +2735,11 @@ class Builder {
 						t,
 						mod: act.moduleId ?? PRE,
 						type: act.type === "write" ? "edit" : act.type,
-						icon: ACT_ICON[act.type],
-						text: `${VERB[act.type]} ${act.target}${act.live ? " · running" : act.stopped ? " · stopped" : ""}`,
+						// a call the module gate refused never ran: not a failure, and nothing it did
+						icon: act.blocked ? "x" : ACT_ICON[act.type],
+						text: act.blocked
+							? `Blocked · ${VERB[act.type]} ${act.target} (not run)`
+							: `${VERB[act.type]} ${act.target}${act.live ? " · running" : act.stopped ? " · stopped" : ""}`,
 						detail: { kind: "act", act },
 						act,
 						moduleId: act.moduleId ?? undefined,
@@ -2352,13 +2819,15 @@ class Builder {
 						// your goal change (an older server recorded it only after the repair applied, as an edit_instructions)
 						const revising = change.outcome === "pending" && this.liveRun;
 						const what = change.root ? "Request" : `Goal ${change.nodeId}`;
+						// the repair's planner runs: no row of their own, their steps and cost go in this row's detail (X6)
+						const planning = this.plannings.filter((p) => p.interventionId === change.interventionId);
 						row({
 							...base,
 							mod: "plan",
 							type: "user",
 							icon: "target",
 							text: `${what} changed · by you${revising ? " · revising…" : ""}`,
-							detail: { kind: "goal", change },
+							detail: { kind: "goal", change, ...(planning.length ? { planning } : {}) },
 							mods: changeMods(change),
 						});
 					} else if (i.kind === "pause") {
@@ -2372,15 +2841,19 @@ class Builder {
 						row({ ...base, mod: "run", type: "user", icon: "pausestop", text: "Pause removed" });
 					} else if (i.kind === "note" || i.kind === "correct") {
 						const correct = i.kind === "correct" && !!i.moduleId;
+						// where it stands (noteDelivery): queued only while live; carried, or never delivered and why
+						const { queued, delivery } = this.delivery(i);
+						const head = queued ? "by you · queued" : delivery ? `by you · ${delivery.words}` : "by you";
 						row({
 							...base,
 							mod: correct ? (i.moduleId as string) : "run",
 							type: "user",
 							icon: "note",
 							text: correct ? `Correction for ${i.moduleId} · by you` : "Note to agent · by you",
-							detail: { kind: "text", icon: "user", head: "by you", text: i.note ?? "" },
+							detail: { kind: "text", icon: "user", head, text: i.note ?? "" },
 							moduleId: i.moduleId,
-							queued: i.deliveredAt === undefined,
+							queued,
+							...(delivery ? { delivery } : {}),
 						});
 					} else if (i.kind === "revise") {
 						row({
@@ -2444,23 +2917,86 @@ class Builder {
 					}
 					break;
 				}
+				case "planning_started": {
+					// one row per goal-tree planning (a repair's planning goes into its goal-change row, X6); a repair's
+					// with no goal change recorded (an older server records none for a repair that failed or stopped,
+					// and the change only after it applied) has its own once it ended without one, so the Log lists every
+					// planner run the card does (while it runs, or right after it completed in a live run, its change may
+					// still come: no row that would vanish)
+					const planning = this.plannings.find((p) => p.seq === seq);
+					if (!planning) break;
+					if (planning.kind !== "plan") {
+						const endedAlone =
+							planning.status === "failed" ||
+							planning.status === "aborted" ||
+							(planning.status === "completed" && !this.liveRun);
+						if (planning.interventionId !== undefined || !endedAlone) break;
+					}
+					row({
+						id: `planning:${planning.planningId}`,
+						seq,
+						t,
+						mod: "plan",
+						type: "plan",
+						...(planning.glyph ? { glyph: planning.glyph } : { icon: planning.icon ?? "plan" }),
+						text: planning.text,
+						detail: {
+							kind: "text",
+							...(planning.glyph ? { glyph: planning.glyph } : { icon: planning.icon ?? "plan" }),
+							...planning.detail,
+						},
+						// the before-plan station lists it too: its filter keeps the row
+						mods: [PRE],
+					});
+					break;
+				}
+				case "module_tool_error": {
+					const error = this.toolErrors.find((e) => e.seq === seq);
+					if (!error) break;
+					const words = toolErrorWords(error);
+					const owner = this.toolErrorOwner(error);
+					row({
+						id: `te:${seq}`,
+						seq,
+						t,
+						mod: owner,
+						type: error.tool === "plan_modules" ? "plan" : "module",
+						icon: "x",
+						text: words.text,
+						detail: { kind: "text", icon: "x", head: words.head, text: error.message },
+						...(owner !== PRE ? { moduleId: owner, attemptId: error.attemptId } : {}),
+					});
+					break;
+				}
 				case "audit": {
 					const r = event.report;
-					// the same count the Modules view's summary shows: exploring before the plan is expected
+					// the same count the Modules view's summary shows: exploring before the plan is expected, and a call
+					// the module gate refused did not run (T5)
 					const outside = this.outsideAfterPlan();
-					const beforePlan = r.unassignedActions - outside;
+					const calls = state.actionOrder.flatMap((id) => {
+						const a = state.actions[id];
+						return a && isBlocked(a) && (state.actionSeq[id] ?? Number.POSITIVE_INFINITY) < seq ? [a] : [];
+					});
+					const blocked = calls.length;
+					// an older server counted refused calls as actions (no blockedActions): take them out of its counts
+					const legacy = r.blockedActions === undefined;
+					const unassignedBlocked = calls.filter((a) => a.attemptId === null).length;
+					const assigned = Math.max(0, r.assignedActions - (legacy ? blocked - unassignedBlocked : 0));
+					const beforePlan = Math.max(0, r.unassignedActions - outside - (legacy ? unassignedBlocked : 0));
 					const parts = [
 						outside ? `${outside} outside modules` : "",
+						blocked ? `${blocked} blocked` : "",
 						r.unattributedChanges.length ? `${plural(r.unattributedChanges.length, "unattributed change")}` : "",
 						r.missingActions.length ? `${r.missingActions.length} missing` : "",
 					].filter(Boolean);
 					const lines = [
-						`${r.assignedActions} actions in modules, ${outside} outside modules${beforePlan > 0 ? `, ${beforePlan} before plan` : ""}`,
+						`${assigned} actions in modules, ${outside} outside modules${beforePlan > 0 ? `, ${beforePlan} before plan` : ""}`,
+						blocked ? `${plural(blocked, "call")} blocked by the module gate (not run)` : "",
 						...r.unattributedChanges.map(
 							(c) => `changed by a command: ${c.path}${c.attemptId ? ` (${c.attemptId})` : ""}`,
 						),
 						...r.missingActions.map((m) => `missing from the trace: ${m}`),
-					];
+					].filter(Boolean);
 					row({
 						id: "audit",
 						seq,
@@ -2557,11 +3093,15 @@ class Builder {
 		return { nodeId, root: tree ? tree.id === nodeId : nodeId === "root" };
 	}
 
-	/** Unassigned actions after the first plan (none when there is no plan: all of it is before the plan). */
+	/**
+	 * Unassigned actions after the first plan (none when there is no plan: all of it is before the plan), not
+	 * counting calls the module gate refused (they did not run).
+	 */
 	private outsideAfterPlan(): number {
 		const first = this.state.firstPlanSeq;
 		if (first === undefined) return 0;
-		return actionsOf(this.state, null).filter((a) => (this.state.actionSeq[a.actionId] ?? -1) > first).length;
+		return actionsOf(this.state, null).filter((a) => !isBlocked(a) && (this.state.actionSeq[a.actionId] ?? -1) > first)
+			.length;
 	}
 
 	private beforeNext(starts: TraceEvent[], seq: number): string {
@@ -2693,6 +3233,23 @@ class Builder {
 		].filter(Boolean);
 		const declared: [ModuleId, ModuleId][] = [];
 		for (const id of ids) for (const d of byId[id]?.deps ?? []) declared.push([d, id]);
+		// calls the module gate refused (they never ran): the audit's own count, apart from the actions
+		const blocked = state.actionOrder.flatMap((id): BlockedCall[] => {
+			const action = state.actions[id];
+			if (!action?.blocked) return [];
+			const act = this.act(action);
+			return [
+				{
+					id,
+					t: act.t,
+					moduleId: act.moduleId,
+					tool: action.tool,
+					target: act.target,
+					kind: action.blocked,
+					why: BLOCK_WORDS[action.blocked],
+				},
+			];
+		});
 		return {
 			status: state.status,
 			runClock,
@@ -2722,6 +3279,7 @@ class Builder {
 						})),
 					}
 				: undefined,
+			...(blocked.length ? { blocked } : {}),
 		};
 	}
 
@@ -2932,6 +3490,8 @@ class Builder {
 				}
 				const at = where.get(i.interventionId);
 				const note = i.note?.trim();
+				// a note or correction: never delivered (and why), or carried into a later prompt (noteDelivery)
+				const { delivery } = this.delivery(i);
 				return {
 					id: i.interventionId,
 					kind: i.kind,
@@ -2940,7 +3500,9 @@ class Builder {
 					what: at ? `${WHAT[i.kind]} ${at}` : WHAT[i.kind],
 					...(note ? { note } : {}),
 					t: this.rel(i.at),
-					undelivered: (i.kind === "note" || i.kind === "correct") && i.deliveredAt === undefined,
+					undelivered: delivery?.kind === "dropped",
+					...(delivery?.kind === "dropped" ? { undeliveredWhy: delivery.words } : {}),
+					...(delivery ? { delivery } : {}),
 				};
 			});
 	}
@@ -2984,8 +3546,9 @@ export function evidenceText(m: Pick<ModView, "tests" | "files" | "status" | "ac
 	const del = m.files.reduce((n, f) => n + f.del, 0);
 	const d = `+${add} −${del} lines`;
 	if (m.status === "working") {
-		const read = m.actions.filter((a) => a.type === "read").length;
-		const edit = m.actions.filter((a) => a.type === "edit" || a.type === "write").length;
+		const ran = m.actions.filter((a) => !a.blocked);
+		const read = ran.filter((a) => a.type === "read").length;
+		const edit = ran.filter((a) => a.type === "edit" || a.type === "write").length;
 		return `running ${m.dur ?? "0:00"} · ${read} read, ${edit} edit, ${d} · ${t} so far, still running`;
 	}
 	return `${d} · ${t}`;

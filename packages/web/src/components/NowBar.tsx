@@ -7,7 +7,9 @@
  * Controls exist only while the agent can still act on them (panel.live): a finished run, a
  * recorded run and a scrubbed-back replay show the same bar without them. While the plan is revised after
  * a goal change (or a redo is set up), the bar says so with how long it has taken, and offers Stop only:
- * the server takes nothing else until it is done (web-live-gaps T3). The Stop confirmation is
+ * the server takes nothing else until it is done (web-live-gaps T3). While the planner builds the goal tree
+ * (plan_modules, also a re-plan inside a module), the title says how many goals it has checked and the clock how
+ * long it has taken; no action runs meanwhile (protocol-plumbing §7.2). The Stop confirmation is
  * modal (the mockup's applyModal: #main and everything else in the bar inert, Tab trapped by
  * ui.keydown, Esc closes); the note and flags popovers are not, and close when focus leaves them.
  */
@@ -19,8 +21,10 @@ import {
 	type GlyphStatus,
 	INCOMPLETE_RUN,
 	type ModView,
+	type NowPlanning,
 	type NowView,
 	type Panel,
+	planningCount,
 	type Revising,
 	shownLabel,
 	shownStatus,
@@ -56,11 +60,12 @@ export function NowBar({ panel, ui }: NowBarProps) {
 		nowRef,
 		waiting
 			? `waiting:${now.decision?.after ?? ""}:${now.decision?.next ?? ""}`
-			: `${now.kind}:${now.module?.id ?? ""}`,
+			: `${now.kind}:${now.module?.id ?? ""}:${now.planning?.kind ?? ""}`,
 	);
 
 	/* a popover whose trigger went away (run ended, flags cleared by a redo, the note button while revising) closes */
 	const revising = now.kind === "revising";
+	const tree = treePlanning(now);
 	const orphan =
 		(pop === "flags" && now.flags.length === 0) ||
 		((pop === "note" || pop === "stop") && !live) ||
@@ -183,6 +188,13 @@ export function NowBar({ panel, ui }: NowBarProps) {
 						<span className="mono">{now.revising.clock}</span>
 					</span>
 				) : null}
+				{/* planning the goal tree: how long it has taken, in the same place (no action runs meanwhile) */}
+				{tree ? (
+					<span className="pill" {...tipImg(`Planning for ${tree.clock}`)}>
+						<Icon name="clock" size={14} />
+						<span className="mono">{tree.clock}</span>
+					</span>
+				) : null}
 				{now.kind === "error" && now.incomplete ? (
 					<IncompletePill now={now} />
 				) : now.kind === "error" && now.error ? (
@@ -297,19 +309,27 @@ function stateGlyph(now: NowView): GlyphStatus {
 }
 
 /**
- * `Working on M3 · title` / `Revising the plan · after your change to M2` / `Setting up the redo from M2` /
- * `Stopped in M3 · title` / `Stopped before M4 · title` / `Ended in M3 · title` (an incomplete plan) / `Finished`.
+ * `Working on M3 · title` / `Planning the goal tree · 12 checked, 5 waiting` / `Revising the plan · after your
+ * change to M2 · 4 checked` / `Setting up the redo from M2` / `Stopped in M3 · title` / `Stopped before M4 · title` /
+ * `Ended in M3 · title` (an incomplete plan) / `Finished`.
  */
 function NowTitle({ panel }: { panel: Panel }) {
 	const now = panel.now;
 	const m = now.module;
 	switch (now.kind) {
-		case "working":
+		case "working": {
+			/* the agent re-plans inside a module (plan_modules takes none): the planner is what runs now */
+			const tree = treePlanning(now);
+			if (tree) return <PlanningTitle planning={tree} />;
 			return m ? <ModTitle lead="Working on" mod={m} /> : <span className="k">Working</span>;
+		}
 		case "revising":
-			return <RevisingTitle revising={now.revising} />;
-		case "starting":
+			return <RevisingTitle revising={now.revising} planning={now.planning} />;
+		case "starting": {
 			if (panel.status === "idle") return "Starting";
+			/* the planner is building the goal tree (plan_modules): how far it got */
+			const tree = treePlanning(now);
+			if (tree) return <PlanningTitle planning={tree} />;
 			/* before the plan the agent is at the before-plan station; between modules no module is active */
 			return panel.plan ? (
 				<span className="k">Working</span>
@@ -318,6 +338,7 @@ function NowTitle({ panel }: { panel: Panel }) {
 					<span className="k">Working</span> <span className="k">·</span> {panel.pre.title}
 				</>
 			);
+		}
 		case "stopped":
 			return m && now.stoppedWhere ? (
 				<ModTitle lead={now.stoppedWhere === "in" ? "Stopped in" : "Stopped before"} mod={m} />
@@ -343,8 +364,37 @@ function NowTitle({ panel }: { panel: Panel }) {
 	}
 }
 
-/** What the run is busy with: the plan revised after your goal change (which one, when known), or a redo set up. */
-function RevisingTitle({ revising }: { revising: Revising | undefined }) {
+/**
+ * The goal tree plan_modules is building, while it runs (before the plan, between modules or inside one); a goal
+ * repair's planning is part of the revising state instead.
+ */
+function treePlanning(now: NowView): NowPlanning | undefined {
+	return now.planning?.kind === "plan" && (now.kind === "starting" || now.kind === "working")
+		? now.planning
+		: undefined;
+}
+
+/** `Planning the goal tree · 12 checked, 5 waiting` (the count once the planner has answered). */
+function PlanningTitle({ planning }: { planning: NowPlanning }) {
+	const count = planningCount(planning);
+	return (
+		<>
+			<span className="k">Planning the goal tree</span>
+			{count ? (
+				<>
+					{" "}
+					<span className="k">·</span> {count}
+				</>
+			) : null}
+		</>
+	);
+}
+
+/**
+ * What the run is busy with: the plan revised after your goal change (which one, when known; and how many goals
+ * its planner has checked, X6), or a redo set up.
+ */
+function RevisingTitle({ revising, planning }: { revising: Revising | undefined; planning?: NowPlanning }) {
 	if (revising?.what === "redo") {
 		return revising.moduleId ? (
 			<>
@@ -363,9 +413,16 @@ function RevisingTitle({ revising }: { revising: Revising | undefined }) {
 	) : (
 		"after your goal change"
 	);
+	const count = planning?.kind === "repair" ? planningCount({ checked: planning.checked, pending: 0 }) : "";
 	return (
 		<>
 			<span className="k">Revising the plan</span> <span className="k">·</span> {after}
+			{count ? (
+				<>
+					{" "}
+					<span className="k">·</span> {count}
+				</>
+			) : null}
 		</>
 	);
 }
@@ -817,7 +874,8 @@ function useFocusClose(
  */
 function useAnnounceState(panel: Panel): void {
 	const now = panel.now;
-	const key = `${now.kind}|${now.module?.id ?? ""}|${now.decision?.boundaryId ?? ""}`;
+	// the planning only where it changes the message (the goal tree's); a repair's does not change "Revising…"
+	const key = `${now.kind}|${now.module?.id ?? ""}|${now.decision?.boundaryId ?? ""}|${treePlanning(now) ? "plan" : ""}`;
 	const last = useRef<string | null>(null);
 	const message = stateMessage(panel);
 	const text = message?.text;
@@ -841,6 +899,7 @@ function stateMessage(panel: Panel): { text: string; assertive: boolean } | unde
 		const tip = d.what.tip.replace(/\.$/, "");
 		return { text: `Decision needed. The agent is waiting ${where}. ${tip}.`, assertive: true };
 	}
+	if (treePlanning(now)) return { text: "Planning the goal tree.", assertive: false };
 	if (now.kind === "working" && now.module) {
 		return { text: `Agent working on ${now.module.id}, ${now.module.title}.`, assertive: false };
 	}
