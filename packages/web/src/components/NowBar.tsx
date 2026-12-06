@@ -15,6 +15,7 @@ import { plural } from "../model/format.ts";
 import {
 	type Flag,
 	type GlyphStatus,
+	INCOMPLETE_RUN,
 	type ModView,
 	type NowView,
 	type Panel,
@@ -168,10 +169,19 @@ export function NowBar({ panel, ui }: NowBarProps) {
 						<span className="mono">{now.action.object}</span>
 					</span>
 				) : null}
-				{now.kind === "error" && now.error ? (
+				{now.kind === "error" && now.incomplete ? (
+					<IncompletePill now={now} />
+				) : now.kind === "error" && now.error ? (
 					<span className="pill" {...tipImg(`Error: ${now.error}`)}>
 						<Icon name="x" size={14} />
 						<span>{firstWords(now.error)}</span>
+					</span>
+				) : null}
+				{now.detail && (now.kind === "stopped" || now.kind === "error" || now.kind === "finished") ? (
+					/* the host's words for why the run ended: short ones whole, a long one cut (all of it in the tip) */
+					<span className="pill" {...tipImg(now.detail)}>
+						<Icon name="stop" size={14} />
+						<span>{firstWords(now.detail)}</span>
 					</span>
 				) : null}
 				{prog}
@@ -266,7 +276,10 @@ function stateGlyph(now: NowView): GlyphStatus {
 	}
 }
 
-/** `Working on M3 · title` / `Stopped in M3 · title` / `Stopped before M4 · title` / `Finished`. */
+/**
+ * `Working on M3 · title` / `Stopped in M3 · title` / `Stopped before M4 · title` / `Ended in M3 · title`
+ * (an incomplete plan) / `Finished`.
+ */
 function NowTitle({ panel }: { panel: Panel }) {
 	const now = panel.now;
 	const m = now.module;
@@ -290,6 +303,14 @@ function NowTitle({ panel }: { panel: Panel }) {
 				"Stopped"
 			);
 		case "error":
+			/* the agent ended its turn with planned modules unfinished: it ended, nothing failed */
+			if (now.incomplete) {
+				return m && now.stoppedWhere ? (
+					<ModTitle lead={now.stoppedWhere === "in" ? "Ended in" : "Ended before"} mod={m} />
+				) : (
+					"Ended before the plan was finished"
+				);
+			}
 			return m && now.stoppedWhere ? (
 				<ModTitle lead={now.stoppedWhere === "in" ? "Error in" : "Error before"} mod={m} />
 			) : (
@@ -308,6 +329,29 @@ function ModTitle({ lead, mod }: { lead: string; mod: ModView }) {
 	);
 }
 
+/**
+ * An incomplete plan's pill: `Plan not finished · next M2.3`, whole (the module id is the point); the tooltip
+ * has the full error.
+ */
+function IncompletePill({ now }: { now: NowView }) {
+	const next = now.incomplete?.next;
+	const label = `Plan not finished${next ? `, next unfinished module ${next}` : ""}`;
+	return (
+		<span className="pill" {...tipImg(label, now.error ? `Error: ${now.error}` : label)}>
+			<Icon name="plan" size={14} />
+			<span>
+				Plan not finished
+				{next ? (
+					<>
+						{" · next "}
+						<span className="mono">{next}</span>
+					</>
+				) : null}
+			</span>
+		</span>
+	);
+}
+
 /** The first line of an error message, short enough for the bar (the tooltip has all of it). */
 function firstWords(text: string): string {
 	const line = text.split("\n")[0]?.trim() ?? "";
@@ -320,7 +364,10 @@ function Progress({ panel, ui }: PieceProps) {
 	if (!now.progress.length) return null;
 	const k = redoTarget(ui.s);
 	const shown = now.progress.map((p) => ({ id: p.id, real: p.status, st: shownStatus(panel, k, p.id) }));
-	const label = `Progress: ${shown.map((p) => `${p.id} ${shownLabel(p.real, p.st)}`).join("; ")}`;
+	// a module's own words for its status (a module the agent left open is not "Done"), unless a redo preview shows it
+	const words = (p: (typeof shown)[number]) =>
+		p.st === p.real ? (panel.byId[p.id]?.statusLabel ?? shownLabel(p.real, p.st)) : shownLabel(p.real, p.st);
+	const label = `Progress: ${shown.map((p) => `${p.id} ${words(p)}`).join("; ")}`;
 	const next = now.kind === "working" ? now.next : undefined;
 	return (
 		<div className="prog">
@@ -735,6 +782,10 @@ function stateMessage(panel: Panel): { text: string; assertive: boolean } | unde
 	if (now.kind === "finished") {
 		const n = now.flags.length;
 		return { text: n ? `Run finished. ${plural(n, "flag")}.` : "Run finished.", assertive: false };
+	}
+	if (now.kind === "error" && now.incomplete) {
+		const next = now.incomplete.next;
+		return { text: `${INCOMPLETE_RUN}${next ? `, next ${next}` : ""}.`, assertive: false };
 	}
 	if (now.kind === "error") return { text: "Run ended with an error.", assertive: false };
 	return undefined;

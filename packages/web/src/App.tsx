@@ -30,7 +30,7 @@
 
 import { isLive, reduceTrace } from "@vcm/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRun } from "./api.ts";
+import { useBenchmark, useRun } from "./api.ts";
 import { Harness, type ReplayControl } from "./components/Harness.tsx";
 import { Home } from "./components/Home.tsx";
 import { LogView } from "./components/LogView.tsx";
@@ -226,6 +226,8 @@ interface RunPanelProps {
 
 function RunPanel({ runId, initialView, initialT, study, probe, log: logSetup, onBack }: RunPanelProps) {
 	const connection = useRun(runId);
+	// a benchmark trial's instance and verifier result (the summary's first outcome part)
+	const benchmark = useBenchmark(runId);
 	const events = useMemo(() => connection.events.filter(Boolean), [connection.events]);
 	const [studyLog] = useState(() => (logSetup && "setup" in logSetup ? new StudyLog(logSetup.setup) : undefined));
 	// the timers read the newest events without restarting each time a live event arrives
@@ -271,8 +273,8 @@ function RunPanel({ runId, initialView, initialT, study, probe, log: logSetup, o
 	const now = following ? Math.max(tick, lastT ?? 0) : (lastT ?? tick);
 
 	const panel = useMemo(
-		() => buildPanel(state, { events: shown, now, control: connection.control, replaying }),
-		[state, shown, now, connection.control, replaying],
+		() => buildPanel(state, { events: shown, now, control: connection.control, replaying, benchmark }),
+		[state, shown, now, connection.control, replaying, benchmark],
 	);
 	const controls = useControls(replaying ? undefined : runId, connection, state.pendingBoundary?.boundaryId);
 	const ui = useUi(panel, controls, { view: initialView, theme: shownTheme() });

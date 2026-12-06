@@ -1,6 +1,6 @@
 /**
- * Talking to the server: REST for tasks/runs/info and starting runs, one WebSocket per open run
- * for its trace and control state (packages/server/src/main.ts, app.ts).
+ * Talking to the server: REST for tasks/runs/info, one run's summary and starting runs, one WebSocket per
+ * open run for its trace and control state (packages/server/src/main.ts, app.ts).
  *
  * A server started with VCM_TOKEN needs its token on every request: open the panel once with
  * `?token=<token>`. The token is kept for the tab (sessionStorage) and taken out of the address, then
@@ -10,6 +10,7 @@
 
 import type {
 	ApiErrorCode,
+	BenchmarkInfo,
 	ClientMessage,
 	RunControlState,
 	RunSummary,
@@ -115,6 +116,8 @@ export const api = {
 	tasks: () => getJson<TaskSummary[]>("/api/tasks"),
 	/** GET /api/runs: live and recorded runs. */
 	runs: () => getJson<RunSummary[]>("/api/runs"),
+	/** GET /api/runs/:id: one run's summary (a benchmark trial's carries `benchmark`); 404 for a run the server does not list. */
+	run: (runId: string) => getJson<RunSummary>(`/api/runs/${encodeURIComponent(runId)}`),
 	/** POST /api/runs: starts a live run; rejects with the server's error message. */
 	startRun: (request: StartRunRequest) =>
 		getJson<RunSummary>("/api/runs", {
@@ -216,4 +219,50 @@ export function useRun(runId: string | undefined): RunConnection {
 	}, []);
 
 	return { events, control, error, errorId, connected, send };
+}
+
+/**
+ * A run summary's benchmark facts, checked (the answer is the server's JSON, not a typed value): undefined
+ * unless it names its instance; a reward that is not a number reads as no verifier result (null).
+ */
+export function benchmarkOf(run: unknown): BenchmarkInfo | undefined {
+	if (typeof run !== "object" || run === null) return undefined;
+	const info: unknown = (run as { benchmark?: unknown }).benchmark;
+	if (typeof info !== "object" || info === null) return undefined;
+	const { job, trial, instance, reward } = info as Record<string, unknown>;
+	if (typeof instance !== "string" || !instance) return undefined;
+	return {
+		// the only dataset BenchmarkInfo has
+		dataset: "swebench",
+		job: typeof job === "string" ? job : "",
+		trial: typeof trial === "string" ? trial : "",
+		instance,
+		reward: typeof reward === "number" && !Number.isNaN(reward) ? reward : null,
+	};
+}
+
+/**
+ * The benchmark facts of one run (GET /api/runs/:id), fetched once: undefined for an app run, for a run the
+ * server does not list (404, also from a server without the route) and when the request fails. The run
+ * panel works the same without them.
+ */
+export function useBenchmark(runId: string | undefined): BenchmarkInfo | undefined {
+	const [benchmark, setBenchmark] = useState<BenchmarkInfo>();
+	useEffect(() => {
+		setBenchmark(undefined);
+		if (!runId) return;
+		let alive = true;
+		api
+			.run(runId)
+			.then((run) => {
+				if (alive) setBenchmark(benchmarkOf(run));
+			})
+			.catch(() => {
+				// 404: not a listed run, so no benchmark; any other failure only loses the verifier line
+			});
+		return () => {
+			alive = false;
+		};
+	}, [runId]);
+	return benchmark;
 }

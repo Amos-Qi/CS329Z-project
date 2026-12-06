@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
+import type { RunSummary } from "@vcm/protocol";
 import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Home } from "../src/components/Home.tsx";
+import { Home, RunLists, verifierTag } from "../src/components/Home.tsx";
 import { blurbId, nameId, previewStyle, SkinPicker } from "../src/components/SkinPicker.tsx";
 import { applySkin, SKINS, type Skin } from "../src/skins/index.ts";
 
@@ -125,5 +126,93 @@ describe("Home", () => {
 		// what .settled stops: every card's and run row's entrance
 		const base = readFileSync(new URL("../src/styles/base.css", import.meta.url), "utf8");
 		expect(base).toMatch(/\.home\.settled > \*,\s*\.home\.settled \.rl > li \{\s*animation: none;/);
+	});
+});
+
+describe("Home's SWE-bench section (Harbor trials the server lists)", () => {
+	const app: RunSummary = {
+		runId: "20261106-210005-toy-tree",
+		taskId: "toy-tree",
+		model: "faux/scripted-demo",
+		startedAt: 2,
+		live: false,
+		status: "completed",
+	};
+	const trial = (trialId: string, reward: number | null, status = "completed"): RunSummary => ({
+		runId: `harbor.job1.${trialId}`,
+		taskId: "harbor-task",
+		model: "openrouter/m",
+		startedAt: 1,
+		live: false,
+		status,
+		title: trialId.replace(/__\w+$/, ""),
+		benchmark: {
+			dataset: "swebench",
+			job: "job1",
+			trial: trialId,
+			instance: trialId.replace(/__\w+$/, ""),
+			reward,
+		},
+	});
+	const lists = (runs: RunSummary[] | undefined) =>
+		renderToStaticMarkup(
+			createElement(RunLists, {
+				runs,
+				tasks: [{ id: "toy-tree", title: "Toy tree", split: "dev", variants: [], scripted: true }],
+				onOpen: () => {},
+			}),
+		);
+
+	it("lists benchmark trials in their own section after the app's runs, by instance, with the verifier's result", () => {
+		const html = lists([app, trial("astropy__astropy-12907__a1b2", 0)]);
+		expect([...html.matchAll(/<h2 id="(\w+)">/g)].map((m) => m[1])).toEqual(["hRuns", "hBench"]);
+		expect(html).toMatch(/<h2 id="hBench">(<svg.*?<\/svg>)?SWE-bench<\/h2>/);
+		const [runs, bench] = html.split('<section class="hcard" aria-labelledby="hBench">');
+		expect(runs).toContain("Toy tree");
+		expect(runs).not.toContain("astropy");
+		expect(bench).toContain("astropy__astropy-12907");
+		expect(bench).toMatch(/<span class="tag"[^>]*>not resolved<\/span>/);
+		expect(bench).toContain('data-tip="Finished · verifier: not resolved · harbor.job1.astropy__astropy-12907__a1b2"');
+	});
+
+	it("tags resolved, not resolved and no verifier result; names a trial without a title by its instance", () => {
+		const untitled = { ...trial("django__django-1__x", null, "aborted"), title: undefined };
+		const html = lists([trial("a__a-1__x", 1), trial("b__b-2__x", 0.5), untitled]);
+		expect([...html.matchAll(/<span class="tag"[^>]*>([^<]*)<\/span>/g)].map((m) => m[1])).toEqual([
+			"resolved",
+			"not resolved",
+			"no verifier result",
+		]);
+		expect(html).toContain("django__django-1");
+		expect(html).toContain('data-tip="Stopped · verifier: no verifier result · harbor.job1.django__django-1__x"');
+		// only trials: the app's list says it has none
+		expect(html).toContain('<div class="empty">No runs yet</div>');
+	});
+
+	it("keeps a trial's tag whole on a narrow row (it wraps under the instance); an app run's row is as before", () => {
+		const html = lists([app, { ...app, runId: "r2", variant: "misleading-doc" }, trial("b__b-2__x", 0)]);
+		const [runs, bench] = html.split('<section class="hcard" aria-labelledby="hBench">');
+		expect(bench).toContain('<span class="nm" style="display:flex;flex-wrap:wrap;');
+		expect(bench).toMatch(/<span style="[^"]*text-overflow:ellipsis[^"]*">b__b-2<\/span>/);
+		expect(bench).toContain('<span class="tag" style="white-space:nowrap">not resolved</span>');
+		expect(runs).not.toContain("style=");
+		expect(runs).toContain('<span class="tag">misleading-doc</span>');
+	});
+
+	it("has no SWE-bench section without trials, and no list before the runs arrive", () => {
+		expect(lists([app])).not.toContain("hBench");
+		expect(lists([])).toContain("No runs yet");
+		const loading = lists(undefined);
+		expect(loading).not.toContain("No runs yet");
+		expect(loading).not.toContain("hBench");
+	});
+
+	it("reads resolved from a reward of at least 1", () => {
+		expect([1, 0, 0.5, null].map(verifierTag)).toEqual([
+			"resolved",
+			"not resolved",
+			"not resolved",
+			"no verifier result",
+		]);
 	});
 });
