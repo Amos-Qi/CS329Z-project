@@ -18,7 +18,7 @@ import {
 	preview,
 	stripAnsi,
 } from "@vcm/extension";
-import { closeOpenAttempts } from "@vcm/extension/attempts";
+import { attemptEnd, closeOpenAttempts, takeCheckpoint } from "@vcm/extension/attempts";
 import {
 	GOAL_REPAIR_CARRY_HEADING,
 	NoteLedger,
@@ -28,6 +28,7 @@ import {
 } from "@vcm/extension/notes";
 import {
 	type AttemptCloseCause,
+	type AttemptEnd,
 	type AuditReport,
 	actionPath,
 	type BusyReason,
@@ -105,6 +106,17 @@ export function busyMessage(reason: BusyReason): string {
 		: "A redo is being set up. Wait until it has started, or Stop.";
 }
 
+/**
+ * The controls that need a settled run: handle() refuses them while a redo is set up or a goal repair runs
+ * (busyState). Stop, a pause toggle and subscribe always pass; a note is held for the next prompt (note()).
+ */
+const BLOCKED_WHILE_BUSY: ReadonlySet<ClientMessage["type"]> = new Set(["resume", "edit", "edit_goal", "revise"]);
+
+/** What revise() and editGoal() throw to a direct caller while another revision is in flight (code "busy"). */
+const REVISION_IN_PROGRESS = "A revision is already in progress.";
+
+const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 export class Run {
 	readonly runId: string;
 	readonly task: TaskSpec;
@@ -123,7 +135,11 @@ export class Run {
 	private readonly controlListeners = new Set<(state: RunControlState) => void>();
 	private baseline = "";
 	private running: Promise<void> | undefined;
-	private revising = false;
+	/**
+	 * Set while a redo is being set up (abort, snapshot, restore, rewind) or a goal repair runs, and after a Stop
+	 * either of them saw, until the run has ended. controlState() reports it as busy, busyReason and busySince.
+	 */
+	private busyState: { reason: BusyReason; since: number } | undefined;
 	/**
 	 * The redos and goal revisions in flight (revise, editGoal), each from its first line to its last; they never
 	 * reject. A set, so a call that is refused while another runs cannot hide the one still running.
@@ -164,6 +180,12 @@ export class Run {
 	private readonly notes = new NoteLedger((event) => {
 		if (!this.sealed) this.trace.append(event);
 	});
+	/**
+	 * Notes sent with a resume whose boundary result has not reached the conversation yet (id → what the agent
+	 * reads). An error result does not carry them, so they are steered instead (boundaryResult). clearQueue and the
+	 * run's end empty it: the ledger then holds or drops those notes.
+	 */
+	private readonly withResult = new Map<string, string>();
 
 	private constructor(
 		options: RunOptions,
@@ -388,6 +410,8 @@ export class Run {
 		// 1. notes and corrections that never reached the agent: the overseer's Stop, or the run ended first (also
 		// a shutdown: the overseer did not stop it)
 		this.notes.dropAll(this.stopRequested ? "stop" : "run_ended");
+		// a dropped note sent with a resume is not steered again if its boundary result still arrives
+		this.withResult.clear();
 		// 2. one run_end checkpoint (also with nothing open); every open attempt ends as abandoned at it
 		const cause: AttemptCloseCause = shutdown ? "shutdown" : stopped ? "stop" : failure ? "error" : "unfinished";
 		// the plan's first unfinished module, read before the close: nextUnfinishedModule skips abandoned attempts,
@@ -451,20 +475,20 @@ export class Run {
 	}
 
 	/**
-	 * Ends the run for a Stop that a goal repair or a redo saw, while still busy: until run_ended is written another
-	 * redo or goal change is refused (a redo would reopen the run under this end, which would then write its
-	 * run_ended into the redo), and settled() waits for it.
+	 * Ends the run for a Stop that a goal repair or a redo saw, or for a redo that failed after the agent was stopped
+	 * (`failure`), while still busy: until run_ended is written another redo or goal change is refused (a redo would
+	 * reopen the run under this end, which would then write its run_ended into the redo), and settled() waits for it.
 	 */
-	private async endWhileBusy(): Promise<void> {
-		this.revising = true;
-		const end = this.endRun(undefined);
+	private async endWhileBusy(reason: BusyReason, failure?: RunFailure): Promise<void> {
+		this.busyState ??= { reason, since: Date.now() };
+		const end = this.endRun(failure);
 		const tracked = end.catch(() => undefined);
 		this.running = tracked;
 		try {
 			await end;
 		} finally {
 			if (this.running === tracked) this.running = undefined;
-			this.revising = false;
+			this.busyState = undefined;
 			this.notifyControl();
 		}
 	}
@@ -543,6 +567,7 @@ export class Run {
 		if (this.finalized || this.endState === "ended") return;
 		this.finalized = true;
 		this.notes.dropAll(this.stopRequested ? "stop" : "run_ended");
+		this.withResult.clear();
 		const closed = await closeOpenAttempts(this.store, this.host, "shutdown", this.leafId(), { snapshot: false });
 		if (closed.closed.length)
 			console.warn(`[vcm] ${this.runId}: closed ${closed.closed.join(", ")} without a snapshot`);
@@ -579,6 +604,17 @@ export class Run {
 		return this.stopRequested || this.shuttingDown;
 	}
 
+	/** A redo is being set up or a goal repair runs (busyState). */
+	private get revising(): boolean {
+		return this.busyState !== undefined;
+	}
+
+	/** What handle() answers a control that needs a settled run while it is busy: a Stop is ending it, or busy. */
+	private busyError(): ApiError {
+		if (this.halted) return new ApiError(409, "not_running", "The run is being stopped.");
+		return new ApiError(409, "busy", busyMessage(this.busyState?.reason ?? "redo"));
+	}
+
 	// ---- interventions -------------------------------------------------------------------------
 
 	private intervention(
@@ -605,8 +641,23 @@ export class Run {
 		};
 		if (m.role === "custom" && m.customType === OVERSEER_MESSAGE) this.notes.steered(m.details?.interventionId);
 		else if (m.role === "user") this.notes.promptDelivered();
-		else if (m.role === "toolResult" && MODULE_TOOLS.has(m.toolName ?? ""))
-			this.notes.boundaryResult(m.isError === true);
+		else if (m.role === "toolResult" && MODULE_TOOLS.has(m.toolName ?? "")) this.boundaryResult(m.isError === true);
+	}
+
+	/**
+	 * A module tool's result reached the conversation: the notes sent with a resume are delivered with it. An error
+	 * result (start_module refused after the hold, e.g. its snapshot failed) does not carry them: they are steered
+	 * instead, delivered after the agent's current step, unless a Stop, Redo or goal change cleared the queue
+	 * (clearQueue empties withResult; the ledger then holds them for the next prompt or drops them).
+	 */
+	private boundaryResult(isError: boolean): void {
+		const resteer = isError && this.session.isStreaming && !this.revising && !this.halted ? [...this.withResult] : [];
+		this.withResult.clear();
+		this.notes.boundaryResult(isError);
+		for (const [interventionId, text] of resteer) {
+			this.notes.queue(interventionId, text);
+			void this.steer(text, { kind: "note", interventionId });
+		}
 	}
 
 	/** Steers `text` to the agent as an OVERSEER_MESSAGE, delivered after its current step. */
@@ -628,12 +679,8 @@ export class Run {
 	private clearQueue(cut: "discard" | "keep"): void {
 		this.session.clearQueue();
 		this.notes.cleared(cut);
-	}
-
-	/** Why the run is busy (revising): a goal repair, or a redo being set up. */
-	private get busyReason(): BusyReason | undefined {
-		if (!this.revising) return undefined;
-		return this.goalRepairAbort ? "goal_repair" : "redo";
+		// the ledger now holds the notes of a boundary result still on its way: they are not steered again
+		this.withResult.clear();
 	}
 
 	/**
@@ -649,7 +696,7 @@ export class Run {
 		if (this.halted) throw new ApiError(409, "not_running", "The agent is not running, so it cannot read a note now");
 		const waiting = this.revising;
 		if (moduleId) {
-			if (waiting) throw new ApiError(409, "busy", busyMessage(this.busyReason ?? "redo"));
+			if (waiting) throw new ApiError(409, "busy", busyMessage(this.busyState?.reason ?? "redo"));
 			if (this.store.activeAttempt?.moduleId !== moduleId) {
 				throw new ApiError(
 					409,
@@ -672,6 +719,9 @@ export class Run {
 
 	async handle(message: ClientMessage): Promise<void> {
 		if (this.closed) throw new ApiError(503, "shutting_down", "The server is shutting down");
+		// one guard for the controls that need a settled run (steering §4.2): while a redo is set up or a goal repair
+		// runs, a Continue, an edit, a goal change or another redo would race with it. Nothing is recorded
+		if (this.busyState && BLOCKED_WHILE_BUSY.has(message.type)) throw this.busyError();
 		switch (message.type) {
 			case "subscribe":
 				return;
@@ -683,16 +733,6 @@ export class Run {
 				this.notifyControl();
 				return;
 			case "resume": {
-				if (this.goalRepairAbort) throw new Error("Wait for the current goal revision before continuing.");
-				// a redo being set up (or a Stop ending the run) already released the boundary, so record nothing. A bare
-				// Continue (a second click) has nothing to do; one with a note or edits is refused, so they are not lost
-				// without a word
-				if (this.revising) {
-					if (!message.note && !message.edits?.length) return;
-					throw this.halted
-						? new ApiError(409, "not_running", "The run is being stopped, so there is nothing to continue")
-						: new ApiError(409, "busy", busyMessage(this.busyReason ?? "redo"));
-				}
 				// a stale decision card (another tab, a double click): record nothing
 				if (this.gate.current?.boundaryId !== message.boundaryId)
 					throw new ApiError(409, "stale", "The agent is no longer waiting at that boundary.");
@@ -704,13 +744,14 @@ export class Run {
 				// (start_module first takes its snapshot; a Stop or Redo meanwhile drops or carries it)
 				if (message.note) {
 					const noteId = this.intervention("note", { note: message.note });
-					this.notes.boundary(noteId, `[Overseer] Note: ${message.note.trim()}`);
+					const text = `[Overseer] Note: ${message.note.trim()}`;
+					this.notes.boundary(noteId, text);
+					this.withResult.set(noteId, text);
 				}
 				this.gate.decide(message.boundaryId, { action: "continue", edits: message.edits, note: message.note });
 				return;
 			}
 			case "edit":
-				if (this.goalRepairAbort) throw new Error("Wait for the current goal revision before editing instructions.");
 				return this.edit(message.edits, message.note);
 			case "edit_goal":
 				return this.editGoal(message.edit);
@@ -763,19 +804,22 @@ export class Run {
 
 	private async reviseGoal(edit: GoalEdit): Promise<void> {
 		const plan = this.store.currentPlan;
-		if (this.revising) throw new Error("A revision is already in progress.");
+		if (this.revising) throw new ApiError(409, "busy", REVISION_IN_PROGRESS);
 		// a run that is ending (run_ended not yet written) or being stopped takes no goal change: the repair would
 		// plan after run_ended and prompt the agent again, undoing the Stop
 		if (this.endState !== "open" || this.halted || !isLive(reduceTrace(this.trace.events)))
-			throw new Error("Goal changes require a live run.");
-		if (!plan || plan.version !== edit.planVersion) throw new Error("The plan changed. Reopen the goal before saving.");
+			throw new ApiError(409, "invalid", "Goal changes require a live run.");
+		if (!plan || plan.version !== edit.planVersion)
+			throw new ApiError(409, "stale", "The plan changed. Reopen the goal before saving.");
 		if (plan.tree && goalEditIsUnchanged(plan.tree, edit)) return;
-		this.revising = true;
+		this.busyState = { reason: "goal_repair", since: Date.now() };
 		this.stopRequested = false;
 		const abort = new AbortController();
 		this.goalRepairAbort = abort;
 		this.notifyControl();
 		let failure: unknown;
+		// the end state of the attempt the repair interrupted, at the before_goal_repair checkpoint
+		let cutEnd: AttemptEnd | undefined;
 		try {
 			// queued notes wait for the prompt after the repair (carried there); the conversation goes on, so one pi
 			// already took off its queue counts as delivered
@@ -785,7 +829,15 @@ export class Run {
 			if (this.session.isStreaming) await this.session.abort();
 			await this.settled();
 			abort.signal.throwIfAborted();
-			await this.extension.reviseGoal(edit, abort.signal);
+			// the workspace as the repair finds it (the agent is stopped, so it stays valid while the repair plans).
+			// A failed snapshot fails the repair: the old plan is kept and the interrupted attempt closes without it
+			const cut = this.store.activeAttempt;
+			const pre = await takeCheckpoint(this.store, this.host, "before_goal_repair", cut?.attemptId, this.leafId());
+			cutEnd = cut && pre ? await attemptEnd(this.host, cut, pre.commit) : undefined;
+			await this.extension.reviseGoal(edit, abort.signal, {
+				...(pre && { checkpoint: pre.commit }),
+				...(cutEnd && { ends: [cutEnd] }),
+			});
 			this.intervention("edit_instructions", {
 				moduleId: edit.nodeId,
 				note: legacyGoalEditNote(edit.nodeId),
@@ -794,23 +846,27 @@ export class Run {
 			failure = error;
 		} finally {
 			// A repair that did not apply leaves the interrupted module open: close it (its definition and files are
-			// kept). After a Stop or a shutdown, endRun closes it instead, with cause "stop" or "shutdown".
+			// kept), with its end state at the before_goal_repair checkpoint. After a Stop or a shutdown, endRun closes
+			// it instead, with cause "stop" or "shutdown".
 			const active = this.store.activeAttempt;
-			if (active && !this.session.isStreaming && !this.halted)
+			if (active && !this.session.isStreaming && !this.halted) {
+				const end = cutEnd?.attemptId === active.attemptId ? cutEnd : undefined;
 				this.store.endAttempt(active.attemptId, {
 					status: "abandoned",
 					cause: "goal_revision",
 					summary: GOAL_REVISION_SUMMARY,
+					...(end && { endCheckpoint: end.endCheckpoint, fileChanges: end.fileChanges }),
 				});
+			}
 			this.goalRepairAbort = undefined;
 			// after a Stop or a shutdown it stays busy until the run has ended (endWhileBusy)
 			if (!this.halted) {
-				this.revising = false;
+				this.busyState = undefined;
 				this.notifyControl();
 			}
 		}
 		if (this.halted) {
-			await this.endWhileBusy();
+			await this.endWhileBusy("goal_repair");
 			return;
 		}
 		if (!this.session.isStreaming) {
@@ -837,21 +893,36 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 		return this.tracked(this.redo(attemptId, edits, note));
 	}
 
+	/**
+	 * A redo (docs/design.md §7): stop the agent, snapshot the workspace (before_redo: the discarded work stays
+	 * inspectable), invalidate the attempt and the ones after it, restore the plan, the workspace and the
+	 * conversation to before it, and prompt it again. A Stop seen before the restore ends the run with the code
+	 * kept; a Stop seen after it ends the run unprompted. Anything that throws after the agent was stopped ends the
+	 * run as an error ("Redo failed: …", reason exception) and rejects, so the run is never left idle (D13, D15).
+	 */
 	private async redo(attemptId: string, edits: ModuleEdit[], note: string | undefined): Promise<void> {
 		const attempt = this.store.attempt(attemptId);
-		if (!attempt) throw new Error(`Unknown attempt ${attemptId}`);
+		if (!attempt) throw new ApiError(400, "invalid", `Unknown attempt ${attemptId}`);
 		// a stale redo panel (another tab redid an earlier module) must not rewind to discarded work
 		if (attempt.status === "invalidated") {
-			throw new Error(`${attemptId} was already replaced by a redo; redo ${attempt.moduleId} from its current attempt`);
+			throw new ApiError(
+				409,
+				"stale",
+				`${attemptId} was already replaced by a redo; redo ${attempt.moduleId} from its current attempt`,
+			);
 		}
-		if (!attempt.startCheckpoint || !attempt.startEntryId) {
-			throw new Error(`Attempt ${attemptId} has no checkpoint or session entry to rewind to`);
+		const startCheckpoint = attempt.startCheckpoint;
+		const startEntryId = attempt.startEntryId;
+		if (!startCheckpoint || !startEntryId) {
+			throw new ApiError(409, "invalid", `Attempt ${attemptId} has no checkpoint or session entry to rewind to`);
 		}
-		if (this.revising) throw new Error("A revision is already in progress");
-		this.revising = true;
+		if (this.revising) throw new ApiError(409, "busy", REVISION_IN_PROGRESS);
+		this.busyState = { reason: "redo", since: Date.now() };
 		// a Stop before this redo ended the earlier prompt; one pressed from here on cancels the redo
 		this.stopRequested = false;
 		this.notifyControl();
+		// the agent was stopped (the abort settled): from then on a failure ends the run (catch below)
+		let stopped = false;
 		try {
 			this.intervention("revise", { moduleId: attempt.moduleId, attemptId, note });
 			// before the release and the abort: queued notes are carried into the redo prompt below
@@ -860,28 +931,52 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 			if (pending) this.gate.decide(pending.boundaryId, { action: "revise" });
 			if (this.session.isStreaming) await this.session.abort();
 			await this.settled();
+			stopped = true;
 			// shutdown's fallback ended the run while this waited: rewind nothing
 			if (this.finalized) return;
 			// the redo continues this run: it ends with its own run_ended, also when a Stop cancels it below
 			this.endState = "open";
+			// Stop pressed (or a shutdown began) while the agent was being stopped: the run ends, the code is kept
+			if (this.halted) {
+				await this.endWhileBusy("redo");
+				return;
+			}
+
+			// the workspace just before the restore, so the discarded work (bash changes included) stays inspectable;
+			// a snapshot that fails means the restore would too: the catch below ends the run (D13)
+			const pre = await takeCheckpoint(this.store, this.host, "before_redo", attemptId, this.leafId());
+			if (!pre) throw new Error("No checkpointer to snapshot the workspace before the redo");
+			// the attempt that was running when the redo was asked for gets its end state at that snapshot (D6, D7)
+			const cut = this.store.activeAttempt;
+			const ends = cut ? [await attemptEnd(this.host, cut, pre.commit)] : [];
+			if (this.finalized) return;
+			// a Stop while the snapshot was taken: nothing is invalidated or rewound, the code is kept
+			if (this.halted) {
+				await this.endWhileBusy("redo");
+				return;
+			}
 
 			const discarded = [attempt, ...this.store.attemptsAfter(attemptId)]
 				.filter((a) => a.status !== "invalidated")
 				.map((a) => a.attemptId);
-			this.store.invalidate(discarded, redoInvalidation(attempt.moduleId));
+			this.store.invalidate(discarded, redoInvalidation(attempt.moduleId), {
+				cause: "redo",
+				checkpoint: pre.commit,
+				ends,
+			});
 			const checkpoint = this.trace.events.find(
-				(e) => e.type === "checkpoint" && e.checkpoint.commit === attempt.startCheckpoint,
+				(e) => e.type === "checkpoint" && e.checkpoint.commit === startCheckpoint,
 			);
 			if (checkpoint?.type === "checkpoint") {
 				const reason = redoRestoreRationale(attempt.moduleId);
 				// rewinding past a re-plan: its order and the module definitions it changed go back too
-				if (this.store.restorePlan(checkpoint.checkpoint.planVersion, reason)) {
+				if (this.store.restorePlan(checkpoint.checkpoint.planVersion, reason, attempt.moduleId)) {
 					this.store.restoreVersions(checkpoint.checkpoint.createdAt, reason);
 				}
 			}
 			const created = this.store.applyEdits(edits);
-			await this.checkpointer.restore(attempt.startCheckpoint);
-			const nav = await this.session.navigateTree(attempt.startEntryId, { summarize: false });
+			await this.checkpointer.restore(startCheckpoint);
+			const nav = await this.session.navigateTree(startEntryId, { summarize: false });
 
 			const version = created.find((v) => v.moduleId === attempt.moduleId) ?? this.store.latest(attempt.moduleId);
 			const message = [
@@ -895,14 +990,21 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 			]
 				.filter(Boolean)
 				.join("\n\n");
-			// Stop pressed (or a shutdown began) while the redo was set up: nothing is prompted, the run ends
-			if (this.halted) await this.endWhileBusy();
+			// Stop pressed (or a shutdown began) during the restore: nothing is prompted, the run ends
+			if (this.halted) await this.endWhileBusy("redo");
 			else {
-				this.revising = false;
+				this.busyState = undefined;
 				this.runPrompt(message);
 			}
+		} catch (error) {
+			// the agent is stopped: end the run instead of leaving it idle (a Stop still ends it as stopped). endRun
+			// writes nothing when this opening already ended. If the abort itself failed, the agent's turn may still be
+			// running: its prompt ends the run as usual (a run_ended now would come before the rest of its events)
+			if (stopped && !this.finalized)
+				await this.endWhileBusy("redo", { reason: "exception", message: `Redo failed: ${errorText(error)}` });
+			throw error;
 		} finally {
-			this.revising = false;
+			this.busyState = undefined;
 			this.notifyControl();
 		}
 	}
@@ -997,8 +1099,10 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 			pauseAtBoundary: this.gate.pauseAtBoundary,
 			pauseAfterPlan: this.gate.pauseAfterPlan,
 			pending: this.gate.current,
-			// a redo is being set up (abort, restore, rewind): another redo would be refused
+			// a redo is being set up (abort, snapshot, restore, rewind) or a goal repair runs: the controls that need a
+			// settled run are refused (handle())
 			busy: this.revising,
+			...(this.busyState && { busyReason: this.busyState.reason, busySince: this.busyState.since }),
 		};
 	}
 

@@ -7,18 +7,31 @@ import { fileURLToPath } from "node:url";
 import { type FauxResponseStep, fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/compat";
 import { DEFAULT_LEAF } from "@vcm/extension/testing";
 import {
+	type CheckpointKind,
 	computeFlags,
 	displayStatus,
 	incompletePlanError,
 	isPlaceholderEvidence,
 	queuedNotes,
 	reduceTrace,
+	type TraceEvent,
 } from "@vcm/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEMO_TASK, demoSessionFactory } from "../src/demo-agent.ts";
 import { Run } from "../src/run.ts";
 import { loadTask } from "../src/tasks.ts";
-import { call, done, fauxFactory, makeTask, PLAN, toolCall, waitFor } from "./helpers.ts";
+import { call, done, fauxFactory, makeTask, PLAN, toolCall, untilAborted, waitFor } from "./helpers.ts";
+
+type Of<K extends TraceEvent["type"]> = Extract<TraceEvent, { type: K }>;
+const ofType = <K extends TraceEvent["type"]>(events: TraceEvent[], type: K): Of<K>[] =>
+	events.filter((e): e is Of<K> => e.type === type);
+
+/** The checkpoint events of one kind (run_end, before_redo, before_goal_repair; boundary ones have none). */
+const checkpointsOf = (events: TraceEvent[], kind: CheckpointKind) =>
+	ofType(events, "checkpoint").filter((e) => e.checkpoint.kind === kind);
+
+/** The paths of a list of file changes, sorted. */
+const paths = (changes: { path: string }[] | undefined) => (changes ?? []).map((c) => c.path).sort();
 
 describe("Run", () => {
 	const cleanups: (() => void)[] = [];
@@ -292,7 +305,10 @@ describe("Run", () => {
 					);
 				} else {
 					run.gate.pauseAtBoundary = !revised; // the pause is one-shot: re-arm it to hold at every boundary
-					void run.handle({ type: "resume", runId: run.runId, boundaryId: pending.boundaryId });
+					// the redo notifies control (busy) before it releases this boundary: a Continue then is refused as
+					// busy, so continue only a boundary the agent still waits at
+					if (run.controlState().pending?.boundaryId === pending.boundaryId)
+						void run.handle({ type: "resume", runId: run.runId, boundaryId: pending.boundaryId });
 				}
 			}, 0);
 		});
@@ -305,6 +321,21 @@ describe("Run", () => {
 		expect(readFileSync(join(ws, "a.txt"), "utf8")).toBe("v2");
 		expect(readFileSync(join(ws, "b.txt"), "utf8")).toBe("done");
 		expect(existsSync(join(ws, "junk.txt"))).toBe(false); // discarded by the workspace restore
+
+		// the redo snapshotted the workspace before restoring it: the discarded work stays inspectable
+		const pres = checkpointsOf(events, "before_redo");
+		expect(pres).toHaveLength(1);
+		const pre = pres[0]!;
+		expect(pre.checkpoint.attemptId).toBe("M1.1");
+		const invalidated = events.filter((e) => e.type === "attempts_invalidated");
+		expect(invalidated).toHaveLength(1);
+		expect(invalidated[0]!.seq).toBeGreaterThan(pre.seq);
+		expect(invalidated[0]).toMatchObject({ cause: "redo", checkpoint: pre.checkpoint.commit });
+		// held at M2's before_start, nothing was running: no end state to record
+		expect(invalidated[0]).not.toHaveProperty("ends");
+		const m11 = reduceTrace(events).attempts["M1.1"];
+		const discarded = await run.checkpointer.diff(m11?.startCheckpoint as string, pre.checkpoint.commit);
+		expect(discarded.map((c) => c.path)).toEqual(expect.arrayContaining(["a.txt", "junk.txt"]));
 
 		// The model's context after the rewind ends before the first start_module(M1) call.
 		expect(contextAfterRewind).toContain("Plan v1 recorded");
@@ -325,6 +356,175 @@ describe("Run", () => {
 		// The audit sees every raw tool execution in the trace.
 		expect(state.audit?.missingActions).toEqual([]);
 		expect(state.audit?.unassignedActions).toBe(0);
+	});
+
+	it("a redo of the running module records the cut attempt's end state", async () => {
+		const root = makeTask(cleanups);
+		const thinking = untilAborted();
+		const run = await Run.create({
+			runId: "redo-running",
+			runDir: join(root, "runs", "redo-running"),
+			task: loadTask(join(root, "tasks", "toy")),
+			createSession: fauxFactory(
+				[
+					call("plan_modules", PLAN),
+					call("start_module", { id: "M1" }),
+					call("write", { path: "a.txt", content: "v1" }),
+					call("bash", { command: "echo y > c.txt" }),
+					thinking.step, // the overseer redoes M1 here, while it runs
+					// after the rewind:
+					call("start_module", { id: "M1" }),
+					call("write", { path: "a.txt", content: "v2" }),
+					done("M1", "Wrote v2."),
+					call("start_module", { id: "M2" }),
+					call("write", { path: "b.txt", content: "done" }),
+					done("M2", "Wrote b."),
+					fauxAssistantMessage(fauxText("Finished.")),
+				],
+				cleanups,
+			),
+		});
+		run.start();
+		await thinking.called;
+		await run.revise("M1.1", [], "x");
+		await waitFor(run.trace.events, run, (e) => e.type === "run_ended");
+		await run.settled();
+
+		const events = run.trace.events;
+		const [pre] = checkpointsOf(events, "before_redo");
+		const [invalidated] = ofType(events, "attempts_invalidated");
+		expect(pre?.checkpoint.attemptId).toBe("M1.1");
+		expect(invalidated?.seq).toBeGreaterThan(pre?.seq ?? Infinity);
+		expect(invalidated).toMatchObject({ attemptIds: ["M1.1"], cause: "redo", checkpoint: pre?.checkpoint.commit });
+		// the attempt that was running ends at the pre-redo snapshot, with its bash change
+		expect(invalidated?.ends?.map((e) => [e.attemptId, e.endCheckpoint, paths(e.fileChanges)])).toEqual([
+			["M1.1", pre?.checkpoint.commit, ["a.txt", "c.txt"]],
+		]);
+		const state = reduceTrace(events);
+		expect(state.attempts["M1.1"]).toMatchObject({ status: "invalidated", endCheckpoint: pre?.checkpoint.commit });
+		expect(paths(state.attempts["M1.1"]?.fileChanges)).toEqual(["a.txt", "c.txt"]);
+		expect(ofType(events, "attempt_ended").map((e) => e.attemptId)).not.toContain("M1.1");
+		// the redo went on and completed; the restore removed the cut attempt's files
+		expect(existsSync(join(run.workspace, "c.txt"))).toBe(false);
+		expect(readFileSync(join(run.workspace, "a.txt"), "utf8")).toBe("v2");
+		expect(state.attemptOrder).toEqual(["M1.1", "M1.2", "M2.1"]);
+		expect(state.status).toBe("completed");
+		expect(ofType(events, "run_ended")).toHaveLength(1);
+	});
+
+	it.each(["applied", "failed"] as const)(
+		"a goal repair mid-module snapshots first and records the interrupted attempt (%s)",
+		async (outcome) => {
+			const root = makeTask(cleanups);
+			const thinking = untilAborted();
+			const run = await Run.create({
+				runId: `goal-mid-${outcome}`,
+				runDir: join(root, "runs", `goal-mid-${outcome}`),
+				task: loadTask(join(root, "tasks", "toy")),
+				createSession: fauxFactory(
+					[
+						call("plan_modules", PLAN),
+						call("start_module", { id: "M1" }),
+						call("write", { path: "a.txt", content: "v1" }),
+						thinking.step, // the overseer changes M1's goal here
+						// the prompt after the repair (or its failure); the repair arms a pause, so this holds
+						call("start_module", { id: "M1" }),
+						fauxAssistantMessage(fauxText("never while paused")),
+					],
+					cleanups,
+					outcome === "failed" ? { goalReviews: [new Error("Repair provider unavailable")] } : {},
+				),
+			});
+			run.start();
+			await thinking.called;
+			const repair = run.editGoal({
+				planVersion: 1,
+				nodeId: "M1",
+				goal: "Write a better draft",
+				description: "Write a.txt, better",
+				input: [],
+				output: ["a.txt"],
+			});
+			if (outcome === "failed") await expect(repair).rejects.toThrow("Repair provider unavailable");
+			else await repair;
+			await waitFor(run.trace.events, run, (e) => e.type === "boundary_paused" && e.boundary === "before_start");
+
+			const events = run.trace.events;
+			const pres = checkpointsOf(events, "before_goal_repair");
+			expect(pres).toHaveLength(1);
+			const pre = pres[0]!;
+			expect(pre.checkpoint.attemptId).toBe("M1.1");
+			const state = reduceTrace(events);
+			if (outcome === "applied") {
+				const invalidated = ofType(events, "attempts_invalidated");
+				expect(invalidated).toHaveLength(1);
+				expect(invalidated[0]!.seq).toBeGreaterThan(pre.seq);
+				expect(invalidated[0]).toMatchObject({ cause: "goal_edit", checkpoint: pre.checkpoint.commit });
+				expect(invalidated[0]!.ends?.map((e) => [e.attemptId, e.endCheckpoint, paths(e.fileChanges)])).toEqual([
+					["M1.1", pre.checkpoint.commit, ["a.txt"]],
+				]);
+				expect(state.attempts["M1.1"]).toMatchObject({ status: "invalidated", invalidatedBy: "goal_edit" });
+				expect(ofType(events, "attempt_ended").map((e) => e.attemptId)).not.toContain("M1.1");
+			} else {
+				expect(ofType(events, "attempts_invalidated")).toEqual([]);
+				const closed = ofType(events, "attempt_ended").filter((e) => e.attemptId === "M1.1");
+				expect(closed).toHaveLength(1);
+				expect(closed[0]).toMatchObject({
+					status: "abandoned",
+					cause: "goal_revision",
+					endCheckpoint: pre.checkpoint.commit,
+				});
+				expect(closed[0]!.seq).toBeGreaterThan(pre.seq);
+				expect(paths(closed[0]!.fileChanges)).toEqual(["a.txt"]);
+				expect(state.attempts["M1.1"]?.closedBy).toBe("goal_revision");
+			}
+			// the files stay either way
+			expect(readFileSync(join(run.workspace, "a.txt"), "utf8")).toBe("v1");
+			await run.stop();
+		},
+	);
+
+	it("a failed pre-redo snapshot ends the run as an error instead of leaving it idle", async () => {
+		const root = makeTask(cleanups);
+		const run = await Run.create({
+			runId: "redo-snapshot-fails",
+			runDir: join(root, "runs", "redo-snapshot-fails"),
+			task: loadTask(join(root, "tasks", "toy")),
+			createSession: fauxFactory(
+				[
+					call("plan_modules", PLAN),
+					call("start_module", { id: "M1" }),
+					call("write", { path: "a.txt", content: "v1" }),
+					done("M1", "Wrote v1."), // holds at after_finish:M1
+					fauxAssistantMessage(fauxText("never")),
+				],
+				cleanups,
+			),
+		});
+		run.trace.subscribe((e) => {
+			if (e.type === "attempt_started") run.gate.pauseAtBoundary = true;
+		});
+		run.start();
+		await waitFor(run.trace.events, run, (e) => e.type === "boundary_paused");
+		const snapshot = run.checkpointer.snapshot.bind(run.checkpointer);
+		run.checkpointer.snapshot = async (label: string) => {
+			if (label.startsWith("before_redo")) throw new Error("git is broken");
+			return snapshot(label);
+		};
+
+		await expect(run.revise("M1.1", [], "again")).rejects.toThrow("git is broken");
+		const events = run.trace.events;
+		const ended = ofType(events, "run_ended");
+		expect(ended).toHaveLength(1);
+		expect(ended[0]).toMatchObject({ status: "error", reason: "exception", error: "Redo failed: git is broken" });
+		// nothing was invalidated or rewound
+		expect(ofType(events, "attempts_invalidated")).toEqual([]);
+		expect(readFileSync(join(run.workspace, "a.txt"), "utf8")).toBe("v1");
+		expect(run.controlState().busy).toBe(false);
+		expect(run.controlState().busyReason).toBeUndefined();
+		await run.settled();
+		expect(ofType(run.trace.events, "run_ended")).toHaveLength(1);
+		expect(reduceTrace(run.trace.events).status).toBe("error");
 	});
 
 	it("a task .gitignore does not hide the agent's files", async () => {
@@ -476,6 +676,73 @@ describe("Run interventions", () => {
 		expect(note?.note).toBe("Keep a.txt short.");
 		expect(note?.deliveredAt).toBeTypeOf("number");
 		expect(queuedNotes(state)).toEqual([]);
+	});
+
+	it("a note sent with Continue into a start_module that fails is steered, not held until the run ends", async () => {
+		const { root, task } = toyTask();
+		const contexts: string[] = [];
+		const created: { run?: Run } = {};
+		const run = await Run.create({
+			runId: "note-resume-error",
+			runDir: join(root, "runs", "note-resume-error"),
+			task,
+			createSession: fauxFactory(
+				[
+					call("plan_modules", PLAN),
+					call("start_module", { id: "M1" }),
+					call("write", { path: "a.txt", content: "v1" }),
+					done("M1", "Wrote v1."),
+					() => {
+						// holds at before_start:M2 only
+						if (created.run) created.run.gate.pauseAtBoundary = true;
+						return call("start_module", { id: "M2" });
+					},
+					// start_module failed after the hold: the agent tries again, the note steered into its context
+					(context) => {
+						contexts.push(JSON.stringify(context.messages));
+						return call("start_module", { id: "M2" });
+					},
+					call("write", { path: "b.txt", content: "done" }),
+					done("M2", "Wrote b."),
+					fauxAssistantMessage(fauxText("Done.")),
+				],
+				cleanups,
+			),
+		});
+		created.run = run;
+		run.start();
+		const held = (e: TraceEvent) =>
+			e.type === "boundary_paused" && e.boundary === "before_start" && e.moduleId === "M2";
+		await waitFor(run.trace.events, run, held);
+		const paused = run.trace.events.findLast(held);
+		// start_module's snapshot (after the hold) fails once: its result is an error that does not carry the note
+		const snapshot = run.checkpointer.snapshot.bind(run.checkpointer);
+		let fail = true;
+		run.checkpointer.snapshot = async (label: string) => {
+			if (fail && label.startsWith("before_start")) {
+				fail = false;
+				throw new Error("disk full");
+			}
+			return snapshot(label);
+		};
+		await run.handle({
+			type: "resume",
+			runId: run.runId,
+			boundaryId: paused?.type === "boundary_paused" ? paused.boundaryId : "",
+			note: "Use tabs, not spaces.",
+		});
+		await waitFor(run.trace.events, run, (e) => e.type === "run_ended");
+		await run.settled();
+
+		const events = run.trace.events;
+		const state = reduceTrace(events);
+		const note = state.interventions.find((i) => i.kind === "note");
+		expect(note?.deliveredVia).toBe("steer");
+		expect(ofType(events, "intervention_delivered")).toHaveLength(1);
+		expect(ofType(events, "intervention_dropped")).toEqual([]);
+		expect(contexts[0]).toContain("[Overseer] Note: Use tabs, not spaces.");
+		expect(contexts[0]).toContain("disk full");
+		expect(state.status).toBe("completed");
 	});
 
 	it("holds once at the next boundary when a pause is armed", async () => {
