@@ -7,8 +7,14 @@
 /** Agent-facing protocol (prompt text, module tools, gate semantics). Bumped by protocol tasks; knob values are recorded separately and do not bump it. */
 export const PROTOCOL_VERSION = "vcm-modules/2.0";
 
-/** Trace format. 1 = every trace before this field existed (no `traceVersion`). Bump when an event type or an ambiguous-if-absent field is added. */
-export const TRACE_VERSION = 2;
+/**
+ * Trace format. Bump when an event type or an ambiguous-if-absent field is added.
+ * - 1: every trace before this field existed (no `traceVersion`).
+ * - 2: `run_started.run` gains `traceVersion`, `protocol` and `settings`.
+ * - 3: planner runs are recorded (`planning_started` / `planning_step` / `planning_ended`), so a trace without
+ *   them made no planning calls.
+ */
+export const TRACE_VERSION = 3;
 
 /** After a plan exists: which work tools need an active module. */
 export type GateScope = "all" | "edits" | "off";

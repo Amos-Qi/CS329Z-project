@@ -1,7 +1,12 @@
 import type { GoalEdit, PlanGoalNode } from "@vcm/protocol";
-import { buildLivePlan } from "./live-plan.ts";
+import { buildLivePlan, type LivePlanProgress } from "./live-plan.ts";
 import type { PlanNodeDecomposer } from "./plan-tree.ts";
 import type { PlannedModuleInput } from "./store.ts";
+
+export interface GoalRepairOptions {
+	/** Each node of every rebuilt subtree, as buildLivePlan reports it (paths are relative to that subtree). */
+	onProgress?(progress: LivePlanProgress): void;
+}
 
 export interface GoalPatch {
 	nodeId: string;
@@ -33,6 +38,7 @@ export async function repairGoalPlan(
 	edit: GoalEdit,
 	model: { review(prompt: string): Promise<unknown>; decompose: PlanNodeDecomposer },
 	signal?: AbortSignal,
+	options: GoalRepairOptions = {},
 ): Promise<{ tree: PlanGoalNode; modules: PlannedModuleInput[]; affected: string[] }> {
 	if (
 		!edit.goal?.trim() ||
@@ -186,7 +192,7 @@ ${JSON.stringify({ edit, allowedNodeIds: [...allowed], tree: oldTree, modules: o
 					...context,
 					prompt: `Repair only the current subtree. Preserve existing useful work and honor these edited contracts.\n${JSON.stringify({ overallGoal: tree.goal, edit, updates: [...patches.values()], oldSubtree: oldRoot, revisedContract: root })}\n${context.prompt}`,
 				}),
-			{ signal },
+			{ signal, onProgress: options.onProgress },
 		);
 		const mapping = new Map<string, string>();
 		const oldByGoal = new Map<string, PlanGoalNode[]>();

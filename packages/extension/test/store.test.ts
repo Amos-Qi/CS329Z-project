@@ -1,7 +1,8 @@
-import type { TraceEventBody } from "@vcm/protocol";
+import type { Checkpoint, FileChange, TraceEventBody } from "@vcm/protocol";
 import { describe, expect, it } from "vitest";
+import { closeOpenAttempts, takeCheckpoint } from "../src/attempts.ts";
 import { parseTestRun } from "../src/capture.ts";
-import { ModuleStore, type PlannedModuleInput } from "../src/index.ts";
+import { type CheckpointRequest, ModuleStore, type ModulesHost, type PlannedModuleInput } from "../src/index.ts";
 
 const DRAFT: PlannedModuleInput = {
 	title: "Draft",
@@ -115,6 +116,192 @@ describe("ModuleStore", () => {
 		s.plan(MODULES, "first", "agent");
 		expect(s.changes({ moduleId: "M2", changes: { instructions: "Write b.txt" } })).toBe(false);
 		expect(s.changes({ moduleId: "M2", changes: { instructions: "Write c.txt" } })).toBe(true);
+	});
+
+	it("records why an attempt was closed without finish_module (closedBy, and cause on the event)", () => {
+		const { store: s, events } = store();
+		s.plan(MODULES, "first", "agent");
+		s.startAttempt("M1", "e1", "c1");
+		s.endAttempt("M1.1", { status: "abandoned", cause: "stop", endCheckpoint: "c2" });
+		expect(s.attempt("M1.1")).toMatchObject({ status: "abandoned", closedBy: "stop", endCheckpoint: "c2" });
+		expect(s.attempt("M1.1")).not.toHaveProperty("cause");
+		expect(s.activeAttemptId).toBeNull();
+		expect(events.at(-1)).toMatchObject({
+			type: "attempt_ended",
+			attemptId: "M1.1",
+			status: "abandoned",
+			cause: "stop",
+		});
+		// a finish_module end has no cause
+		s.startAttempt("M2", "e2", "c2");
+		s.endAttempt("M2.1", { status: "completed", summary: "done" });
+		expect(s.attempt("M2.1")?.closedBy).toBeUndefined();
+		expect(events.at(-1)).not.toHaveProperty("cause");
+	});
+
+	it("an attempt_started event keeps the attempt as it started after the attempt is closed or replaced", () => {
+		// the server keeps the events it emitted in memory and sends them to panels that subscribe later
+		const { store: s, events } = store();
+		s.plan(MODULES, "first", "agent");
+		s.startAttempt("M1", "e1", "c1");
+		s.startAttempt("M2", "e2", "c2");
+		s.endAttempt("M1.1", { status: "abandoned", cause: "stop", endCheckpoint: "c3", fileChanges: [] });
+		s.invalidate(["M2.1"], "redo");
+		const started = events.flatMap((e) => (e.type === "attempt_started" ? [e.attempt] : []));
+		expect(started.map((a) => [a.attemptId, a.status, a.closedBy, a.endCheckpoint])).toEqual([
+			["M1.1", "running", undefined, undefined],
+			["M2.1", "running", undefined, undefined],
+		]);
+		expect(s.attempt("M1.1")).toMatchObject({ status: "abandoned", closedBy: "stop" });
+		expect(s.attempt("M2.1")?.status).toBe("invalidated");
+	});
+
+	it("lists the open attempts in start order", () => {
+		const { store: s } = store();
+		s.plan(MODULES, "first", "agent");
+		expect(s.openAttempts()).toEqual([]);
+		s.startAttempt("M1", "e1", "c1");
+		s.endAttempt("M1.1", { status: "completed" });
+		s.startAttempt("M2", "e2", "c2");
+		expect(s.openAttempts().map((a) => a.attemptId)).toEqual(["M2.1"]);
+		s.invalidate(["M2.1"], "redo");
+		expect(s.openAttempts()).toEqual([]);
+	});
+});
+
+describe("closeOpenAttempts", () => {
+	/** A store with M1 running (started at checkpoint c1), and a host that records what it was asked. */
+	function setup(host: Partial<ModulesHost> = {}) {
+		const events: TraceEventBody[] = [];
+		const requests: CheckpointRequest[] = [];
+		const diffs: [string, string][] = [];
+		const s = new ModuleStore((e) => events.push(e));
+		s.plan(MODULES, "first", "agent");
+		s.startAttempt("M1", "e1", "c1");
+		const full: ModulesHost = {
+			emit: (e) => events.push(e),
+			boundary: async () => ({ action: "continue" }),
+			checkpoint: async (request) => {
+				requests.push(request);
+				return { checkpointId: "end", commit: "c9", ...request, createdAt: 1 } as Checkpoint;
+			},
+			diffCheckpoints: async (from, to) => {
+				diffs.push([from, to]);
+				return [{ path: "a.txt", kind: "diff" } satisfies FileChange];
+			},
+			...host,
+		};
+		return { s, events, requests, diffs, host: full };
+	}
+	const types = (events: TraceEventBody[]) => events.map((e) => e.type);
+
+	it("takes one run_end checkpoint and closes the open attempt with that end state", async () => {
+		const { s, events, requests, diffs, host } = setup();
+		events.length = 0;
+		const result = await closeOpenAttempts(s, host, "stop", "leaf-7");
+		expect(requests).toEqual([{ kind: "run_end", attemptId: "M1.1", sessionEntryId: "leaf-7", planVersion: 1 }]);
+		expect(diffs).toEqual([["c1", "c9"]]);
+		expect(types(events)).toEqual(["checkpoint", "attempt_ended"]);
+		expect(events[0]).toMatchObject({ checkpoint: { kind: "run_end", commit: "c9", attemptId: "M1.1" } });
+		expect(events[1]).toMatchObject({
+			attemptId: "M1.1",
+			status: "abandoned",
+			cause: "stop",
+			endCheckpoint: "c9",
+			fileChanges: [{ path: "a.txt" }],
+		});
+		expect(result).toEqual({ checkpoint: expect.objectContaining({ commit: "c9" }), closed: ["M1.1"] });
+		expect(s.openAttempts()).toEqual([]);
+	});
+
+	it("takes the checkpoint at every run end, also with nothing open", async () => {
+		const { s, events, requests, host } = setup();
+		s.endAttempt("M1.1", { status: "completed" });
+		events.length = 0;
+		const result = await closeOpenAttempts(s, host, "unfinished", null);
+		expect(requests).toEqual([{ kind: "run_end", attemptId: undefined, sessionEntryId: null, planVersion: 1 }]);
+		expect(types(events)).toEqual(["checkpoint"]);
+		expect(result.closed).toEqual([]);
+	});
+
+	it("without a snapshot, closes the attempts without an end state", async () => {
+		const { s, events, requests, host } = setup();
+		events.length = 0;
+		const result = await closeOpenAttempts(s, host, "shutdown", null, { snapshot: false });
+		expect(requests).toEqual([]);
+		expect(types(events)).toEqual(["attempt_ended"]);
+		expect(events[0]).toMatchObject({ status: "abandoned", cause: "shutdown" });
+		expect(s.attempt("M1.1")?.endCheckpoint).toBeUndefined();
+		expect(result).toEqual({ checkpoint: undefined, closed: ["M1.1"], error: undefined });
+	});
+
+	it("a failed checkpoint still closes the attempts and is returned, not thrown", async () => {
+		const { s, events, host } = setup({ checkpoint: () => Promise.reject(new Error("disk full")) });
+		events.length = 0;
+		const result = await closeOpenAttempts(s, host, "error", null);
+		expect(types(events)).toEqual(["attempt_ended"]);
+		expect(events[0]).toMatchObject({ status: "abandoned", cause: "error" });
+		expect(result).toMatchObject({ closed: ["M1.1"], error: "disk full" });
+		expect(result.checkpoint).toBeUndefined();
+	});
+
+	it("a failed diff keeps the end checkpoint", async () => {
+		const { s, events, host } = setup({ diffCheckpoints: () => Promise.reject(new Error("no diff")) });
+		events.length = 0;
+		await closeOpenAttempts(s, host, "stop", null);
+		expect(events[1]).toMatchObject({ endCheckpoint: "c9" });
+		expect(s.attempt("M1.1")?.fileChanges).toBeUndefined();
+	});
+
+	it("a diff that throws before returning a promise does not escape either", async () => {
+		const { s, events, host } = setup({
+			diffCheckpoints: () => {
+				throw new Error("no repo");
+			},
+		});
+		events.length = 0;
+		const result = await closeOpenAttempts(s, host, "stop", null);
+		expect(result.closed).toEqual(["M1.1"]);
+		expect(events[1]).toMatchObject({ status: "abandoned", cause: "stop", endCheckpoint: "c9" });
+		expect(s.attempt("M1.1")?.fileChanges).toBeUndefined();
+	});
+
+	it("leaves an attempt that another caller closed while the snapshot ran (one attempt_ended)", async () => {
+		let release!: () => void;
+		const slow = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const { s, events, host } = setup({
+			checkpoint: async (request) => {
+				await slow;
+				return { checkpointId: "end", commit: "c9", ...request, createdAt: 1 } as Checkpoint;
+			},
+		});
+		events.length = 0;
+		// a run end waits for git; a host out of time closes the attempts without a snapshot meanwhile
+		const ending = closeOpenAttempts(s, host, "stop", null);
+		const fallback = await closeOpenAttempts(s, host, "shutdown", null, { snapshot: false });
+		release();
+		const late = await ending;
+		expect(fallback.closed).toEqual(["M1.1"]);
+		expect(late.closed).toEqual([]);
+		expect(late.checkpoint?.commit).toBe("c9");
+		expect(types(events)).toEqual(["attempt_ended", "checkpoint"]);
+		expect(s.attempt("M1.1")?.closedBy).toBe("shutdown");
+	});
+
+	it("takeCheckpoint labels the checkpoint with its kind even when the host does not copy it", async () => {
+		const { s, events, host } = setup({
+			checkpoint: async (r) => ({ checkpointId: "x", commit: "c5", planVersion: r.planVersion, createdAt: 1 }),
+		});
+		events.length = 0;
+		const cp = await takeCheckpoint(s, host, "run_end");
+		expect(cp?.kind).toBe("run_end");
+		expect(events).toEqual([{ type: "checkpoint", checkpoint: expect.objectContaining({ kind: "run_end" }) }]);
+		// no checkpointer: nothing is emitted
+		events.length = 0;
+		expect(await takeCheckpoint(s, { ...host, checkpoint: undefined }, "run_end")).toBeUndefined();
+		expect(events).toEqual([]);
 	});
 });
 

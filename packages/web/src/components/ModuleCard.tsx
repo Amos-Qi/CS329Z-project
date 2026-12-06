@@ -241,7 +241,7 @@ export function ModuleCard({ panel, ui, mod: m, goal }: ModuleCardProps) {
 						{m.title}
 					</h2>
 					<span className="sr-only">
-						, {STATUS_LABEL[st]}
+						, {m.statusLabel}
 						{m.depsText ? `, ${m.depsText}` : ""}
 					</span>
 					<div className="tools">
@@ -306,10 +306,17 @@ function EvToggle({ ui, redoHere }: { ui: Ui; redoHere: boolean }) {
 	);
 }
 
+/** An attempt's status in words: one closed without finish_module was stopped, or never finished when the agent left it open. */
+function attemptWord(a: ModView["attempts"][number]): string {
+	if (a.status !== "abandoned") return a.status;
+	return a.closedBy === "unfinished" ? "never finished" : "stopped";
+}
+
 /** Attempt chips, only when a module has more than one attempt: replaced ones slashed, the shown one plain. */
 function AttemptChips({ mod: m }: { mod: ModView }) {
 	if (m.attempts.length < 2) return null;
-	const say = (a: ModView["attempts"][number]) => (a.replaced ? "replaced by redo" : a.current ? "shown" : a.status);
+	const say = (a: ModView["attempts"][number]) =>
+		a.replaced ? "replaced by redo" : a.current ? "shown" : attemptWord(a);
 	const label = `Attempts: ${m.attempts.map((a) => `#${a.n} ${say(a)}`).join(", ")}`;
 	return (
 		<span className="chips" {...tipImg(label)}>

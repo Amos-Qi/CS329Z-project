@@ -1,11 +1,27 @@
-import { type AgentPlanTreeNode, buildAgentPlanTree, type PlanNodeDecomposer, type PlanNodeSpec } from "./plan-tree.ts";
+import {
+	type AgentPlanTreeNode,
+	buildAgentPlanTree,
+	type PlanNodeDecomposer,
+	type PlanNodeSpec,
+	type PlanTreeProgress,
+} from "./plan-tree.ts";
 import type { PlannedGoalInput, PlannedModuleInput } from "./store.ts";
+
+/** A node assessed while refining a plan. seeded: it took its children from the draft (no model call). */
+export type LivePlanProgress = PlanTreeProgress & { seeded: boolean };
+
+export interface LivePlanOptions {
+	modules?: PlannedModuleInput[];
+	tree?: PlannedGoalInput;
+	signal?: AbortSignal;
+	onProgress?(progress: LivePlanProgress): void;
+}
 
 /** Refine draft goals, then adapt the tree's leaves to the existing module execution store. */
 export async function buildLivePlan(
 	request: string,
 	decompose: PlanNodeDecomposer,
-	options: { modules?: PlannedModuleInput[]; tree?: PlannedGoalInput; signal?: AbortSignal } = {},
+	options: LivePlanOptions = {},
 ): Promise<{ modules: PlannedModuleInput[]; tree: PlannedGoalInput }> {
 	const drafts = options.modules ?? [];
 	const byGoal = new Map(drafts.map((module) => [module.title, module]));
@@ -35,17 +51,23 @@ export async function buildLivePlan(
 				}
 			: undefined);
 	if (initial) seed({ ...initial, goal: request });
+	const seeded = new Set<string>();
+	const onProgress = options.onProgress;
 	const root = await buildAgentPlanTree(
 		request,
 		async (context) => {
 			const children = seeds.get(context.node.goal)?.children;
 			if (children?.length) {
 				if (children.length < 2) throw new Error("Each parent goal needs at least two smaller subgoals.");
+				seeded.add(context.node.id);
 				return { splittable: true, children: children.map(asSpec) };
 			}
 			return decompose(context);
 		},
-		{ signal: options.signal },
+		{
+			signal: options.signal,
+			onProgress: onProgress && ((progress) => onProgress({ ...progress, seeded: seeded.has(progress.path) })),
+		},
 	);
 
 	const modules: PlannedModuleInput[] = [];

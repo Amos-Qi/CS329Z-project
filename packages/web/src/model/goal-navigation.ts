@@ -1,6 +1,13 @@
 import type { ModuleId, PlanGoalNode } from "@vcm/protocol";
 import { joinAnd } from "./format.ts";
-import { type ModView, type OverviewRow, type Panel, rollUpStatus, STATUS_LABEL } from "./panel.ts";
+import {
+	type ModView,
+	NEVER_FINISHED_LABEL,
+	type OverviewRow,
+	type Panel,
+	rollUpLabel,
+	rollUpStatus,
+} from "./panel.ts";
 
 export function goalTrail(root: PlanGoalNode, id: string): PlanGoalNode[] | undefined {
 	if (root.id === id || root.moduleId === id) return [root];
@@ -78,6 +85,7 @@ export function goalRow(node: PlanGoalNode, rows: Map<string, OverviewRow>, ende
 		children.map((row) => row.status),
 		ended,
 	);
+	const statusLabel = rollUpLabel(status, children);
 	return {
 		id: node.id,
 		title: node.goal,
@@ -86,7 +94,8 @@ export function goalRow(node: PlanGoalNode, rows: Map<string, OverviewRow>, ende
 		deps: [],
 		checks: children.flatMap((row) => row.checks),
 		canChange: false,
-		label: `${node.id} ${node.goal}, ${STATUS_LABEL[status]}, ${node.children.length} subgoals`,
+		label: `${node.id} ${node.goal}, ${statusLabel}, ${node.children.length} subgoals`,
+		statusLabel,
 		desc: `${node.children.length} subgoals`,
 	};
 }
@@ -112,7 +121,12 @@ export function topLevelPlan(panel: Panel): Panel {
 			leaves.map((leaf) => leaf.status),
 			!!panel.summary,
 		);
-		const complete = leaves.filter((leaf) => leaf.status === "verified" || leaf.status === "unverified").length;
+		const statusLabel = rollUpLabel(status, leaves);
+		// a leaf the agent left open draws the unverified shape but was never completed
+		const complete = leaves.filter(
+			(leaf) =>
+				leaf.status === "verified" || (leaf.status === "unverified" && leaf.statusLabel !== NEVER_FINISHED_LABEL),
+		).length;
 		const desc = `${complete} of ${leaves.length} subtasks completed`;
 		byId[node.id] = {
 			...sample,
@@ -122,12 +136,13 @@ export function topLevelPlan(panel: Panel): Panel {
 			short: node.goal,
 			goal: node.description,
 			status,
+			statusLabel,
 			flag: leaves.some((leaf) => leaf.flag),
 			flags: leaves.flatMap((leaf) => leaf.flags),
 			tests: null,
 			evidenceText: desc,
 			desc,
-			tip: `${node.id} ${node.goal} — ${STATUS_LABEL[status]}. ${desc}`,
+			tip: `${node.id} ${node.goal} — ${statusLabel}. ${desc}`,
 			canChange: false,
 			canCorrect: false,
 			canRedo: false,
@@ -167,7 +182,7 @@ export function topLevelPlan(panel: Panel): Panel {
 				dependents,
 				depsText,
 				desc,
-				tip: `${id} ${view.title} — ${STATUS_LABEL[view.status]}. ${desc}`,
+				tip: `${id} ${view.title} — ${view.statusLabel}. ${desc}`,
 			};
 		}
 	}

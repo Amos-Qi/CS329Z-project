@@ -25,10 +25,44 @@ export class TraceStore {
 	}
 }
 
-export function readTrace(file: string): TraceEvent[] {
+/** Files readTrace has warned about: Home lists runs every few seconds, and one warning per file is enough. */
+const warned = new Set<string>();
+
+/** One trace line as an event, or undefined when it is not one (not JSON, or not an object with a type). */
+function parseEvent(line: string): TraceEvent | undefined {
+	try {
+		const value: unknown = JSON.parse(line);
+		return typeof value === "object" && value !== null && typeof (value as { type?: unknown }).type === "string"
+			? (value as TraceEvent)
+			: undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * The events in a trace file, [] when there is none. A line that is not an event (an unclean exit can
+ * leave a torn last line) is skipped, and the first read of such a file warns once; the other events
+ * keep their `seq` as written.
+ */
+export function readTrace(file: string, warn: (message: string) => void = console.warn): TraceEvent[] {
 	if (!existsSync(file)) return [];
-	return readFileSync(file, "utf8")
-		.split("\n")
-		.filter((line) => line.trim())
-		.map((line) => JSON.parse(line) as TraceEvent);
+	return parseTrace(file, readFileSync(file, "utf8"), warn);
+}
+
+/** The events in `text`, the contents of the trace file `file`, as readTrace reads them. */
+export function parseTrace(file: string, text: string, warn: (message: string) => void = console.warn): TraceEvent[] {
+	const events: TraceEvent[] = [];
+	let skipped = 0;
+	for (const line of text.split("\n")) {
+		if (!line.trim()) continue;
+		const event = parseEvent(line);
+		if (event) events.push(event);
+		else skipped++;
+	}
+	if (skipped && !warned.has(file)) {
+		warned.add(file);
+		warn(`[vcm] ${file}: skipped ${skipped} unreadable line${skipped === 1 ? "" : "s"} (torn write?)`);
+	}
+	return events;
 }

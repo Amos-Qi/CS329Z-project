@@ -490,9 +490,8 @@ function Criteria({ m }: { m: PlanItem }) {
 function GoalNode({ node, items }: { node: PlanGoalView; items: Map<ModuleId, PlanItem> }) {
 	const m = node.moduleId ? items.get(node.moduleId) : undefined;
 	const status = node.status;
-	const label =
-		status &&
-		(node.moduleId ? STATUS_LABEL[status] : `${STATUS_LABEL[status]}, rolled up from ${joinAnd(node.leaves)}`);
+	const words = status && (node.statusLabel ?? STATUS_LABEL[status]);
+	const label = words && (node.moduleId ? words : `${words}, rolled up from ${joinAnd(node.leaves)}`);
 	// a leaf linked by module id may word its goal unlike the module's title: then both show
 	const goal = m && node.goal.trim() !== m.title.trim() ? node.goal : "";
 	// the card hides a leaf's description when it repeats the module's purpose; so does this

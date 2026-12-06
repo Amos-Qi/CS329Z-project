@@ -1,15 +1,16 @@
 /**
  * Home (no run selected): start a run (task, variant, agent, "Pause after plan"), the list of runs
- * (live first) to open for replay, and the skin chooser (SkinPicker; left out in study mode, which pins
- * the skin). Loads its own data through `api`. Few words, same visual system (`.home`, `.hero`,
+ * (live first) to open for replay, the SWE-bench trials (Harbor traces the server lists, each with its
+ * verifier result) when there are any, and the skin chooser (SkinPicker; left out in study mode, which
+ * pins the skin). Loads its own data through `api`. Few words, same visual system (`.home`, `.hero`,
  * `.hcard`, `.hrow`, `.rl`/`.rlb`, `.sk-l`/`.skb` in styles/base.css); the hero's art is the skin's
  * decoration (vaporwave draws a sunset in it), hidden from assistive tech.
  */
 
 import type { AgentKind, RunSummary, ServerInfo, TaskSummary } from "@vcm/protocol";
-import { type FormEvent, useEffect, useState } from "react";
+import { type CSSProperties, type FormEvent, useEffect, useState } from "react";
 import { api } from "../api.ts";
-import type { GlyphStatus } from "../model/panel.ts";
+import { type GlyphStatus, verifierResult } from "../model/panel.ts";
 import { useSkin } from "../skins/index.ts";
 import { toast } from "../ui/announce.tsx";
 import { Icon } from "../ui/icons.tsx";
@@ -59,6 +60,12 @@ const when = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric"
 /** The model a run used, in the picker's words (the scripted agent runs on pi's faux provider). */
 function agentName(model: string): string {
 	return model.startsWith("faux/") ? "Scripted agent" : model;
+}
+
+/** A benchmark trial's tag: what its verifier said (`resolved` when the reward is at least 1). */
+export function verifierTag(reward: number | null): string {
+	const result = verifierResult(reward);
+	return result === "no result" ? "no verifier result" : result;
 }
 
 function message(error: unknown): string {
@@ -213,21 +220,7 @@ export function Home({ onOpen, study = false }: HomeProps) {
 					</div>
 				) : null}
 			</section>
-			<section className="hcard" aria-labelledby="hRuns">
-				<h2 id="hRuns">
-					<Icon name="history" size={16} />
-					Runs
-				</h2>
-				{runs?.length ? (
-					<ul className="rl">
-						{runs.map((r) => (
-							<RunRow key={r.runId} run={r} title={tasks.find((t) => t.id === r.taskId)?.title} onOpen={onOpen} />
-						))}
-					</ul>
-				) : runs ? (
-					<div className="empty">No runs yet</div>
-				) : null}
-			</section>
+			<RunLists runs={runs} tasks={tasks} onOpen={onOpen} />
 			{/* a preference, so after the page's own ways in: starting a run and opening one (the runs stay on
 			    the first screen of a laptop) */}
 			{study ? null : <SkinPicker />}
@@ -235,9 +228,73 @@ export function Home({ onOpen, study = false }: HomeProps) {
 	);
 }
 
-/** One run: state glyph, task (+ variant tag), agent, start time. Opens the run. */
+/** Props of RunLists. */
+export interface RunListsProps {
+	/** Every listed run, live first (undefined until the first answer). */
+	runs: RunSummary[] | undefined;
+	tasks: readonly TaskSummary[];
+	onOpen: (runId: string) => void;
+}
+
+/**
+ * The runs: the app's runs (live and recorded), then a SWE-bench section of benchmark trials, only when
+ * the server lists any (each row names its instance and says what the verifier gave).
+ */
+export function RunLists({ runs, tasks, onOpen }: RunListsProps) {
+	const app = runs?.filter((r) => !r.benchmark);
+	const bench = runs?.filter((r) => !!r.benchmark) ?? [];
+	return (
+		<>
+			<section className="hcard" aria-labelledby="hRuns">
+				<h2 id="hRuns">
+					<Icon name="history" size={16} />
+					Runs
+				</h2>
+				{app?.length ? (
+					<ul className="rl">
+						{app.map((r) => (
+							<RunRow key={r.runId} run={r} title={tasks.find((t) => t.id === r.taskId)?.title} onOpen={onOpen} />
+						))}
+					</ul>
+				) : app ? (
+					<div className="empty">No runs yet</div>
+				) : null}
+			</section>
+			{bench.length ? (
+				<section className="hcard" aria-labelledby="hBench">
+					<h2 id="hBench">
+						<Icon name="flask" size={16} />
+						SWE-bench
+					</h2>
+					<ul className="rl">
+						{bench.map((r) => (
+							<RunRow key={r.runId} run={r} onOpen={onOpen} />
+						))}
+					</ul>
+				</section>
+			) : null}
+		</>
+	);
+}
+
+/*
+ * A trial's verifier tag is the point of its row: where the row is too narrow for the instance and the tag
+ * (a phone), the tag goes under the instance instead of being cut off with it. On a wide row both stay on
+ * one line, as an app run's variant tag does.
+ */
+const TRIAL_NAME: CSSProperties = { display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 6, rowGap: 2 };
+const TRIAL_INSTANCE: CSSProperties = { minWidth: 0, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" };
+const TRIAL_TAG: CSSProperties = { whiteSpace: "nowrap" };
+
+/**
+ * One run: state glyph, task (+ variant tag), agent, start time. Opens the run. A benchmark trial is named
+ * by its instance and tagged with its verifier result instead.
+ */
 function RunRow({ run, title, onOpen }: { run: RunSummary; title?: string; onOpen: (runId: string) => void }) {
 	const st = runState(run);
+	const verifier = run.benchmark ? verifierTag(run.benchmark.reward) : undefined;
+	const tag = verifier ?? run.variant;
+	const name = run.title ?? run.benchmark?.instance ?? title ?? run.taskId;
 	return (
 		<li>
 			{/* one tooltip on the button, so keyboard focus shows it as hover does */}
@@ -245,19 +302,21 @@ function RunRow({ run, title, onOpen }: { run: RunSummary; title?: string; onOpe
 				type="button"
 				className="rlb"
 				data-k={`run-${run.runId}`}
-				data-tip={`${st.label} · ${run.runId}`}
+				data-tip={[st.label, verifier ? `verifier: ${verifier}` : "", run.runId].filter(Boolean).join(" · ")}
 				onClick={() => onOpen(run.runId)}
 			>
 				<span aria-hidden="true">
 					<Glyph status={st.glyph} size={16} animate={st.active} />
 				</span>
-				<span className="nm">
+				<span className="nm" style={verifier ? TRIAL_NAME : undefined}>
 					<span className="sr-only">{st.label}: </span>
-					{title ?? run.taskId}
-					{run.variant ? (
+					{verifier ? <span style={TRIAL_INSTANCE}>{name}</span> : name}
+					{tag ? (
 						<>
 							{" "}
-							<span className="tag">{run.variant}</span>
+							<span className="tag" style={verifier ? TRIAL_TAG : undefined}>
+								{tag}
+							</span>
 						</>
 					) : null}
 				</span>

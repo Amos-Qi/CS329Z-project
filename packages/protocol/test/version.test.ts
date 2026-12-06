@@ -4,7 +4,7 @@ import { DEFAULT_KNOBS, PROTOCOL_VERSION, type ProtocolKnobs, resolveKnobs, TRAC
 describe("versions", () => {
 	it("names the protocol and numbers the trace format", () => {
 		expect(PROTOCOL_VERSION).toBe("vcm-modules/2.0");
-		expect(TRACE_VERSION).toBe(2);
+		expect(TRACE_VERSION).toBe(3);
 	});
 });
 

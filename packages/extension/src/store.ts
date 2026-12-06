@@ -1,5 +1,6 @@
 import type {
 	Attempt,
+	AttemptCloseCause,
 	AttemptStatus,
 	Author,
 	FileChange,
@@ -131,6 +132,14 @@ export class ModuleStore {
 
 	get activeAttempt(): Attempt | undefined {
 		return this.activeAttemptId ? this.attempts.get(this.activeAttemptId) : undefined;
+	}
+
+	/** Attempts still running, in start order (at most one in practice; a run end closes them all). */
+	openAttempts(): Attempt[] {
+		return this.attemptOrder.flatMap((id) => {
+			const attempt = this.attempts.get(id);
+			return attempt?.status === "running" ? [attempt] : [];
+		});
 	}
 
 	/** Attempts that started after the given one, in order (for conservative invalidation). */
@@ -319,7 +328,8 @@ export class ModuleStore {
 		this.attempts.set(attempt.attemptId, attempt);
 		this.attemptOrder.push(attempt.attemptId);
 		this.activeAttemptId = attempt.attemptId;
-		this.emit({ type: "attempt_started", attempt });
+		// a copy: endAttempt and invalidate change the store's attempt, and the event must keep its start state
+		this.emit({ type: "attempt_started", attempt: { ...attempt } });
 		return attempt;
 	}
 
@@ -332,13 +342,17 @@ export class ModuleStore {
 			validation?: ValidationResult[];
 			endCheckpoint?: string;
 			fileChanges?: FileChange[];
+			/** Closed without finish_module (status "abandoned"): why. Recorded as `closedBy`. */
+			cause?: AttemptCloseCause;
 		},
 	): void {
 		const attempt = this.attempts.get(attemptId);
 		if (!attempt) return;
-		Object.assign(attempt, { ...result, endedAt: Date.now() });
+		const { cause, ...ended } = result;
+		Object.assign(attempt, { ...ended, endedAt: Date.now() });
+		if (cause) attempt.closedBy = cause;
 		if (this.activeAttemptId === attemptId) this.activeAttemptId = null;
-		this.emit({ type: "attempt_ended", attemptId, ...result });
+		this.emit({ type: "attempt_ended", attemptId, ...ended, ...(cause && { cause }) });
 	}
 
 	invalidateModules(moduleIds: ReadonlySet<string>, reason: string): void {

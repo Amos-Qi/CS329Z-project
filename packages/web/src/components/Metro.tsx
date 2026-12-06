@@ -369,7 +369,9 @@ function Station({ m, i, status, current, related, onSelect }: StationProps) {
 		m.isPre || status === m.status
 			? m.tip
 			: `${m.id} · ${m.title} — ${shownLabel(m.status, status)}${m.desc ? ` · ${m.desc}` : ""}`;
-	const aria = m.isPre ? `${m.title}${flagged}` : `${m.id} ${m.title}, ${shownLabel(m.status, status)}${flagged}`;
+	// the module's own words (a module the agent left open is not "Done"); a redo preview's otherwise
+	const label = status === m.status ? m.statusLabel : shownLabel(m.status, status);
+	const aria = m.isPre ? `${m.title}${flagged}` : `${m.id} ${m.title}, ${label}${flagged}`;
 	/* ONE compact evidence graphic per station: the latest tests as pips; pre uses the activity
 	   strip's tick vocabulary, so one legend covers both */
 	let ev: ReactNode = null;
