@@ -1,7 +1,8 @@
-import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { join, sep } from "node:path";
 import {
 	type AgentKind,
+	type BenchmarkInfo,
 	isRunId,
 	type RunSummary,
 	type StartRunRequest,
@@ -37,14 +38,102 @@ function uniqueRunId(base: string, taken: (id: string) => boolean): string {
 	return id;
 }
 
+/** A Harbor trial with a VCM trace: `runsDir/harbor/<job>/<trial>/agent/vcm/trace.jsonl`. */
+interface HarborTrial {
+	job: string;
+	trial: string;
+	/** The trial folder (result.json lives here). */
+	dir: string;
+	trace: string;
+}
+
+/** Harbor's output folder inside runsDir (evals/harbor/README.md, "Execution and results"). */
+const HARBOR_DIR = "harbor";
+/** Every Harbor run id starts with this; other ids never reach the Harbor map. */
+const HARBOR_PREFIX = "harbor.";
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+/** The names of the real folders (not links) in `dir`, sorted so that `-2` suffixes stay the same between scans. */
+function folders(dir: string): string[] {
+	return readdirSync(dir, { withFileTypes: true })
+		.filter((entry) => entry.isDirectory())
+		.map((entry) => entry.name)
+		.sort();
+}
+
+/**
+ * What a Harbor trial's result.json says about it. The instance is `task_name`, else the trial folder
+ * name without Harbor's trailing `__<suffix>`; the reward is `verifier_result.rewards.reward`, else the
+ * first numeric reward, else null (no file, unreadable, or no verifier result).
+ */
+function benchmarkInfo({ job, trial, dir }: HarborTrial): BenchmarkInfo {
+	let result: unknown;
+	try {
+		result = JSON.parse(readFileSync(join(dir, "result.json"), "utf8"));
+	} catch {
+		result = undefined;
+	}
+	const fields = isObject(result) ? result : {};
+	const taskName = typeof fields.task_name === "string" && fields.task_name.trim() ? fields.task_name : undefined;
+	const verifier = isObject(fields.verifier_result) ? fields.verifier_result : {};
+	const rewards = isObject(verifier.rewards) ? verifier.rewards : {};
+	const reward = isNumber(rewards.reward) ? rewards.reward : Object.values(rewards).find(isNumber);
+	return {
+		dataset: "swebench",
+		job,
+		trial,
+		instance: taskName ?? trial.replace(/__[A-Za-z0-9]+$/, ""),
+		reward: reward ?? null,
+	};
+}
+
+/**
+ * A Harbor trial's trace file with links followed, or undefined when it is gone or leads out of the
+ * trial folder. The trial's agent/ folder is written from inside Harbor's container, so a link planted
+ * there (to a host file, or to another trial) must never make the server read what it points at.
+ */
+function trialTrace({ dir, trace }: HarborTrial): string | undefined {
+	try {
+		const real = realpathSync(trace);
+		return real.startsWith(`${realpathSync(dir)}${sep}`) ? real : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** A recorded run's summary, or undefined when its trace has no run_started. */
+function recordedSummary(runId: string, events: TraceEvent[]): RunSummary | undefined {
+	const started = events.find((e) => e.type === "run_started");
+	if (started?.type !== "run_started") return undefined;
+	const ended = events.findLast((e) => e.type === "run_ended");
+	return {
+		runId,
+		taskId: started.run.taskId,
+		variant: started.run.variant,
+		model: started.run.model,
+		startedAt: started.t,
+		live: false,
+		status: ended?.type === "run_ended" ? ended.status : "incomplete",
+	};
+}
+
 export class RunManager implements RunBackend {
 	private readonly runs = new Map<string, Run>();
 	/** Run ids being created (Run.create is async), so a second start in the same second gets another id. */
 	private readonly starting = new Set<string>();
 	private readonly config: Config;
 	private readonly agents: Partial<Record<AgentKind, SessionFactory>>;
-	/** Run folders already warned about (a name that is not a run id), so each is named once. */
-	private readonly warnedFolders = new Set<string>();
+	/**
+	 * Harbor run id → trial, from the last scan (listRuns, or a lookup of a Harbor id it lacked). Harbor
+	 * ids name a trace only through this map, never by joining the id into a path.
+	 */
+	private harbor = new Map<string, HarborTrial>();
+	/** Unreadable entries listRuns has warned about (once each). */
+	private readonly warned = new Set<string>();
 
 	/** `agents.model` runs the configured model; `agents.scripted` is the scripted demo agent. */
 	constructor(config: Config, agents: Partial<Record<AgentKind, SessionFactory>>) {
@@ -97,52 +186,133 @@ export class RunManager implements RunBackend {
 	}
 
 	/**
-	 * The run's events: live, or recorded in runsDir; undefined when there is no such run (no live run
-	 * and no `<id>/trace.jsonl`, so a folder that holds no run, such as runs/harbor, is none either).
+	 * The run's events: live, a Harbor trial (through the Harbor map), or recorded in runsDir; undefined
+	 * when there is no such run (no live run, no Harbor trial and no `<id>/trace.jsonl`, so a folder that
+	 * holds no run, such as runs/harbor, is none either).
 	 */
 	trace(runId: string): TraceEvent[] | undefined {
-		// callers check ids already; this keeps a bad one from ever reaching a path
-		if (!isRunId(runId))
-			throw new ApiError(400, "bad_run_id", "The run id is not valid (letters, digits, '.', '_', '-')");
+		checkRunId(runId);
 		const live = this.runs.get(runId);
 		if (live) return live.trace.events;
+		const trial = this.harborTrial(runId);
+		if (trial) {
+			const file = trialTrace(trial);
+			return file ? readTrace(file) : undefined;
+		}
 		const file = join(this.config.runsDir, runId, "trace.jsonl");
 		return existsSync(file) ? readTrace(file) : undefined;
 	}
 
+	/** One run's summary (GET /api/runs/:id), with `benchmark` for a Harbor trial; undefined when there is no such run. */
+	runSummary(runId: string): RunSummary | undefined {
+		checkRunId(runId);
+		const live = this.runs.get(runId);
+		if (live) return live.summary();
+		const trial = this.harborTrial(runId);
+		if (trial) return this.harborSummary(runId, trial);
+		const file = join(this.config.runsDir, runId, "trace.jsonl");
+		return existsSync(file) ? recordedSummary(runId, readTrace(file)) : undefined;
+	}
+
 	listRuns(): RunSummary[] {
 		const summaries = new Map<string, RunSummary>();
-		if (existsSync(this.config.runsDir)) {
-			for (const entry of readdirSync(this.config.runsDir, { withFileTypes: true })) {
-				if (!entry.isDirectory()) continue;
-				const file = join(this.config.runsDir, entry.name, "trace.jsonl");
-				// the panel opens a run by its id and the server refuses one outside RUN_ID, so such a folder
-				// (a Finder copy: "<id> copy") is not listed
-				if (!isRunId(entry.name)) {
-					if (existsSync(file) && !this.warnedFolders.has(entry.name)) {
-						this.warnedFolders.add(entry.name);
-						console.warn(
-							`[vcm] runs/${entry.name} is not listed: a run folder's name may hold only letters, digits, '.', '_' and '-' (rename it to open the run)`,
-						);
-					}
-					continue;
-				}
-				const events = readTrace(file);
-				const started = events.find((e) => e.type === "run_started");
-				if (started?.type !== "run_started") continue;
-				const ended = events.findLast((e) => e.type === "run_ended");
-				summaries.set(entry.name, {
-					runId: entry.name,
-					taskId: started.run.taskId,
-					variant: started.run.variant,
-					model: started.run.model,
-					startedAt: started.t,
-					live: false,
-					status: ended?.type === "run_ended" ? ended.status : "incomplete",
-				});
+		const { runsDir } = this.config;
+		const names = existsSync(runsDir) ? (this.orWarn("the runs folder", runsDir, () => folders(runsDir)) ?? []) : [];
+		// each entry on its own: one unreadable trace must not break the list
+		for (const name of names) {
+			const file = join(runsDir, name, "trace.jsonl");
+			// the panel opens a run by its id and the server refuses one outside RUN_ID, so such a folder
+			// (a Finder copy: "<id> copy") is not listed
+			if (!isRunId(name)) {
+				if (existsSync(file))
+					this.warnOnce(
+						file,
+						`[vcm] runs/${name} is not listed: a run folder's name may hold only letters, digits, '.', '_' and '-' (rename it to open the run)`,
+					);
+				continue;
 			}
+			const summary = this.orWarn(name, file, () => recordedSummary(name, readTrace(file)));
+			if (summary) summaries.set(name, summary);
+		}
+		this.harbor = this.scanHarbor();
+		for (const [runId, trial] of this.harbor) {
+			const summary = this.orWarn(runId, trial.trace, () => this.harborSummary(runId, trial));
+			if (summary) summaries.set(runId, summary);
 		}
 		for (const run of this.runs.values()) summaries.set(run.runId, run.summary());
 		return [...summaries.values()].sort((a, b) => b.startedAt - a.startedAt);
 	}
+
+	/** A Harbor trial's summary: its trace's, titled by the instance, with result.json's benchmark info. */
+	private harborSummary(runId: string, trial: HarborTrial): RunSummary | undefined {
+		const file = trialTrace(trial);
+		const summary = file ? recordedSummary(runId, readTrace(file)) : undefined;
+		if (!summary) return undefined;
+		const benchmark = benchmarkInfo(trial);
+		return { ...summary, title: benchmark.instance, benchmark };
+	}
+
+	/**
+	 * The Harbor trial a Harbor run id names, scanning again when the map lacks it (a panel opened before
+	 * any listing). A run folder by that name is never a trial's id (scanHarbor counts it as taken), so
+	 * looking it up needs no scan.
+	 */
+	private harborTrial(runId: string): HarborTrial | undefined {
+		if (!runId.startsWith(HARBOR_PREFIX)) return undefined;
+		if (!this.harbor.has(runId) && !existsSync(join(this.config.runsDir, runId))) this.harbor = this.scanHarbor();
+		return this.harbor.get(runId);
+	}
+
+	/**
+	 * Harbor trials with a VCM trace, exactly two folder levels below runsDir/harbor (no recursion), by
+	 * id `harbor.<job>.<trial>` (made safe for a run id; `-2`, `-3`… when two trials, or a trial and a
+	 * run folder, would share one).
+	 */
+	private scanHarbor(): Map<string, HarborTrial> {
+		const root = join(this.config.runsDir, HARBOR_DIR);
+		const found = new Map<string, HarborTrial>();
+		if (!existsSync(root)) return found;
+		const taken = (id: string) => found.has(id) || this.runs.has(id) || existsSync(join(this.config.runsDir, id));
+		for (const job of this.orWarn(HARBOR_DIR, root, () => folders(root)) ?? []) {
+			const jobDir = join(root, job);
+			for (const trial of this.orWarn(`${HARBOR_DIR}/${job}`, jobDir, () => folders(jobDir)) ?? []) {
+				const dir = join(jobDir, trial);
+				const trace = join(dir, "agent", "vcm", "trace.jsonl");
+				if (!existsSync(trace)) continue;
+				const entry: HarborTrial = { job, trial, dir, trace };
+				if (!trialTrace(entry)) {
+					this.warnOnce(
+						trace,
+						`[vcm] skipped ${HARBOR_DIR}/${job}/${trial} (${trace}): its trace links out of the trial folder`,
+					);
+					continue;
+				}
+				found.set(uniqueRunId(`${HARBOR_PREFIX}${safeId(job)}.${safeId(trial)}`, taken), entry);
+			}
+		}
+		return found;
+	}
+
+	/** `read()`, or undefined when it throws, with one warning per `path` (listRuns runs every few seconds). */
+	private orWarn<T>(what: string, path: string, read: () => T): T | undefined {
+		try {
+			return read();
+		} catch (error) {
+			this.warnOnce(path, `[vcm] skipped ${what} (${path}): ${error instanceof Error ? error.message : String(error)}`);
+			return undefined;
+		}
+	}
+
+	/** Prints `message` the first time `path` has a problem; later problems with it stay quiet. */
+	private warnOnce(path: string, message: string): void {
+		if (this.warned.has(path)) return;
+		this.warned.add(path);
+		console.warn(message);
+	}
+}
+
+/** Callers check ids already; this keeps a bad one from ever reaching a path. */
+function checkRunId(runId: string): void {
+	if (!isRunId(runId))
+		throw new ApiError(400, "bad_run_id", "The run id is not valid (letters, digits, '.', '_', '-')");
 }
