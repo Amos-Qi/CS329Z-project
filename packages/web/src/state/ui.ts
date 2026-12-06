@@ -22,6 +22,9 @@ import type { Controls } from "../controls.ts";
 import { cssKey } from "../model/format.ts";
 import { goalTrail, topGoalId, topLevelPlan } from "../model/goal-navigation.ts";
 import {
+	BUSY_UNTIL,
+	busyWhat,
+	byWords,
 	type Flag,
 	type LogEvent,
 	type LogType,
@@ -54,6 +57,18 @@ export interface EditorState {
 	/** Redo only: "what went wrong". */
 	note: string;
 	row: string;
+	/**
+	 * Change only: the instruction version your text started from. When the module's version moves on while you
+	 * edit (a goal repair rewrote it), Save does not overwrite it unseen: it asks you to check first.
+	 */
+	base?: number;
+}
+
+/** Text kept from a closed editor (UiState.drafts), with the version a change started from. */
+export interface Draft {
+	text: string;
+	note: string;
+	base?: number;
 }
 
 /** What opened an editor, for focus return: the trigger's data-k, and the selection to restore (decision card). */
@@ -89,7 +104,7 @@ export interface UiState {
 	pop: PopKind | null;
 	editor: EditorState | null;
 	/** Text kept from editors closed with Esc or by moving the selection, by `kind:id`. */
-	drafts: Record<string, { text: string; note: string }>;
+	drafts: Record<string, Draft>;
 	noteDraft: string;
 	lf: LogFilter;
 	/** Expanded log row id. */
@@ -113,6 +128,8 @@ export interface UiState {
 	ovFold: boolean | null;
 	/** Expanded folders in the selected goal's detail card. */
 	goalPath: string[];
+	/** Counts the server's errors (serverError), so a component waiting on a request can give up on it. */
+	errorSeq: number;
 }
 
 /** Log type chips: key, icon, short text, tooltip (the mockup's TYPES, plus Agent for the agent's narration). */
@@ -244,6 +261,7 @@ export function initialUi(init: Partial<UiState> = {}): UiState {
 		tail: false,
 		ovFold: null,
 		goalPath: [],
+		errorSeq: 0,
 		...init,
 	};
 }
@@ -346,10 +364,13 @@ export interface UiActions {
 	reset(): void;
 	/**
 	 * After the panel changed: an editor whose module can no longer take it (a Change for a module that
-	 * started, a Correct for one that stopped running, a Redo that is no longer possible) closes, its text
-	 * kept as a draft, and says so. When the plan overview opens by default again, your fold of it goes.
+	 * started or left the plan, a Correct for one that stopped running, a Redo that is no longer possible)
+	 * closes, its text kept as a draft, and says so; not while the plan is revised or a redo set up (the
+	 * editors wait for it). When the plan overview opens by default again, your fold of it goes.
 	 */
 	reconcile(): void;
+	/** The server refused a request (an error message came back): what waited on an answer stops waiting. */
+	serverError(): void;
 }
 
 /** What components receive: the state (with `sel` resolved) plus every transition. */
@@ -423,13 +444,13 @@ export class UiStore implements UiActions {
 		const ed = this.state.editor;
 		if (!ed) return {};
 		return {
-			drafts: { ...this.state.drafts, [draftKey(ed)]: { text: ed.text, note: ed.note } },
+			drafts: { ...this.state.drafts, [draftKey(ed)]: draftOf(ed) },
 			editor: null,
 			edOpener: null,
 		};
 	}
 
-	private withoutDraft(ed: EditorState): Record<string, { text: string; note: string }> {
+	private withoutDraft(ed: EditorState): Record<string, Draft> {
 		const drafts = { ...this.state.drafts };
 		delete drafts[draftKey(ed)];
 		return drafts;
@@ -522,7 +543,8 @@ export class UiStore implements UiActions {
 	};
 
 	changeGoal = (edit: GoalEdit): boolean => {
-		if (!this.panel?.live || this.panel.busy || this.panel.overview?.version !== edit.planVersion) return false;
+		const panel = this.panel;
+		if (!panel?.live || panel.busy || panel.revising || panel.overview?.version !== edit.planVersion) return false;
 		return this.controls?.changeGoal(edit) ?? false;
 	};
 
@@ -566,10 +588,16 @@ export class UiStore implements UiActions {
 			const stashed = this.stash();
 			const drafts = stashed.drafts ?? s.drafts;
 			const d = drafts[`${kind}:${id}`];
-			Object.assign(patch, stashed, {
-				editor: { kind, id, text: d ? d.text : kind === "correct" ? "" : m.cur.text, note: d ? d.note : "", row },
-				edOpener: opener,
-			});
+			const editor: EditorState = {
+				kind,
+				id,
+				text: d ? d.text : kind === "correct" ? "" : m.cur.text,
+				note: d ? d.note : "",
+				row,
+			};
+			// a change remembers the version it started from (a draft: the one its text started from)
+			if (kind === "change") editor.base = d?.base ?? m.cur.v;
+			Object.assign(patch, stashed, { editor, edOpener: opener });
 		}
 		if (s.view === "modules") {
 			if (this.sel() !== id) Object.assign(patch, { exp: null, evOpener: null });
@@ -588,7 +616,7 @@ export class UiStore implements UiActions {
 		const s = this.state;
 		const ed = s.editor;
 		if (!ed) return;
-		const drafts = keep ? { ...s.drafts, [draftKey(ed)]: { text: ed.text, note: ed.note } } : this.withoutDraft(ed);
+		const drafts = keep ? { ...s.drafts, [draftKey(ed)]: draftOf(ed) } : this.withoutDraft(ed);
 		const op = s.edOpener;
 		const patch: Partial<UiState> = { drafts, editor: null, edOpener: null };
 		if (op && op.sel !== undefined && s.view === "modules") Object.assign(patch, { sel: op.sel, pinned: true });
@@ -607,14 +635,28 @@ export class UiStore implements UiActions {
 		}
 		// the agent can no longer act on it (the run ended, or a replay is scrubbed back): nothing is sent
 		if (!panel.live) return;
+		// the plan is being revised (or a redo set up): the server takes nothing now; the editor stays as it is
+		if (panel.busy || panel.revising) {
+			toast(`${waitWords(panel)} · your text stays here`);
+			return;
+		}
 		if (!ed.text.trim()) {
 			this.set({ focus: ["edtext"] });
 			return;
 		}
 		const m = panel.byId[ed.id];
-		// the module started (or finished) while you typed: a change would no longer be "used when it starts"
-		if (ed.kind === "change" ? !m?.canChange : !m?.canCorrect) {
+		// the module started (or finished, or left the plan) while you typed: a change would no longer be "used when
+		// it starts"
+		if (ed.kind === "change" ? !m?.canChange || !m.inPlan : !m?.canCorrect) {
 			this.reconcile();
+			return;
+		}
+		// its instructions moved on while you typed (a goal repair rewrote them): saving would overwrite them unseen
+		if (ed.kind === "change" && m && ed.base !== undefined && m.cur.v !== ed.base) {
+			this.set({ editor: { ...ed, base: m.cur.v }, focus: ["edtext"] });
+			toast(
+				`${ed.id}'s instructions changed to v${m.cur.v} (by ${byWords(m.cur.by)}) while you edited · check your text and save again`,
+			);
 			return;
 		}
 		const back = s.edOpener?.k;
@@ -647,8 +689,13 @@ export class UiStore implements UiActions {
 		const ed = s.editor;
 		const panel = this.panel;
 		if (ed?.kind !== "redo" || !panel?.serverHeld) return;
-		if (panel.busy) {
-			toast("A redo is being set up · try again when it has started");
+		const busy = busyWhat(panel);
+		if (busy) {
+			toast(
+				busy === "goal"
+					? "The plan is being revised after your goal change · redo when it has finished"
+					: "A redo is being set up · try again when it has started",
+			);
 			return;
 		}
 		// a redo panel left open after its module was replaced (e.g. from another tab) must not rewind to old work
@@ -672,7 +719,10 @@ export class UiStore implements UiActions {
 	};
 
 	togglePause = (on: boolean, focusKey: string): void => {
-		if (!this.panel?.live) return;
+		const panel = this.panel;
+		if (!panel?.live) return;
+		// nothing to pause at while the plan is revised: the agent is not heading to a boundary
+		if (panel.busy || panel.revising) return;
 		if (!this.controls?.armPause(on)) return;
 		this.set({ focus: [focusKey] });
 	};
@@ -710,7 +760,13 @@ export class UiStore implements UiActions {
 
 	sendNote = (): void => {
 		const text = this.state.noteDraft.trim();
-		if (!this.panel?.live) return;
+		const panel = this.panel;
+		if (!panel?.live) return;
+		// the server takes no note while the plan is revised: the draft stays in the field
+		if (panel.busy || panel.revising) {
+			toast(`${waitWords(panel)} · your note stays here`);
+			return;
+		}
 		if (!text) {
 			this.set({ focus: ["notein"] });
 			return;
@@ -741,6 +797,8 @@ export class UiStore implements UiActions {
 
 	continueRun = (): void => {
 		const panel = this.panel;
+		// a hold the repair ended is still on record for a moment: Continue waits for the revised plan
+		if (panel?.busy || panel?.revising) return;
 		const next = panel?.now.decision?.next;
 		const ok = this.controls?.continueRun() ?? false;
 		if (!ok) return;
@@ -765,12 +823,20 @@ export class UiStore implements UiActions {
 		this.set({ ovFold: !overviewOpen(this.state, ov), focus: ["ovtoggle"] });
 	};
 
-	/** A new look at the plan (the overview opens by default again: a plan came, a re-plan holds the agent) drops your fold. */
+	/**
+	 * A new look at the plan (the overview opens by default again: a plan came, a re-plan holds the agent) drops your
+	 * fold. A new plan version of the same run (a goal repair, a re-plan) keeps the open folders that are still
+	 * goals of it; another run starts with none open.
+	 */
 	private followOverview(): void {
-		const scope = `${this.panel?.runId}:${this.panel?.overview?.version}`;
+		const runId = this.panel?.runId;
+		const scope = `${runId}:${this.panel?.overview?.version}`;
 		if (scope !== this.goalScope) {
+			const sameRun = this.goalScope?.startsWith(`${runId}:`) ?? false;
 			this.goalScope = scope;
-			if (this.state.goalPath.length) this.set({ goalPath: [] });
+			const tree = this.panel?.overview?.tree;
+			const kept = sameRun && tree ? this.state.goalPath.filter((id) => goalTrail(tree, id)) : [];
+			if (kept.length !== this.state.goalPath.length) this.set({ goalPath: kept });
 		}
 		const expand = this.panel?.overview?.expand;
 		const opens = expand === true && this.lastExpand !== true;
@@ -1086,12 +1152,18 @@ export class UiStore implements UiActions {
 		const panel = this.panel;
 		// a scrubbed-back replay keeps its editor suspended (suspend()); a run that ended keeps it readable
 		if (!ed || !panel || panel.replaying) return;
+		// while the plan is revised (or a redo set up) every control waits, so an open editor waits too: what the
+		// panel says once it is done decides
+		if (panel.busy || panel.revising) return;
 		const m = panel.byId[ed.id];
+		const left = panel.overview?.changes?.dropped.some((d) => d.id === ed.id) ? " in the goal change" : "";
 		const why =
 			ed.kind === "change"
-				? !m?.canChange && panel.live
-					? `${ed.id} has started, so your change was kept as a draft`
-					: undefined
+				? panel.live && m && !m.inPlan
+					? `${ed.id} left the plan${left}, so your change was kept as a draft`
+					: !m?.canChange && panel.live
+						? `${ed.id} has started, so your change was kept as a draft`
+						: undefined
 				: ed.kind === "correct"
 					? !m?.canCorrect && panel.live
 						? `${ed.id} is no longer running, so your correction was kept as a draft`
@@ -1108,6 +1180,20 @@ export class UiStore implements UiActions {
 		this.set(patch);
 		toast(why);
 	};
+
+	serverError = (): void => {
+		this.set({ errorSeq: this.state.errorSeq + 1 });
+	};
+}
+
+/** The draft an editor leaves behind. */
+function draftOf(ed: EditorState): Draft {
+	return { text: ed.text, note: ed.note, ...(ed.base !== undefined ? { base: ed.base } : {}) };
+}
+
+/** What a control waits for while the server is busy: `Wait until the plan revision finishes` (or the redo's setup). */
+function waitWords(panel: Panel): string {
+	return `Wait until ${BUSY_UNTIL[busyWhat(panel) ?? "goal"]}`;
 }
 
 // ---- hook --------------------------------------------------------------------------------------
@@ -1245,6 +1331,7 @@ const ACTION_NAMES: Record<keyof UiActions, true> = {
 	keydown: true,
 	reset: true,
 	reconcile: true,
+	serverError: true,
 };
 
 /** The store's transitions as a plain object (they are arrow properties, so already bound). */

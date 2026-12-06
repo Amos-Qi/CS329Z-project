@@ -204,6 +204,91 @@ describe("ModuleStore", () => {
 	});
 });
 
+describe("ModuleStore.plan dependency checks", () => {
+	const mod = (id: string, title: string, ...dependsOn: string[]): PlannedModuleInput => ({
+		id,
+		title,
+		purpose: title,
+		instructions: title,
+		dependsOn,
+	});
+
+	it("rejects an unknown dependency, naming the module, the dependency and the plan's ids, and creates nothing", () => {
+		const { store: s, events } = store();
+		expect(() => s.plan([mod("M1", "Read"), mod("M2", "Write", "Index")], "bad", "agent")).toThrow(
+			'Module M2 ("Write") depends on unknown module "Index". Modules in this plan: M1, M2.',
+		);
+		expect(s.currentPlan).toBeUndefined();
+		expect(s.hasModule("M1")).toBe(false);
+		expect(events).toEqual([]);
+	});
+
+	it("rejects a module that lists itself, by id or by title", () => {
+		const { store: s, events } = store();
+		expect(() => s.plan([mod("M1", "Read", "M1"), mod("M2", "Write")], "bad", "agent")).toThrow(
+			'Module M1 ("Read") lists itself in dependsOn.',
+		);
+		expect(() => s.plan([mod("M1", "Read"), mod("M2", "Write", " write ")], "bad", "agent")).toThrow(
+			'Module M2 ("Write") lists itself in dependsOn.',
+		);
+		expect(events).toEqual([]);
+	});
+
+	it("rejects a cycle, naming it, before any version", () => {
+		const { store: s, events } = store();
+		expect(() =>
+			s.plan([mod("M1", "Read"), mod("M2", "Write", "M3"), mod("M3", "Index", "Write")], "bad", "agent"),
+		).toThrow("The plan has a dependency cycle: M2 → M3 → M2.");
+		expect(s.currentPlan).toBeUndefined();
+		expect(events).toEqual([]);
+	});
+
+	it("rejects a dependency on a module an earlier plan dropped, and keeps the current plan", () => {
+		const { store: s, events } = store();
+		s.plan([mod("M1", "Read"), mod("M2", "Write", "M1")], "first", "agent");
+		s.plan([mod("M2", "Write")], "drop M1", "agent");
+		const count = events.length;
+		expect(() => s.plan([mod("M2", "Write", "M1"), mod("M3", "Index")], "bad", "agent")).toThrow(
+			'Module M2 ("Write") depends on unknown module "M1". Modules in this plan: M2, M3.',
+		);
+		expect(s.planVersion).toBe(2);
+		expect(s.hasModule("M3")).toBe(false);
+		expect(events).toHaveLength(count);
+	});
+
+	it("an agent re-plan that repeats its dependsOn keeps the overseer's only while it names this plan's modules without a cycle", () => {
+		const { store: s } = store();
+		s.plan([mod("M1", "Storage"), mod("M2", "Help"), mod("M3", "Report", "M1")], "v1", "agent");
+		// a goal repair split M1
+		s.plan(
+			[mod("M1.1", "Storage A"), mod("M1.2", "Storage B"), mod("M2", "Help"), mod("M3", "Report", "M1.1", "M1.2")],
+			"repair",
+			"user",
+		);
+		s.plan([mod("M1", "Storage"), mod("M2", "Help"), mod("M3", "Report", "M1")], "v3", "agent");
+		expect(s.latest("M3")?.dependsOn).toEqual(["M1"]);
+		// still valid: kept
+		s.plan([mod("M1", "Storage"), mod("M2", "Help"), mod("M3", "Report", "M2")], "user order", "user");
+		s.plan([mod("M1", "Storage"), mod("M2", "Help"), mod("M3", "Report", "M1")], "v5", "agent");
+		expect(s.latest("M3")?.dependsOn).toEqual(["M2"]);
+		// kept, it would close a cycle with the agent's new dependency: the agent's
+		s.plan([mod("M1", "Storage"), mod("M2", "Help", "M3"), mod("M3", "Report", "M1")], "v6", "agent");
+		expect([s.latest("M2")?.dependsOn, s.latest("M3")?.dependsOn]).toEqual([["M3"], ["M1"]]);
+	});
+
+	it("resolves title dependencies case-insensitively", () => {
+		const { store: s } = store();
+		s.plan([DRAFT, { ...FINISH, dependsOn: ["  draft "] }], "first", "agent");
+		expect(s.latest("M2")?.dependsOn).toEqual(["M1"]);
+	});
+
+	it("a rejected plan does not use up module ids", () => {
+		const { store: s } = store();
+		expect(() => s.plan([DRAFT, { ...FINISH, dependsOn: ["Nothing"] }], "bad", "agent")).toThrow("unknown module");
+		expect(s.plan(MODULES, "first", "agent").moduleOrder).toEqual(["M1", "M2"]);
+	});
+});
+
 describe("closeOpenAttempts", () => {
 	/** A store with M1 running (started at checkpoint c1), and a host that records what it was asked. */
 	function setup(host: Partial<ModulesHost> = {}) {
@@ -343,6 +428,10 @@ describe("closeOpenAttempts", () => {
 describe("parseTestRun", () => {
 	it("is no test run when a successful command printed no counts", () => {
 		expect(parseTestRun("pytest --fixtures", "cache -- scope: session\n", false)).toBeUndefined();
+		// the last exit status wins (a test may print "exit code 0" itself)
+		expect(
+			parseTestRun("pytest", "test_exit: exit code 0 expected\n1 failed in 0.1s\n\nCommand exited with code 2", true),
+		).toMatchObject({ failed: 1, exitCode: 2, ok: false });
 		expect(parseTestRun("pytest", "ImportError while loading conftest", true)).toMatchObject({ ok: false });
 		expect(parseTestRun("pytest -q", "3 passed in 0.1s", false)).toMatchObject({ passed: 3, ok: true });
 	});
@@ -372,6 +461,10 @@ describe("parseTestRun", () => {
 			ok: true,
 		});
 		expect(parseTestRun("npm test", 'npm error Missing script: "test"', true)).toMatchObject({ ok: false });
+		// pi's bash tool appends the exit status to a failing command's output
+		expect(
+			parseTestRun("node --test", `✖ eats food\n${summary(3, 1)}\n\n\nCommand exited with code 1`, true),
+		).toMatchObject({ failed: 1, exitCode: 1, ok: false });
 		// "3 passed" in a test name does not override Node's own summary
 		expect(
 			parseTestRun("npm test", `✔ shows 3 passed levels\n✔ ends after 2 failed moves\n${summary(2, 0)}\n`, false),

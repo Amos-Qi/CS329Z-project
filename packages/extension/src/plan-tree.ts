@@ -173,7 +173,8 @@ export async function buildAgentPlanTree(
 	return root;
 }
 
-function normalizeGoal(goal: string): string {
+/** How goals are compared (repeats, and planner dependencies on sibling goals): trimmed, spacing collapsed, case ignored. */
+export function normalizeGoal(goal: string): string {
 	return goal.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
@@ -206,7 +207,8 @@ function validateSpec(value: unknown): asserts value is PlanNodeSpec {
 	}
 }
 
-function validateDecision(value: unknown): asserts value is PlanNodeDecision {
+/** The structural check of one planner decision (plan-validate.ts's checkPlanAnswer adds the context checks). */
+export function validateDecision(value: unknown): asserts value is PlanNodeDecision {
 	const decision = value as Partial<{ splittable: boolean; children: unknown[] }> | null;
 	if (!decision || typeof decision.splittable !== "boolean") throw new Error("Expected a splittable boolean.");
 	if (!decision.splittable) {

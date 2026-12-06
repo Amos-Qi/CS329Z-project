@@ -5,7 +5,9 @@
  * note, stop and flags popovers. Port of the mockup's renderNow() and its popovers.
  *
  * Controls exist only while the agent can still act on them (panel.live): a finished run, a
- * recorded run and a scrubbed-back replay show the same bar without them. The Stop confirmation is
+ * recorded run and a scrubbed-back replay show the same bar without them. While the plan is revised after
+ * a goal change (or a redo is set up), the bar says so with how long it has taken, and offers Stop only:
+ * the server takes nothing else until it is done (web-live-gaps T3). The Stop confirmation is
  * modal (the mockup's applyModal: #main and everything else in the bar inert, Tab trapped by
  * ui.keydown, Esc closes); the note and flags popovers are not, and close when focus leaves them.
  */
@@ -19,6 +21,7 @@ import {
 	type ModView,
 	type NowView,
 	type Panel,
+	type Revising,
 	shownLabel,
 	shownStatus,
 } from "../model/panel.ts";
@@ -56,8 +59,12 @@ export function NowBar({ panel, ui }: NowBarProps) {
 			: `${now.kind}:${now.module?.id ?? ""}`,
 	);
 
-	/* a popover whose trigger went away (run ended, flags cleared by a redo) closes */
-	const orphan = (pop === "flags" && now.flags.length === 0) || ((pop === "note" || pop === "stop") && !live);
+	/* a popover whose trigger went away (run ended, flags cleared by a redo, the note button while revising) closes */
+	const revising = now.kind === "revising";
+	const orphan =
+		(pop === "flags" && now.flags.length === 0) ||
+		((pop === "note" || pop === "stop") && !live) ||
+		(pop === "note" && revising);
 	const { dismissPop } = ui;
 	useEffect(() => {
 		if (orphan) dismissPop();
@@ -157,7 +164,7 @@ export function NowBar({ panel, ui }: NowBarProps) {
 					<Glyph
 						status={stateGlyph(now)}
 						size={24}
-						animate={(now.kind === "working" || now.kind === "starting") && !panel.replaying}
+						animate={(now.kind === "working" || now.kind === "starting" || revising) && !panel.replaying}
 					/>
 					<div className="now-title">
 						<NowTitle panel={panel} />
@@ -167,6 +174,13 @@ export function NowBar({ panel, ui }: NowBarProps) {
 					<span className="pill" {...tipImg(now.action.label)}>
 						<Icon name={now.action.icon} size={14} />
 						<span className="mono">{now.action.object}</span>
+					</span>
+				) : null}
+				{/* revising: how long it has taken, where the action pill is (the agent runs no action meanwhile) */}
+				{revising && now.revising?.clock ? (
+					<span className="pill" {...tipImg(revisingTip(now.revising))}>
+						<Icon name="clock" size={14} />
+						<span className="mono">{now.revising.clock}</span>
 					</span>
 				) : null}
 				{now.kind === "error" && now.incomplete ? (
@@ -186,8 +200,13 @@ export function NowBar({ panel, ui }: NowBarProps) {
 				) : null}
 				{prog}
 				{flags}
-				{/* controls exist only while the agent can still act on them */}
-				{live ? (
+				{/* controls exist only while the agent can still act on them; while revising, Stop is the one the
+				    server takes */}
+				{live && revising ? (
+					<div className="ctls">
+						<StopControl panel={panel} ui={ui} labelled={false} popRef={stopPopRef} />
+					</div>
+				) : live ? (
 					<div className="ctls">
 						<ArmedChip panel={panel} />
 						<PauseButton panel={panel} ui={ui} />
@@ -266,6 +285,7 @@ function stateGlyph(now: NowView): GlyphStatus {
 	switch (now.kind) {
 		case "working":
 		case "starting":
+		case "revising":
 			return "working";
 		case "stopped":
 			return "stopped";
@@ -277,8 +297,8 @@ function stateGlyph(now: NowView): GlyphStatus {
 }
 
 /**
- * `Working on M3 · title` / `Stopped in M3 · title` / `Stopped before M4 · title` / `Ended in M3 · title`
- * (an incomplete plan) / `Finished`.
+ * `Working on M3 · title` / `Revising the plan · after your change to M2` / `Setting up the redo from M2` /
+ * `Stopped in M3 · title` / `Stopped before M4 · title` / `Ended in M3 · title` (an incomplete plan) / `Finished`.
  */
 function NowTitle({ panel }: { panel: Panel }) {
 	const now = panel.now;
@@ -286,6 +306,8 @@ function NowTitle({ panel }: { panel: Panel }) {
 	switch (now.kind) {
 		case "working":
 			return m ? <ModTitle lead="Working on" mod={m} /> : <span className="k">Working</span>;
+		case "revising":
+			return <RevisingTitle revising={now.revising} />;
 		case "starting":
 			if (panel.status === "idle") return "Starting";
 			/* before the plan the agent is at the before-plan station; between modules no module is active */
@@ -319,6 +341,38 @@ function NowTitle({ panel }: { panel: Panel }) {
 		default:
 			return "Finished";
 	}
+}
+
+/** What the run is busy with: the plan revised after your goal change (which one, when known), or a redo set up. */
+function RevisingTitle({ revising }: { revising: Revising | undefined }) {
+	if (revising?.what === "redo") {
+		return revising.moduleId ? (
+			<>
+				<span className="k">Setting up the redo from</span> <span className="mono">{revising.moduleId}</span>
+			</>
+		) : (
+			<span className="k">Setting up the redo</span>
+		);
+	}
+	const after = revising?.root ? (
+		"after your change to the request"
+	) : revising?.nodeId ? (
+		<>
+			after your change to <span className="mono">{revising.nodeId}</span>
+		</>
+	) : (
+		"after your goal change"
+	);
+	return (
+		<>
+			<span className="k">Revising the plan</span> <span className="k">·</span> {after}
+		</>
+	);
+}
+
+/** The revising clock pill's tooltip: `Revising for 0:42` / `Setting up the redo for 0:03`. */
+function revisingTip(revising: Revising): string {
+	return `${revising.what === "redo" ? "Setting up the redo" : "Revising"} for ${revising.clock ?? "0:00"}`;
 }
 
 function ModTitle({ lead, mod }: { lead: string; mod: ModView }) {
@@ -588,6 +642,17 @@ function NotePop({ panel, ui }: PieceProps) {
 
 /** What Stop does now, for the confirmation (the mockup's stopPop text, from live data). */
 function stopText(now: NowView): string {
+	if (now.kind === "revising") {
+		// a redo's setup still rewinds the files after a Stop (the server checks for it only once they are restored):
+		// the run ends before the module runs again, its files as they were before it
+		if (now.revising?.what === "redo") {
+			const from = now.revising.moduleId;
+			return from
+				? `The run ends before ${from} runs again. Files go back to before ${from}.`
+				: "The run ends before the redo starts. Files go back to before the module you redo.";
+		}
+		return "The plan revision is cancelled and the run ends. Code is kept.";
+	}
 	if (now.kind === "working" && now.module) return `${now.module.id} stops mid-step. Code changes so far are kept.`;
 	const before =
 		now.decision?.next ??
@@ -778,6 +843,10 @@ function stateMessage(panel: Panel): { text: string; assertive: boolean } | unde
 	}
 	if (now.kind === "working" && now.module) {
 		return { text: `Agent working on ${now.module.id}, ${now.module.title}.`, assertive: false };
+	}
+	if (now.kind === "revising") {
+		const text = now.revising?.what === "redo" ? "Setting up the redo." : "Revising the plan after your goal change.";
+		return { text, assertive: false };
 	}
 	if (now.kind === "finished") {
 		const n = now.flags.length;

@@ -1,6 +1,8 @@
 import type { GoalEdit, PlanGoalNode } from "@vcm/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { goalChangeCost, goalTrail } from "../model/goal-navigation.ts";
+import { CHANGE_TAG, changeCount, changeCountText, NO_BREAK } from "../model/goal-change.ts";
+import { goalChangeCost, goalLeaves, goalTrail } from "../model/goal-navigation.ts";
+import type { Panel } from "../model/panel.ts";
 import type { PanelProps } from "../state/ui.ts";
 import { Icon } from "../ui/icons.tsx";
 
@@ -18,7 +20,17 @@ export function GoalDetails({
 	const [edit, setEdit] = useState<GoalEdit | null>(null);
 	const [requested, setRequested] = useState(false);
 	const original = useRef<GoalEdit | null>(null);
+	// the plan is being revised (or a redo set up): goals cannot be changed until it is done
+	const busy = panel.busy || !!panel.revising;
 	const wasBusy = useRef(false);
+	// the server refused a request (ui.serverError): a goal change it refused before it turned busy is not pending
+	const errorSeq = ui.s.errorSeq;
+	const seenErrors = useRef(errorSeq);
+	useEffect(() => {
+		if (seenErrors.current === errorSeq) return;
+		seenErrors.current = errorSeq;
+		setRequested(false);
+	}, [errorSeq]);
 	useEffect(() => {
 		if (requested && edit && overview && overview.version !== edit.planVersion) {
 			const current = goalTrail(overview.tree, edit.nodeId)?.at(-1);
@@ -34,11 +46,11 @@ export function GoalDetails({
 				setRequested(false);
 			}
 		}
-		if (wasBusy.current && !panel.busy) setRequested(false);
-		wasBusy.current = panel.busy;
-	}, [requested, edit, overview, panel.busy]);
+		if (wasBusy.current && !busy) setRequested(false);
+		wasBusy.current = busy;
+	}, [requested, edit, overview, busy]);
 	if (!overview) return null;
-	const canEdit = panel.live && !panel.busy;
+	const canEdit = panel.live && !busy;
 	// the latest change of yours to this goal that the repair applied (a failed or stopped one changed nothing),
 	// and whether the plan shown still has it (a later re-plan, or a redo that restored an earlier plan, may not)
 	const changed = panel.goalChanges.findLast((c) => c.nodeId === node.id && c.outcome === "applied");
@@ -171,6 +183,21 @@ export function GoalDetails({
 	);
 }
 
+/**
+ * After a goal repair, what it did to a goal of the folders, as the overview tags it: a module's mark (`new`,
+ * `changed`, `runs again`), a parent's count over its leaves (`2 changed · 1 new`); none once each has run since.
+ */
+function changeTag(panel: Panel, node: PlanGoalNode): string | undefined {
+	const marks = panel.overview?.changes?.marks;
+	if (!marks) return undefined;
+	if (node.moduleId) {
+		const mark = marks[node.moduleId];
+		return mark ? CHANGE_TAG[mark].replaceAll(" ", NO_BREAK) : undefined;
+	}
+	const count = changeCount(goalLeaves(node).map((id) => ({ change: marks[id] })));
+	return count ? changeCountText(count, NO_BREAK) : undefined;
+}
+
 /** Keep the top-level branch visible as selection moves down its folder hierarchy. */
 export function GoalFolders({ panel, ui, node }: PanelProps & { node: PlanGoalNode }) {
 	const root = panel.overview?.tree;
@@ -181,6 +208,7 @@ export function GoalFolders({ panel, ui, node }: PanelProps & { node: PlanGoalNo
 	function folder(child: PlanGoalNode) {
 		const open = expanded.has(child.id);
 		const selected = ui.s.sel === (child.moduleId ?? child.id);
+		const tag = changeTag(panel, child);
 		return (
 			<li key={child.id}>
 				<div className="goal-folder-row">
@@ -205,8 +233,17 @@ export function GoalFolders({ panel, ui, node }: PanelProps & { node: PlanGoalNo
 						aria-current={selected ? "true" : undefined}
 						onClick={() => ui.openGoal(child.id)}
 					>
-						<span className="cid">{child.id}</span>
+						{/* a tag takes room from the title, never from the id; it wraps only between its parts */}
+						<span className="cid" style={{ flexShrink: 0 }}>
+							{child.id}
+						</span>
 						<span>{child.goal}</span>
+						{tag ? (
+							<span className="tag" style={{ overflowWrap: "normal" }}>
+								{tag}
+								<span className="sr-only"> after your goal change</span>
+							</span>
+						) : null}
 					</button>
 				</div>
 				{child.children.length && open ? <ul id={`goal-children-${child.id}`}>{child.children.map(folder)}</ul> : null}

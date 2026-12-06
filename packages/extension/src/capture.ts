@@ -85,7 +85,9 @@ export function parseTestRun(command: string, output: string, isError: boolean):
 	const passed = node("pass") ?? count("passed");
 	const failed = node("fail") ?? count("failed") ?? nodeFailures(output);
 	const errors = node("cancelled") ?? count("errors?");
-	const exit = /exit code[:\s]+(\d+)/i.exec(output);
+	// pi's bash tool appends "Command exited with code N" to a failing command's output, so the last mention wins
+	// over an "exit code 0" a test printed itself
+	const exitCode = last(/(?:exit code|exited with code)[:\s]+(\d+)/gi);
 	if (
 		!isError &&
 		passed === undefined &&
@@ -101,7 +103,7 @@ export function parseTestRun(command: string, output: string, isError: boolean):
 		passed,
 		failed,
 		errors,
-		exitCode: exit ? Number(exit[1]) : undefined,
+		exitCode,
 		ok: !isError && (failed ?? 0) === 0 && (errors ?? 0) === 0 && (passed ?? 0) > 0,
 	};
 }

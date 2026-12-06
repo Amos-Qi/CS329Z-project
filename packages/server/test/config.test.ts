@@ -43,6 +43,7 @@ describe("readProtocolKnobs", () => {
 				VCM_GATE: "edits",
 				VCM_PREPLAN_CALLS: "0",
 				VCM_PREPLAN_POLICY: "remind",
+				VCM_PLAN_RETRIES: "0",
 			}),
 		).toEqual({
 			...DEFAULT_KNOBS,
@@ -52,6 +53,7 @@ describe("readProtocolKnobs", () => {
 			gate: "edits",
 			prePlanCalls: 0,
 			prePlanPolicy: "remind",
+			planNodeRetries: 0,
 		});
 		expect(readProtocolKnobs({ VCM_PREPLAN_POLICY: "remind" })).toEqual({ ...DEFAULT_KNOBS, prePlanPolicy: "remind" });
 	});
@@ -72,13 +74,15 @@ describe("readProtocolKnobs", () => {
 		expect(() => readProtocolKnobs({ VCM_GATE: "sometimes" })).toThrow("VCM_GATE");
 		expect(() => readProtocolKnobs({ VCM_GATE: "ALL" })).toThrow("VCM_GATE");
 		expect(() => readProtocolKnobs({ VCM_PREPLAN_POLICY: "warn" })).toThrow("VCM_PREPLAN_POLICY");
+		expect(() => readProtocolKnobs({ VCM_PLAN_RETRIES: "6" })).toThrow(/VCM_PLAN_RETRIES.*0 to 5/);
+		expect(() => readProtocolKnobs({ VCM_PLAN_RETRIES: "one" })).toThrow("VCM_PLAN_RETRIES");
 	});
 });
 
 describe("config", () => {
-	it("records the knobs of this process's environment, with gateEdits derived from the gate", () => {
+	it("records the knobs of this process's environment", () => {
 		expect(config.knobs).toEqual(readProtocolKnobs(process.env));
-		expect(config.gateEdits).toBe(config.knobs.gate !== "off");
+		expect(config).not.toHaveProperty("gateEdits");
 	});
 });
 

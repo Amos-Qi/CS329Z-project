@@ -6,7 +6,15 @@
  * contract: its before and after come from the goal trees of the plans before and after the repair.
  */
 
-import type { GoalContract, GoalRepair, ModuleId, PlanGoalNode, RunState, TraceEvent } from "@vcm/protocol";
+import {
+	type GoalContract,
+	type GoalRepair,
+	legacyInvalidationCause,
+	type ModuleId,
+	type PlanGoalNode,
+	type RunState,
+	type TraceEvent,
+} from "@vcm/protocol";
 import { joinAnd, oneLine } from "./format.ts";
 
 /** The fields of a goal's contract, in the editor's order. */
@@ -235,3 +243,135 @@ export function rerunWords(affected: readonly ModuleId[], dropped: readonly Modu
 	const again = affected.length ? `Runs again: ${joinAnd([...affected])}` : "No module runs again";
 	return dropped.length ? `${again}\nNo longer in the plan: ${joinAnd([...dropped])}` : again;
 }
+
+// ---- review after a repair (web-live-gaps T10) ----------------------------------------------------
+
+/**
+ * What the repaired plan did to a module you have not seen run since: `new` (the repair added it), `changed` (the
+ * repair rewrote its definition), `rerun` (your change set its work aside; its definition stays). One mark each,
+ * in that order of precedence: a module whose work was set aside and whose instructions the repair rewrote reads
+ * `changed` (its status already says it runs again).
+ */
+export type ChangeMark = "new" | "changed" | "rerun";
+
+/** A mark as the overview's tag shows it. */
+export const CHANGE_TAG: Record<ChangeMark, string> = { new: "new", changed: "changed", rerun: "runs again" };
+
+/** A mark in words, for a row's accessible name and tooltip. */
+export const CHANGE_WORDS: Record<ChangeMark, string> = {
+	new: "new after your goal change",
+	changed: "changed after your goal change",
+	rerun: "runs again after your goal change",
+};
+
+/** Marks of the leaves under a parent goal, per kind. */
+export type ChangeCount = Record<ChangeMark, number>;
+
+/** What the plan a goal repair produced changed, against the plan before it (PlanOverview.changes). */
+export interface PlanChanges {
+	/** The repair's plan version (the current plan's, or one an agent's re-plan followed). */
+	planVersion: number;
+	/** Trace position of the repair's plan_version. */
+	seq: number;
+	/** The goal you changed. */
+	nodeId: string;
+	/**
+	 * Per module of the current plan, only for modules with no attempt started since the repair's plan: a mark
+	 * means "not run since your change" (D-T10a), so it goes once that module starts.
+	 */
+	marks: Record<ModuleId, ChangeMark>;
+	/** Modules of the plan before the repair that the repair dropped (and the current plan has not taken back), in that plan's order. */
+	dropped: { id: ModuleId; title: string }[];
+}
+
+/**
+ * What the latest goal repair changed (its plan: the latest with a goal_edit cause, recorded or classified for
+ * older traces), against the plan before it: new modules (the repair's order has them, the previous one did
+ * not), changed ones (its plan_version carries a new version of them), ones that run again (the goal-edit
+ * invalidation that follows it set their work aside), and dropped ones. Marks are given to the current plan's
+ * modules: an agent's re-plan after the repair (an older server prompts the agent, which may plan again before
+ * the review) keeps them. Undefined without such a plan, once a redo restored a plan from before it (the repair
+ * is undone), or once the review is over (a module has started since) and no mark is left.
+ */
+export function planChanges(state: RunState, events: readonly TraceEvent[]): PlanChanges | undefined {
+	const index = state.plans.findLastIndex((p) => p.cause?.kind === "goal_edit");
+	const plan = state.plans[index];
+	const prev = state.plans[index - 1];
+	const current = state.plans.at(-1);
+	if (plan?.cause?.kind !== "goal_edit" || !prev || !current) return undefined;
+	if (state.plans.slice(index + 1).some((p) => p.cause?.kind === "redo_restore")) return undefined;
+	const at = events.findLast((e) => e.type === "plan_version" && e.plan.version === plan.version);
+	if (at?.type !== "plan_version") return undefined;
+	const before = new Set(prev.moduleOrder);
+	const repaired = new Set(plan.moduleOrder);
+	const rewritten = new Set(at.modules.map((v) => v.moduleId));
+	const rerun = new Set<ModuleId>();
+	const started = new Set<ModuleId>();
+	let invalidated = false;
+	for (const e of events) {
+		if (e.seq <= at.seq) continue;
+		if (e.type === "attempt_started") started.add(e.attempt.moduleId);
+		else if (
+			e.type === "attempts_invalidated" &&
+			!invalidated &&
+			(e.cause ?? legacyInvalidationCause(e.reason)) === "goal_edit"
+		) {
+			// the repair's own invalidation (written right after its plan); a later goal change has its own plan
+			invalidated = true;
+			for (const id of e.attemptIds) {
+				const moduleId = state.attempts[id]?.moduleId;
+				if (moduleId) rerun.add(moduleId);
+			}
+		}
+	}
+	const marks: Record<ModuleId, ChangeMark> = {};
+	for (const id of current.moduleOrder) {
+		if (started.has(id)) continue;
+		const mark: ChangeMark | undefined =
+			repaired.has(id) && !before.has(id)
+				? "new"
+				: rewritten.has(id) && before.has(id)
+					? "changed"
+					: rerun.has(id)
+						? "rerun"
+						: undefined;
+		if (mark) marks[id] = mark;
+	}
+	if (started.size && !Object.keys(marks).length) return undefined;
+	const kept = new Set(current.moduleOrder);
+	return {
+		planVersion: plan.version,
+		seq: at.seq,
+		nodeId: plan.cause.nodeId,
+		marks,
+		dropped: prev.moduleOrder
+			.filter((id) => !repaired.has(id) && !kept.has(id))
+			.map((id) => ({ id, title: state.modules[id]?.latest.title ?? id })),
+	};
+}
+
+/** The marks of `leaves`, counted per kind; undefined when none is marked. */
+export function changeCount(leaves: readonly { change?: ChangeMark }[]): ChangeCount | undefined {
+	const count: ChangeCount = { new: 0, changed: 0, rerun: 0 };
+	for (const leaf of leaves) if (leaf.change) count[leaf.change]++;
+	return count.new || count.changed || count.rerun ? count : undefined;
+}
+
+/**
+ * A parent's tag: `2 changed · 1 new · 1 runs again` (only the kinds it has). `space`: the space inside a part
+ * and before its dot; where the tag is drawn, a no-break space (NO_BREAK), so a narrow row wraps it only between
+ * its parts, each dot staying with the part before it.
+ */
+export function changeCountText(count: ChangeCount, space = " "): string {
+	return [
+		count.changed ? `${count.changed} changed` : "",
+		count.new ? `${count.new} new` : "",
+		count.rerun ? `${count.rerun} ${count.rerun === 1 ? "runs" : "run"} again` : "",
+	]
+		.filter(Boolean)
+		.map((part) => part.replaceAll(" ", space))
+		.join(`${space}· `);
+}
+
+/** A no-break space (changeCountText's `space` where a tag is drawn). */
+export const NO_BREAK = "\u00a0";

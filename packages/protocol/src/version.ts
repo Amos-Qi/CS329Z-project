@@ -4,8 +4,15 @@
  * `run_started.run.protocol`, so recordings made under different settings can be told apart.
  */
 
-/** Agent-facing protocol (prompt text, module tools, gate semantics). Bumped by protocol tasks; knob values are recorded separately and do not bump it. */
-export const PROTOCOL_VERSION = "vcm-modules/2.0";
+/**
+ * Agent-facing protocol (prompt text, module tools, gate semantics). Bumped by protocol tasks; knob values are
+ * recorded separately and do not bump it.
+ * - 2.0: the knobs are recorded in `run_started`.
+ * - 2.1: plans are validated more strictly (unknown, self, cyclic and dropped-module dependencies are rejected,
+ *   with the cycle named; a planner answer may depend only on sibling goals) and a rejected planner answer is
+ *   asked again for its node (`planNodeRetries`).
+ */
+export const PROTOCOL_VERSION = "vcm-modules/2.1";
 
 /**
  * Trace format. Bump when an event type or an ambiguous-if-absent field is added.
@@ -39,6 +46,11 @@ export interface ProtocolKnobs {
 	requirePlan: boolean;
 	/** Remind the agent when it works with no module active. */
 	remindUnassigned: boolean;
+	/**
+	 * How many times one goal node's planner answer is asked again after it was rejected (bad JSON, or a
+	 * fixable mistake such as a self or non-sibling dependency). 0: the first rejection fails the planning.
+	 */
+	planNodeRetries: number;
 }
 
 /** The production defaults (the server's; the extension library keeps `gate: "off"` unless told otherwise). */
@@ -52,6 +64,7 @@ export const DEFAULT_KNOBS: Readonly<ProtocolKnobs> = Object.freeze({
 	prePlanPolicy: "block",
 	requirePlan: false,
 	remindUnassigned: true,
+	planNodeRetries: 1,
 });
 
 type Check = (value: unknown) => boolean;
@@ -76,6 +89,7 @@ const KNOB_RULES: Record<keyof ProtocolKnobs, { check: Check; expected: string }
 	prePlanPolicy: { check: oneOf("block", "remind"), expected: '"block" or "remind"' },
 	requirePlan: { check: bool, expected: "true or false" },
 	remindUnassigned: { check: bool, expected: "true or false" },
+	planNodeRetries: { check: int(0, 5), expected: "an integer from 0 to 5" },
 };
 
 /**
@@ -133,6 +147,26 @@ export interface TokenCounts {
 export interface ModelUsage {
 	tokens: TokenCounts;
 	cost: number;
+}
+
+/** A fresh zero usage (a new object each call, so an emitted event never shares one with another). */
+export function zeroUsage(): ModelUsage {
+	return { tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0 };
+}
+
+/** a + b, as a new object; an absent `a` counts as zero. */
+export function addUsage(a: ModelUsage | undefined, b: ModelUsage): ModelUsage {
+	const base = a ?? zeroUsage();
+	return {
+		tokens: {
+			input: base.tokens.input + b.tokens.input,
+			output: base.tokens.output + b.tokens.output,
+			cacheRead: base.tokens.cacheRead + b.tokens.cacheRead,
+			cacheWrite: base.tokens.cacheWrite + b.tokens.cacheWrite,
+			total: base.tokens.total + b.tokens.total,
+		},
+		cost: base.cost + b.cost,
+	};
 }
 
 /** What a planning model call was for. */

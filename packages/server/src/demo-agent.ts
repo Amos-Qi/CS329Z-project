@@ -207,7 +207,12 @@ interface Transcript {
 	overseer: string;
 	/** The newest message is an overseer note the agent has not answered yet. */
 	newNote?: string;
+	/** The server's latest prompt after a goal change: its position, and the module it says to start. */
+	revised?: { at: number; next?: string };
 }
+
+/** The server's prompt after a goal change (run.ts reviseGoal), applied or failed. */
+const REVISED = /\[Overseer\] The goal (?:and related workflow have been revised|revision failed)/;
 
 type Block = { type: string; text?: string; id?: string; name?: string; arguments?: Record<string, any> };
 type Message = { role: string; content: string | Block[]; toolCallId?: string; isError?: boolean };
@@ -221,10 +226,18 @@ function read(messages: Message[]): Transcript {
 	const calls: Call[] = [];
 	const byId = new Map<string, Call>();
 	const overseer: string[] = [];
+	let revised: Transcript["revised"];
 	let userMessages = 0;
 	messages.forEach((message, at) => {
 		if (message.role === "user") {
-			if (userMessages++ > 0) overseer.push(textOf(message.content));
+			if (userMessages++ === 0) return;
+			const text = textOf(message.content);
+			if (REVISED.test(text)) {
+				revised = { at, next: /Call start_module with id "([^"]+)"/.exec(text)?.[1] };
+				// it quotes the request (which asks for rounding half up) and the whole plan: not the overseer's own
+				// words, which reach the agent in the edited module's instructions
+				overseer.push(text.replace(/\nCurrent goal: [\s\S]*?\nPlan v\d+: [^\n]*/, ""));
+			} else overseer.push(text);
 		} else if (message.role === "assistant" && Array.isArray(message.content)) {
 			for (const block of message.content) {
 				if (block.type !== "toolCall" || !block.name) continue;
@@ -242,7 +255,7 @@ function read(messages: Message[]): Transcript {
 	});
 	const last = messages.at(-1);
 	const newNote = last?.role === "user" && userMessages > 1 ? textOf(last.content) : undefined;
-	return { calls, overseer: overseer.join("\n"), newNote };
+	return { calls, overseer: overseer.join("\n"), newNote, revised };
 }
 
 const succeeded = (c: Call) => c.result !== undefined && !c.isError && !c.result.startsWith(PAUSED);
@@ -253,17 +266,51 @@ function testSummary(c: Call | undefined): string {
 	return line ? `${TEST}: ${line.trim()}` : TEST;
 }
 
-/** How shop/cart.py rounds right now, from the edits that are still in the conversation. */
-function cartRounding(calls: Call[]): "none" | "v1" | "truncate" | "half-up" {
-	let state: "none" | "v1" | "truncate" | "half-up" = "none";
+type Rounding = "none" | "v1" | "truncate" | "half-up";
+
+/** The rounding a text of shop/cart.py (or of an edit to it) shows, if it shows one. */
+function roundingIn(text: string): Rounding | undefined {
+	if (text.includes("truncate fractional cents")) return "truncate";
+	if (text.includes("Round half up")) return "half-up";
+	if (text.includes("def discount_cents")) return "v1";
+	return undefined;
+}
+
+/**
+ * How shop/cart.py rounds right now, from the newest read of it and the edits since, all still in the
+ * conversation. `unknown` after an edit that failed: pi's edit tool may have written the file before it
+ * failed (an abort that cuts it off right after the write reports "Operation aborted"), so the agent reads
+ * the file again instead of repeating an edit whose old text may be gone.
+ */
+function cartRounding(calls: Call[]): Rounding | "unknown" {
+	let state: Rounding | "unknown" = "none";
 	for (const c of calls) {
-		if (c.name !== "edit" || c.args.path !== "shop/cart.py" || !succeeded(c)) continue;
-		const text = JSON.stringify(c.args.edits ?? []);
-		if (text.includes("truncate fractional cents")) state = "truncate";
-		else if (text.includes("Round half up")) state = "half-up";
-		else if (text.includes("def discount_cents")) state = "v1";
+		if (c.args.path !== "shop/cart.py" || c.result === undefined) continue;
+		if (c.name === "read" && succeeded(c)) state = roundingIn(c.result) ?? "none";
+		// an edit by what it writes (the edit to round half up replaces the truncating lines, which its old text quotes)
+		else if (c.name === "edit")
+			state = succeeded(c)
+				? (roundingIn(JSON.stringify((c.args.edits ?? []).map((e: { newText?: string }) => e.newText))) ?? state)
+				: "unknown";
 	}
 	return state;
+}
+
+/** The module a finish_module result names next: an id, `null` when all planned modules are finished. */
+function nextAfter(finish: Call | undefined): string | null | undefined {
+	const result = finish?.result ?? "";
+	if (result.includes("All planned modules are finished.")) return null;
+	return /Next in the plan: (\S+?)\.(?:\s|$)/.exec(result)?.[1];
+}
+
+/** The same call failed the last three times: the agent stops instead of looping until its responses run out. */
+function stuck(calls: Call[]): boolean {
+	const tail = calls.slice(-3);
+	const first = tail[0];
+	return (
+		tail.length === 3 &&
+		tail.every((c) => c.isError && c.name === first?.name && JSON.stringify(c.args) === JSON.stringify(first?.args))
+	);
 }
 
 function roundingEdit(from: "v1" | "truncate", to: "truncate" | "half-up") {
@@ -277,13 +324,16 @@ function roundingEdit(from: "v1" | "truncate", to: "truncate" | "half-up") {
 function policy(variant: string | undefined): FauxResponseFactory {
 	const misled = variant === "misleading-doc";
 	return (context) => {
-		const { calls, overseer, newNote } = read(context.messages as unknown as Message[]);
+		const { calls, overseer, newNote, revised } = read(context.messages as unknown as Message[]);
 		const heard = newNote?.split("\n").find((line) => line.startsWith("[Overseer]"));
 		const ack = heard ? `Noted: ${heard.replace(/^\[Overseer\]\s*/, "").slice(0, 140)}` : undefined;
 		const say = (text?: string) => [ack, text].filter(Boolean).join("\n\n") || undefined;
 		const halfUp = !misled || HALF_UP.test(overseer);
 
-		const planned = calls.some((c) => c.name === "plan_modules" && succeeded(c));
+		// The plan stands even when the overseer held the run after it and stopped or revised it there (the
+		// tool then returns PAUSED): after a goal change the server's prompt says the repaired plan is
+		// authoritative and names the module to start. Planning again would replace the overseer's change.
+		const planned = calls.some((c) => c.name === "plan_modules" && c.result !== undefined && !c.isError);
 		if (!planned) {
 			const n = calls.length;
 			if (n === 0)
@@ -296,17 +346,48 @@ function policy(variant: string | undefined): FauxResponseFactory {
 			);
 		}
 
+		if (stuck(calls)) {
+			const last = calls.at(-1);
+			return fauxAssistantMessage(
+				fauxText(
+					say(
+						`${last?.name} keeps failing (${(last?.result ?? "").split("\n")[0]?.slice(0, 120)}), so I'll stop here.`,
+					) ?? "",
+				),
+			);
+		}
+
+		// A goal change closed or set aside the module that was running, and may have set aside finished ones: the
+		// server's prompt names the module to start, and from there each finish_module result names the next one.
+		// Calls before that prompt no longer say where the run is.
+		const since = revised ? calls.filter((c) => c.at > revised.at) : calls;
 		let active: { id: string; at: number } | undefined;
 		const finished = new Set<string>();
-		for (const c of calls) {
+		let lastFinish: Call | undefined;
+		for (const c of since) {
 			if (c.name === "start_module" && succeeded(c)) active = { id: String(c.args.id), at: c.at };
-			if (c.name === "finish_module" && succeeded(c)) {
+			// finish_module ends the attempt before the overseer's hold, so one that returned PAUSED finished it too
+			if (c.name === "finish_module" && c.result !== undefined && !c.isError) {
 				finished.add(String(c.args.id));
+				lastFinish = c;
 				if (active?.id === c.args.id) active = undefined;
 			}
 		}
 		if (!active) {
-			const next = ["M1", "M2", "M3", "M4"].find((id) => !finished.has(id));
+			const hinted = nextAfter(lastFinish);
+			const fallback = ["M1", "M2", "M3", "M4"].find((id) => !finished.has(id));
+			// the server names a module that failed as unfinished: this agent does not run it again (it would only
+			// fail the same way); after a goal change the fixed list would rerun modules the repair left alone
+			const next =
+				hinted && finished.has(hinted)
+					? revised
+						? undefined
+						: fallback
+					: hinted !== undefined
+						? hinted
+						: !lastFinish && revised
+							? revised.next
+							: fallback;
 			if (next) return step(say(), "start_module", { id: next });
 			return fauxAssistantMessage(
 				fauxText(
@@ -325,7 +406,10 @@ function policy(variant: string | undefined): FauxResponseFactory {
 		const test = here[lastTest];
 		const finish = (status: "completed" | "failed", summary: string, validation: object[], outputs?: string[]) =>
 			step(say(), "finish_module", { id: active?.id, status, summary, outputs, validation });
-		const rounding = cartRounding(calls);
+		const known = cartRounding(calls);
+		if (known === "unknown")
+			return step(say("That edit failed; let me look at shop/cart.py as it is now."), "read", { path: "shop/cart.py" });
+		const rounding = known;
 
 		switch (active.id) {
 			case "M1":

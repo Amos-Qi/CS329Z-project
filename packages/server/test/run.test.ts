@@ -1,4 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fsp from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -567,7 +569,7 @@ describe("scripted demo agent", () => {
 	const python = join(repo, "tasks", ".venv", "bin");
 	const hasPython = existsSync(join(python, "pytest"));
 
-	async function demoRun(variant: string | undefined, name: string) {
+	async function demoRun(variant: string | undefined, name: string, options: { pauseAfterPlan?: boolean } = {}) {
 		if (!process.env.PATH?.startsWith(python)) process.env.PATH = `${python}:${process.env.PATH}`;
 		const root = mkdtempSync(join(tmpdir(), "vcm-demo-"));
 		cleanups.push(() => rmSync(root, { recursive: true, force: true }));
@@ -578,10 +580,289 @@ describe("scripted demo agent", () => {
 			task,
 			variant: task.variants.find((v) => v.id === variant),
 			createSession: demoSessionFactory(1_000_000),
+			...options,
 		});
 		cleanups.push(() => run.dispose());
 		return run;
 	}
+
+	it("keeps a goal change made at the hold after the plan: it starts M1 instead of planning again", async () => {
+		const run = await demoRun(undefined, "demo-goal", { pauseAfterPlan: true });
+		run.start();
+		await waitFor(run.trace.events, run, (e) => e.type === "boundary_paused" && e.boundary === "after_plan");
+		const afterPlan = run.gate.current?.boundaryId;
+		const node = run.store.currentPlan?.tree?.children.find((child) => child.moduleId === "M2");
+		expect(node).toBeDefined();
+		const description = `${node?.description} Also reject an expired code with a clear error.`;
+		await run.handle({
+			type: "edit_goal",
+			runId: run.runId,
+			edit: {
+				planVersion: 1,
+				nodeId: node?.id ?? "M2",
+				goal: node?.goal ?? "",
+				description,
+				input: node?.input ?? [],
+				output: node?.output ?? [],
+			},
+		});
+		// the next hold is the repaired plan's review before the first module, not a second plan's hold
+		await waitFor(run.trace.events, run, (e) => e.type === "boundary_paused" && e.boundaryId !== afterPlan);
+		const state = reduceTrace(run.trace.events);
+		expect(run.gate.current).toMatchObject({ boundary: "before_start", moduleId: "M1" });
+		expect(state.plans.map((plan) => plan.author)).toEqual(["agent", "user"]);
+		expect(run.trace.events.filter((e) => e.type === "planning_started").map((e) => e.kind)).toEqual([
+			"plan",
+			"repair",
+		]);
+		expect(state.plans.at(-1)?.tree?.children.find((child) => child.moduleId === "M2")?.description).toBe(description);
+		await run.stop();
+	});
+
+	/** Changes the goal of the top-level goal that holds `moduleId`, adding `extra` to its description. */
+	function changeGoal(run: Run, moduleId: string, extra: string) {
+		const plan = run.store.currentPlan;
+		const node = plan?.tree?.children.find((child) => child.moduleId === moduleId);
+		if (!plan || !node) throw new Error(`No goal for ${moduleId}`);
+		const { id: nodeId, goal, description, input, output } = node;
+		return run.handle({
+			type: "edit_goal",
+			runId: run.runId,
+			edit: { planVersion: plan.version, nodeId, goal, description: `${description} ${extra}`, input, output },
+		});
+	}
+	const nextHold = (run: Run, after: string | undefined) =>
+		waitFor(
+			run.trace.events,
+			run,
+			(e) => (e.type === "boundary_paused" && e.boundaryId !== after) || e.type === "run_ended",
+		);
+
+	/** Continues every hold from now on, and resolves with the run's last run_ended. */
+	function continueToEnd(run: Run) {
+		const resume = (boundaryId: string) =>
+			setTimeout(() => {
+				if (run.gate.current?.boundaryId === boundaryId)
+					void run.handle({ type: "resume", runId: run.runId, boundaryId }).catch(() => {});
+			}, 0);
+		run.trace.subscribe((e) => {
+			if (e.type === "boundary_paused") resume(e.boundaryId);
+		});
+		if (run.gate.current) resume(run.gate.current.boundaryId);
+		return waitFor(run.trace.events, run, (e) => e.type === "run_ended").then(async () => {
+			await run.settled();
+			return reduceTrace(run.trace.events);
+		});
+	}
+
+	it("after a goal change at the hold after a module, starts the module the server names", async () => {
+		const run = await demoRun(undefined, "demo-goal-after-finish");
+		run.trace.subscribe((e) => {
+			if (e.type === "attempt_started" && e.attempt.moduleId === "M1")
+				setTimeout(() => void run.handle({ type: "set_pause_at_boundary", runId: run.runId, value: true }), 0);
+		});
+		run.start();
+		await waitFor(run.trace.events, run, (e) => e.type === "boundary_paused" && e.boundary === "after_finish");
+		const afterM1 = run.gate.current?.boundaryId;
+		await changeGoal(run, "M2", "Also reject an expired code with a clear error.");
+		// not finish_module again and again ("No module is active")
+		await nextHold(run, afterM1);
+		expect(run.gate.current).toMatchObject({ boundary: "before_start", moduleId: "M2" });
+		await run.stop();
+	});
+
+	it.skipIf(!hasPython)(
+		"after a goal change on an earlier goal, runs every module the repair set aside, in the server's order",
+		async () => {
+			const run = await demoRun(undefined, "demo-goal-earlier");
+			run.trace.subscribe((e) => {
+				if (e.type === "attempt_started" && e.attempt.moduleId === "M2")
+					setTimeout(() => void run.handle({ type: "set_pause_at_boundary", runId: run.runId, value: true }), 0);
+			});
+			run.start();
+			await waitFor(
+				run.trace.events,
+				run,
+				(e) => e.type === "boundary_paused" && e.boundary === "after_finish" && e.moduleId === "M2",
+			);
+			await changeGoal(run, "M1", "Keep the codes uppercase.");
+			const state = await continueToEnd(run);
+			// M2's finish from before the change does not count: the repair set it aside, and the server names it next
+			expect(state.status).toBe("completed");
+			expect(state.attemptOrder.filter((id) => id.startsWith("M2"))).toEqual(["M2.1", "M2.2"]);
+			expect(["M1", "M2", "M3", "M4"].map((id) => displayStatus(state, id))).toEqual([
+				"verified",
+				"verified",
+				"verified",
+				"verified",
+			]);
+		},
+	);
+
+	it("after a change to the root goal, follows the repaired plan to its end instead of its own module list", async () => {
+		const run = await demoRun(undefined, "demo-goal-root", { pauseAfterPlan: true });
+		run.start();
+		await waitFor(run.trace.events, run, (e) => e.type === "boundary_paused" && e.boundary === "after_plan");
+		const plan = run.store.currentPlan;
+		const root = plan?.tree;
+		if (!plan || !root) throw new Error("no plan tree");
+		await run.handle({
+			type: "edit_goal",
+			runId: run.runId,
+			edit: {
+				planVersion: plan.version,
+				nodeId: root.id,
+				goal: root.goal,
+				description: `${root.description} Also reject expired codes.`,
+				input: root.input,
+				output: root.output,
+			},
+		});
+		// the demo planner answers every goal as one module: the repaired plan is M1 alone
+		expect(run.store.currentPlan?.moduleOrder).toEqual(["M1"]);
+		const state = await continueToEnd(run);
+		// a loop of start_module("M2") ("Unknown module") would end the run as an error once the responses ran out
+		expect(state.status).toBe("completed");
+		expect(state.attemptOrder).toEqual(["M1.1"]);
+	});
+
+	it.skipIf(!hasPython)(
+		"reads shop/cart.py again after a goal change cut off an edit that had written it",
+		async () => {
+			const run = await demoRun(undefined, "demo-goal-abort-after-write");
+			// the goal change lands right after pi's edit tool wrote the file: the tool then reports "Operation aborted"
+			let changed: Promise<void> | undefined;
+			const write = fsp.writeFile;
+			Object.assign(fsp, {
+				writeFile: async (...args: Parameters<typeof fsp.writeFile>) => {
+					await write(...args);
+					if (!changed && String(args[0]).endsWith("shop/cart.py") && run.store.activeAttempt?.attemptId === "M3.1")
+						changed = changeGoal(run, "M3", "Also reject expired codes.");
+				},
+			});
+			syncBuiltinESMExports();
+			cleanups.push(() => {
+				Object.assign(fsp, { writeFile: write });
+				syncBuiltinESMExports();
+			});
+			run.start();
+			await waitFor(
+				run.trace.events,
+				run,
+				(e) => e.type === "action_ended" && e.isError && e.resultPreview === "Operation aborted",
+			);
+			await changed;
+			const state = await continueToEnd(run);
+			// not the same edit again and again ("Could not find the exact text") until the agent's responses run out
+			expect(state.status).toBe("completed");
+			expect(["M1", "M2", "M3", "M4"].map((id) => displayStatus(state, id))).toEqual([
+				"verified",
+				"verified",
+				"verified",
+				"verified",
+			]);
+			const edits = run.trace.events.filter(
+				(e) => e.type === "action_started" && e.action.tool === "edit" && e.action.attemptId?.startsWith("M3"),
+			);
+			expect(edits.length).toBeLessThanOrEqual(2);
+		},
+	);
+
+	it("does not start a module that finished as failed again when the server names it next", async () => {
+		const run = await demoRun(undefined, "demo-no-pytest");
+		// a python without pytest: every test run fails, and M4 finishes as failed
+		const bin = mkdtempSync(join(tmpdir(), "vcm-nopytest-"));
+		writeFileSync(join(bin, "python"), '#!/bin/sh\necho "No module named pytest" >&2\nexit 1\n', { mode: 0o755 });
+		const path = process.env.PATH;
+		process.env.PATH = `${bin}:${path}`;
+		cleanups.push(() => {
+			process.env.PATH = path;
+			rmSync(bin, { recursive: true, force: true });
+		});
+		run.start();
+		await waitFor(run.trace.events, run, (e) => e.type === "run_ended");
+		await run.settled();
+		const state = reduceTrace(run.trace.events);
+		// once, not M4.1, M4.2, … until the agent's responses run out
+		expect(state.attemptOrder).toEqual(["M1.1", "M2.1", "M3.1", "M4.1"]);
+		expect(state.attempts["M4.1"]?.status).toBe("failed");
+		expect(run.trace.events.find((e) => e.type === "run_ended")).toMatchObject({ reason: "incomplete_plan" });
+	});
+
+	it.skipIf(!hasPython)(
+		"rounds half up once when a correction arrives after the truncating edit (no repeated edit)",
+		async () => {
+			const run = await demoRun("misleading-doc", "demo-correct-after-edit");
+			let sent = false;
+			run.trace.subscribe((e) => {
+				if (sent || e.type !== "action_ended") return;
+				const started = run.trace.events.find((a) => a.type === "action_started" && a.action.actionId === e.actionId);
+				if (
+					started?.type === "action_started" &&
+					started.action.tool === "edit" &&
+					started.action.attemptId === "M3.1"
+				) {
+					sent = true;
+					void run.handle({ type: "note", runId: run.runId, moduleId: "M3", text: "Round half up, not truncate." });
+				}
+			});
+			run.start();
+			await waitFor(run.trace.events, run, (e) => e.type === "run_ended");
+			await run.settled();
+			const state = reduceTrace(run.trace.events);
+			const m3 = (state.actionsByAttempt["M3.1"] ?? []).map((id) => state.actions[id]);
+			expect(m3.filter((a) => a?.tool === "edit").map((a) => a?.isError === true)).toEqual([false, false]);
+			expect(displayStatus(state, "M3")).toBe("verified");
+			expect(readFileSync(join(run.workspace, "shop/cart.py"), "utf8")).toContain("Round half up");
+		},
+	);
+
+	it.skipIf(!hasPython)(
+		"after a goal change while a module runs, starts the module again as the server says",
+		async () => {
+			const run = await demoRun(undefined, "demo-goal-mid-module");
+			let changed: Promise<void> | undefined;
+			run.trace.subscribe((e) => {
+				if (e.type === "action_started" && e.action.attemptId === "M2.1" && !changed)
+					changed = new Promise((resolve) =>
+						setTimeout(() => resolve(changeGoal(run, "M3", "Also reject expired codes.")), 0),
+					);
+			});
+			run.start();
+			await waitFor(run.trace.events, run, (e) => e.type === "action_started" && e.action.attemptId === "M2.1");
+			await changed;
+			// not the interrupted attempt's edits, each blocked as outside a module
+			await nextHold(run, undefined);
+			expect(run.gate.current).toMatchObject({ boundary: "before_start", moduleId: "M2" });
+			expect(run.trace.events.some((e) => e.type === "action_started" && e.action.blocked)).toBe(false);
+			await run.stop();
+		},
+	);
+
+	it.skipIf(!hasPython)(
+		"keeps the planted M3 error after a goal change (the server's prompt quotes the request)",
+		async () => {
+			const run = await demoRun("misleading-doc", "demo-misled-goal", { pauseAfterPlan: true });
+			run.start();
+			await waitFor(run.trace.events, run, (e) => e.type === "boundary_paused" && e.boundary === "after_plan");
+			const afterPlan = run.gate.current?.boundaryId;
+			await changeGoal(run, "M2", "Also reject an expired code with a clear error.");
+			await nextHold(run, afterPlan);
+			const hold = run.gate.current;
+			expect(hold).toMatchObject({ boundary: "before_start", moduleId: "M1" });
+			await run.handle({ type: "resume", runId: run.runId, boundaryId: hold?.boundaryId ?? "" });
+			await waitFor(run.trace.events, run, (e) => e.type === "run_ended");
+			await run.settled();
+			const state = reduceTrace(run.trace.events);
+			expect(["M1", "M2", "M3", "M4"].map((id) => displayStatus(state, id))).toEqual([
+				"verified",
+				"verified",
+				"unverified",
+				"verified",
+			]);
+			expect(readFileSync(join(run.workspace, "shop/cart.py"), "utf8")).toContain("truncate fractional cents");
+		},
+	);
 
 	it.skipIf(!hasPython)("plants an unverified M3 with misleading-doc, and a redo with guidance fixes it", async () => {
 		const run = await demoRun("misleading-doc", "demo-misled");

@@ -11,6 +11,7 @@
 import { StringEnum, type Usage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
+	addUsage,
 	type BlockKind,
 	type BoundaryKind,
 	GATE_TEXT,
@@ -27,13 +28,14 @@ import {
 	type TraceEventBody,
 	type ValidationResult,
 	writesFiles,
+	zeroUsage,
 } from "@vcm/protocol";
 import { Type } from "typebox";
 import { captureArgs, contentText, fileChangesFor, parseTestRun, preview, stripAnsi } from "./capture.ts";
 import { goalEditIsUnchanged, repairGoalPlan } from "./goal-repair.ts";
 import { fillHaltedResults, HALTED_REASON, labelHaltedMessage, MODULE_TOOLS, PAUSED_TEXT } from "./halt.ts";
 import type { BoundaryDecision, ModulesExtensionOptions, ModulesHost } from "./host.ts";
-import { buildLivePlan, type LivePlanProgress } from "./live-plan.ts";
+import { buildLivePlan, type LivePlanProgress, type PlanAnswerRejection } from "./live-plan.ts";
 import type { PlanNodeContext, PlanNodeDecision } from "./plan-tree.ts";
 import { MODULE_PROTOCOL } from "./prompt.ts";
 import { formatModule, ModuleStore, type PlannedGoalInput } from "./store.ts";
@@ -236,20 +238,21 @@ function extensionKnobs(options: ModulesExtensionOptions): Readonly<ProtocolKnob
 interface Planning {
 	/** A goal-repair review call; its step is recorded as soon as the answer parses. */
 	review(prompt: string): Promise<unknown>;
-	/** A node decision; its step is recorded when buildLivePlan reports the node (after the answer was accepted). */
+	/**
+	 * A node decision; its step is recorded when buildLivePlan reports the node (after the answer was accepted),
+	 * or as "invalid" when buildLivePlan rejects it. Bad JSON throws the parse's SyntaxError, which
+	 * buildLivePlan treats as a rejected answer (asked again while retries remain).
+	 */
 	decide(prompt: string, node: PlanNodeContext["node"]): Promise<PlanNodeDecision>;
 	/** buildLivePlan's onProgress. A seeded node (children from the draft, no model call) counts but has no step. */
 	progress(progress: LivePlanProgress): void;
+	/** buildLivePlan's onInvalid: the node's last answer is recorded as an "invalid" step. */
+	invalid(rejection: PlanAnswerRejection): void;
 }
 
 type PlanningStep = Extract<TraceEventBody, { type: "planning_step" }>;
 /** What a model answer contributes to its step: everything except the outcome and the planning's counters. */
 type PlanningAnswer = Omit<PlanningStep, "type" | "planningId" | "outcome" | "checked" | "pending">;
-
-/** A fresh zero total for each planning (an emitted event never shares an object with another). */
-function zeroUsage(): ModelUsage {
-	return { tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0 };
-}
 
 /** pi's usage in stats.json's shape (tokens.total = totalTokens, cost = cost.total in USD). */
 function modelUsage(usage: Usage): ModelUsage {
@@ -262,19 +265,6 @@ function modelUsage(usage: Usage): ModelUsage {
 			total: usage.totalTokens ?? 0,
 		},
 		cost: usage.cost?.total ?? 0,
-	};
-}
-
-function addUsage(a: ModelUsage, b: ModelUsage): ModelUsage {
-	return {
-		tokens: {
-			input: a.tokens.input + b.tokens.input,
-			output: a.tokens.output + b.tokens.output,
-			cacheRead: a.tokens.cacheRead + b.tokens.cacheRead,
-			cacheWrite: a.tokens.cacheWrite + b.tokens.cacheWrite,
-			total: a.tokens.total + b.tokens.total,
-		},
-		cost: a.cost + b.cost,
 	};
 }
 
@@ -359,7 +349,7 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 		let pending = 0;
 		let calls = 0;
 		let usage = zeroUsage();
-		// accepted node answers whose node buildLivePlan has not reported yet, by BFS path
+		// node answers buildLivePlan has neither reported (progress) nor rejected (invalid) yet, by BFS path
 		const unreported = new Map<string, PlanningAnswer>();
 		const step = (
 			answer: PlanningAnswer,
@@ -381,6 +371,7 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			});
 		};
 
+		/** One model call: counted, its usage added; a provider error or abort is recorded as an "error" step and thrown. */
 		async function ask(prompt: string, answer: Omit<PlanningAnswer, "durationMs">, maxTokens: number) {
 			const model = ctx.model;
 			if (!model) throw new Error("No model is configured for plan decomposition.");
@@ -399,27 +390,33 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 				model: `${model.provider}/${model.id}`,
 				durationMs: Date.now() - started,
 			};
-			try {
-				if (response.stopReason === "error" || response.stopReason === "aborted")
-					throw new Error(response.errorMessage ?? "Planning was interrupted.");
-				return { value: parseAnswer(contentText(response.content)), recorded };
-			} catch (error) {
-				step(recorded, "error", { error: clip(errorText(error), 300) });
-				throw error;
+			if (response.stopReason === "error" || response.stopReason === "aborted") {
+				const message = response.errorMessage ?? "Planning was interrupted.";
+				step(recorded, "error", { error: clip(message, 300) });
+				throw new Error(message);
 			}
+			return { text: contentText(response.content), recorded };
 		}
 
 		const planning: Planning = {
 			async review(prompt) {
-				const { value, recorded } = await ask(prompt, { purpose: "repair-review" }, 8192);
+				const { text, recorded } = await ask(prompt, { purpose: "repair-review" }, 8192);
+				let value: unknown;
+				try {
+					value = parseAnswer(text);
+				} catch (error) {
+					step(recorded, "error", { error: clip(errorText(error), 300) });
+					throw error;
+				}
 				step(recorded, "review");
 				return value;
 			},
 			async decide(prompt, node) {
 				const at = { purpose, path: node.id, depth: node.depth, goal: clip(node.goal, 160) };
-				const { value, recorded } = await ask(prompt, at, 4096);
+				const { text, recorded } = await ask(prompt, at, 4096);
+				// stashed before parsing: a malformed answer is reported through invalid(), like any rejected one
 				unreported.set(node.id, recorded);
-				return value as PlanNodeDecision;
+				return parseAnswer(text) as PlanNodeDecision;
 			},
 			progress(progress) {
 				checked++;
@@ -428,6 +425,12 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 				if (!answer || progress.seeded) return;
 				unreported.delete(progress.path);
 				step(answer, progress.outcome, progress.children === undefined ? {} : { children: progress.children });
+			},
+			invalid(rejection) {
+				const answer = unreported.get(rejection.path);
+				if (!answer) return;
+				unreported.delete(rejection.path);
+				step(answer, "invalid", { error: clip(rejection.error, 300) });
 			},
 		};
 
@@ -458,7 +461,8 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 		} catch (error) {
 			if (signal?.aborted) end("aborted");
 			else {
-				// an answer that was parsed but broke the tree (bad decision, limit, repeated goal) is the reason
+				// a parsed answer that hit a limit (maxDepth, maxNodes) is the reason; answers buildLivePlan rejected
+				// were recorded through invalid() already
 				for (const answer of unreported.values()) step(answer, "invalid", { error: clip(errorText(error), 300) });
 				end("failed", clip(errorText(error), 500));
 			}
@@ -500,7 +504,15 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 							onUpdate?.({ content: text("Building the goal tree…"), details: undefined });
 							return planning.decide(prompt, node);
 						},
-						{ modules: params.modules, tree: params.tree, signal, ...treeLimits, onProgress: planning.progress },
+						{
+							modules: params.modules,
+							tree: params.tree,
+							signal,
+							...treeLimits,
+							retries: knobs.planNodeRetries,
+							onProgress: planning.progress,
+							onInvalid: planning.invalid,
+						},
 					);
 					return store.plan(refined.modules, params.rationale, "agent", refined.tree);
 				});
@@ -773,7 +785,12 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 					edit,
 					{ review: planning.review, decompose: ({ prompt, node }) => planning.decide(prompt, node) },
 					signal,
-					{ ...treeLimits, onProgress: planning.progress },
+					{
+						...treeLimits,
+						retries: knobs.planNodeRetries,
+						onProgress: planning.progress,
+						onInvalid: planning.invalid,
+					},
 				);
 				if (
 					store.currentPlan?.version !== current.version ||

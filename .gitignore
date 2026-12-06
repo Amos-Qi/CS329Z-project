@@ -6,6 +6,9 @@ dist/
 
 # Agent runs: workspaces, traces, pi sessions, shadow-git snapshots. Regenerate or archive separately.
 runs/
+# Run records collected by `npm run record -- --suite <name>` (one JSON line per run). Data, like runs/.
+# Anchored: only the repository's own results/, not a folder of that name in a task or analysis directory.
+/results/
 .vcm/
 /jobs/
 

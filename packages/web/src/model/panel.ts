@@ -40,6 +40,7 @@ import {
 	isLive,
 	isTest,
 	lastEnded,
+	legacyGoalEdit,
 	legacyIncomplete,
 	legacyInvalidationCause,
 	legacyPlanCause,
@@ -48,6 +49,7 @@ import {
 	neverFinished,
 	nextModule,
 	normalizePath,
+	openGoalRepair,
 	type PlanCause,
 	type PlanGoalNode,
 	type PlanVersion,
@@ -78,7 +80,18 @@ import {
 	plural,
 	textLines,
 } from "./format.ts";
-import { changeWords, type GoalChangeView, goalChanges, goalTarget, rerunWords } from "./goal-change.ts";
+import {
+	CHANGE_WORDS,
+	type ChangeCount,
+	type ChangeMark,
+	changeWords,
+	type GoalChangeView,
+	goalChanges,
+	goalTarget,
+	type PlanChanges,
+	planChanges,
+	rerunWords,
+} from "./goal-change.ts";
 
 // ---- ids, statuses and labels ----------------------------------------------------------------
 
@@ -504,13 +517,51 @@ export interface DecisionView extends Decision {
  * Level 0, shared by both views.
  * - starting: running, no module active (before the plan, between modules) or no events yet;
  * - working: a module attempt is running; waiting: held at a boundary; stopped: aborted by you;
+ * - revising: the plan is being revised after your goal change, or a redo is being set up (Panel.revising): the
+ *   agent does not run and only Stop works;
  * - finished: completed; error: the run ended with an error.
  */
-export type NowKind = "starting" | "working" | "waiting" | "stopped" | "finished" | "error";
+export type NowKind = "starting" | "working" | "waiting" | "revising" | "stopped" | "finished" | "error";
+
+/**
+ * The run is busy and the agent does not run (web-live-gaps T3): the plan is being revised after your goal change,
+ * or a redo is being set up. Every control but Stop waits until it is done.
+ */
+export interface Revising {
+	what: "goal" | "redo";
+	/** goal: the goal you changed (unknown when the trace has not recorded the change: older servers). */
+	nodeId?: string;
+	/** goal: that goal is the plan's root, the request itself. */
+	root?: boolean;
+	/** redo: the module it starts from (unknown until its revise intervention is recorded). */
+	moduleId?: ModuleId;
+	/** Wall-clock ms it started, when known (the edit_goal intervention, else the server's busySince). */
+	since?: number;
+	/** `m:ss` since then, when `since` is known (ticks while live; frozen at the replay position). */
+	clock?: string;
+}
+
+/**
+ * What the server is busy with while every control but Stop waits: Panel.revising's, or a redo when the server
+ * turned busy before the trace says why (a redo of a run that had ended: a goal change needs a live run).
+ * Undefined while it is not busy.
+ */
+export function busyWhat(panel: Pick<Panel, "busy" | "revising">): Revising["what"] | undefined {
+	return panel.revising?.what ?? (panel.busy ? "redo" : undefined);
+}
+
+/** What a control waits for while the server is busy (`Wait until …`, `Saving waits until …`). */
+export const BUSY_UNTIL: Record<Revising["what"], string> = {
+	goal: "the plan revision finishes",
+	redo: "the redo has started",
+};
 
 export interface NowView {
 	kind: NowKind;
-	/** working: the active module; waiting: the held boundary's module; stopped: the module stopped in/before. */
+	/**
+	 * working: the active module; waiting: the held boundary's module; stopped: the module stopped in/before;
+	 * revising a redo: the module it starts from.
+	 */
 	module?: ModView;
 	/** stopped: whether the agent was stopped inside `module` or before it started. */
 	stoppedWhere?: "in" | "before";
@@ -553,6 +604,8 @@ export interface NowView {
 	incomplete?: { next?: ModuleId };
 	/** Once the run has ended: the host's words for why (run_ended.detail), e.g. `The server shut down (SIGINT)`. */
 	detail?: string;
+	/** revising: Panel.revising. */
+	revising?: Revising;
 }
 
 /** Log event types: the mockup's types plus `say` (agent narration). */
@@ -685,6 +738,10 @@ export interface OverviewRow {
 	statusLabel?: string;
 	/** Plain-text twin of the row's graphics (its tooltip): `needs M1 · done when: …`. */
 	desc: string;
+	/** A module row: what the goal repair did to it, while it has not run since (PlanChanges.marks). */
+	change?: ChangeMark;
+	/** A parent goal's row: its leaves' marks, per kind (none marked: absent). */
+	changeCount?: ChangeCount;
 }
 
 /** The whole plan at a glance (Panel.overview). */
@@ -692,8 +749,9 @@ export interface PlanOverview {
 	version: number;
 	/**
 	 * Open (rows shown) unless you fold it: while the agent is live and the plan can still be shaped
-	 * before its work starts (until one of its modules starts, and at the hold right after a re-plan).
-	 * Otherwise it starts folded to its header line.
+	 * before its work starts (until one of its modules starts, at the hold right after a re-plan, and at the
+	 * first hold after a goal repair's plan, where you review what it changed). Otherwise it starts folded to its
+	 * header line.
 	 */
 	expand: boolean;
 	/** The agent's reason for this plan, if it gave one (planReason). */
@@ -707,6 +765,8 @@ export interface PlanOverview {
 	rows: OverviewRow[];
 	/** Parent goals group the executable leaf rows. */
 	tree: PlanGoalNode;
+	/** The plan is a goal repair's: what it changed (the rows' marks) and what it dropped. */
+	changes?: PlanChanges;
 }
 
 /** How a module ended, for the run summary's counts and plain words (SUMMARY_OUTCOME). */
@@ -890,8 +950,13 @@ export interface Panel {
 	/** The server still holds the session (redo works even after the run ended): control.live && !replaying. */
 	serverHeld: boolean;
 	replaying: boolean;
-	/** The server is setting up a redo (control.busy): another redo is refused until it is done. */
+	/**
+	 * The server is busy (control.busy): setting up a redo, or revising the plan after a goal change. Every control
+	 * but Stop waits until it is done.
+	 */
 	busy: boolean;
+	/** The plan is being revised after your goal change, or a redo is being set up: what, and since when. */
+	revising?: Revising;
 	/** The agent is working right now (not held at a boundary), so a redo stops it first ("Stop & redo"). */
 	running: boolean;
 	/** Wall-clock ms the run started (first event), if any. */
@@ -1042,6 +1107,8 @@ class Builder {
 	private readonly changeOf = new Map<string, GoalChangeView>();
 	/** `moduleId@version` of each module version a goal repair wrote → the goal change it followed. */
 	private readonly repairOf = new Map<string, PlanCause & { kind: "goal_edit" }>();
+	/** The plan is being revised or a redo set up (Panel.revising). */
+	private readonly revising: Revising | undefined;
 
 	constructor(state: RunState, ctx: PanelContext) {
 		this.state = state;
@@ -1060,6 +1127,59 @@ class Builder {
 			for (const v of e.modules) this.repairOf.set(`${v.moduleId}@${v.version}`, cause);
 		}
 		this.walkInterventions();
+		this.revising = this.revisingNow();
+	}
+
+	/**
+	 * Panel.revising, only while the run is live: a goal change whose repair has not ended (from the trace, so in
+	 * replay too); else, live, the server's busy state (control.busy), worded by its busyReason, or for a server that
+	 * does not send one: a redo when the latest redo has had no attempt started, no goal change recorded and the
+	 * agent has not acted since (it acts only once the redo is set up), else a goal change. A trace with the change
+	 * gives its goal and start; the server's busySince gives the start otherwise.
+	 */
+	private revisingNow(): Revising | undefined {
+		const { state, ctx } = this;
+		if (!this.liveRun) return undefined;
+		const repair = openGoalRepair(state);
+		let found: Revising | undefined;
+		if (repair) {
+			const tree = state.plans.findLast((p) => p.tree)?.tree;
+			found = {
+				what: "goal",
+				nodeId: repair.nodeId,
+				root: tree ? tree.id === repair.nodeId : repair.nodeId === "root",
+				since: repair.at,
+			};
+		} else if (ctx.control?.busy && !ctx.replaying) {
+			// the redo being set up: the latest redo, when no attempt has started and no goal change was recorded since.
+			// Not merely the latest intervention: a Stop (the server stays busy until the run has ended), a pause toggled
+			// or an edit sent from another tab meanwhile does not change what the server is busy with
+			const seqOf = (i: { interventionId: string }) => this.interventionSeq.get(i.interventionId) ?? -1;
+			const last = state.interventions.findLast((i) => i.kind === "revise");
+			const lastSeq = last ? seqOf(last) : -1;
+			const lastStart = state.attemptOrder.reduce((n, id) => Math.max(n, state.attemptSeq[id]?.start ?? -1), -1);
+			const goalSince = state.interventions.some(
+				(i) => (i.kind === "edit_goal" || !!legacyGoalEdit(i)) && seqOf(i) > lastSeq,
+			);
+			// the setup ends when the agent is prompted, which the trace does not mark: the agent acting after the
+			// redo's rewind (its attempts_invalidated, written once the interrupted turn has settled, so not that turn's
+			// last words) means the redo is set up, e.g. busy at a hold before the redone module is a goal change there
+			const rewound = ctx.events.find((e) => e.seq > lastSeq && e.type === "attempts_invalidated")?.seq;
+			const acted =
+				rewound !== undefined &&
+				ctx.events.some(
+					(e) =>
+						e.seq > rewound &&
+						(e.type === "boundary_paused" || e.type === "action_started" || e.type === "assistant_text"),
+				);
+			const redo = last && lastSeq >= 0 && lastStart < lastSeq && !goalSince && !acted ? last : undefined;
+			const reason = ctx.control.busyReason ?? (redo ? "redo" : "goal_repair");
+			found = { what: reason === "redo" ? "redo" : "goal" };
+			if (found.what === "redo" && redo?.moduleId) found.moduleId = redo.moduleId;
+			if (ctx.control.busySince !== undefined) found.since = ctx.control.busySince;
+		}
+		if (found?.since !== undefined) found.clock = clock(ctx.now - found.since);
+		return found;
 	}
 
 	private rel(t: number | undefined): string {
@@ -1381,7 +1501,8 @@ class Builder {
 		return currentAttempt(this.state, id) ?? attemptsOf(this.state, id).at(-1);
 	}
 
-	private module(id: ModuleId, plan: ModuleId[], live: boolean, serverHeld: boolean): ModView {
+	/** `hold`: the server is busy (a goal repair or a redo setup): nothing can be changed, corrected or redone now. */
+	private module(id: ModuleId, plan: ModuleId[], live: boolean, serverHeld: boolean, hold: boolean): ModView {
 		const state = this.state;
 		const module = state.modules[id];
 		if (!module) throw new Error(`unknown module ${id}`);
@@ -1434,9 +1555,9 @@ class Builder {
 		const end = attempt?.endedAt;
 		const durEnd = end ?? (attempt ? this.endTime : undefined);
 		const rewindable = !!attempt && !!attempt.startEntryId && !!attempt.startCheckpoint;
-		const canChange = live && (status === "pending" || status === "replaced");
-		const canCorrect = live && status === "working";
-		const canRedo = serverHeld && rewindable && status !== "pending" && status !== "replaced";
+		const canChange = live && !hold && (status === "pending" || status === "replaced");
+		const canCorrect = live && !hold && status === "working";
+		const canRedo = serverHeld && !hold && rewindable && status !== "pending" && status !== "replaced";
 		const primary =
 			status === "pending" || status === "replaced"
 				? canChange
@@ -1602,7 +1723,9 @@ class Builder {
 		const byId: Record<SelId, ModView> = {};
 		const pre = this.pre();
 		byId[PRE] = pre;
-		for (const id of state.moduleOrder) byId[id] = this.module(id, ids, live, serverHeld);
+		// while the plan is revised or a redo is set up, controls wait (the server refuses them): Stop only
+		const hold = !!ctx.control?.busy || !!this.revising;
+		for (const id of state.moduleOrder) byId[id] = this.module(id, ids, live, serverHeld, hold);
 		const modules = ids.flatMap((id) => byId[id] ?? []);
 		const edges: [ModuleId, ModuleId][] = [];
 		for (const m of modules) for (const d of m.deps) edges.push([d, m.id]);
@@ -1620,6 +1743,7 @@ class Builder {
 			serverHeld,
 			replaying: ctx.replaying,
 			busy: !!ctx.control?.busy,
+			...(this.revising ? { revising: this.revising } : {}),
 			running,
 			startedAt: state.startedAt,
 			pre,
@@ -1653,10 +1777,22 @@ class Builder {
 		// before any work has started; a re-plan mid-run (even one that drops every module that ran) opens
 		// only while you are asked to look at it
 		const fresh = this.state.attemptOrder.length === 0;
+		// a goal repair's plan: what it changed, marked until each module runs again; the first hold after it
+		// (the host's review hold after the plan, or an older server's armed pause before the next module) is
+		// where you review it, so the overview opens there too
+		const changes = planChanges(this.state, this.ctx.events);
+		const repairHold =
+			!!now.decision &&
+			(this.state.pendingBoundary?.cause === "goal_repair" ||
+				(!!changes && !this.state.attemptOrder.some((id) => (this.state.attemptSeq[id]?.start ?? -1) > changes.seq)));
 		const rows = modules.map((m): OverviewRow => {
 			const checks = m.criteria.map((c) => c.text);
 			const yours = m.cur.by === "you" ? m.cur.v : undefined;
+			const change = changes?.marks[m.id];
+			// a module set aside already says it runs again (its status words)
+			const marked = change && change !== "rerun" ? CHANGE_WORDS[change] : "";
 			const desc = [
+				marked,
 				m.deps.length ? `needs ${joinAnd(m.deps)}` : "",
 				checks.length ? `done when: ${checks.join("; ")}` : "",
 				yours ? `instructions v${yours} by you` : "",
@@ -1673,15 +1809,16 @@ class Builder {
 				checks,
 				yours,
 				canChange: m.canChange,
-				label: `${m.id} ${m.title}, ${m.statusLabel}`,
+				label: `${m.id} ${m.title}, ${m.statusLabel}${marked ? `, ${marked}` : ""}`,
 				statusLabel: m.statusLabel,
 				desc: desc.charAt(0).toUpperCase() + desc.slice(1),
+				...(change ? { change } : {}),
 			};
 		});
 		const lead = planLead(plan);
 		return {
 			version: plan.version,
-			expand: this.liveRun && (fresh || now.decision?.boundary === "after_plan"),
+			expand: this.liveRun && (fresh || now.decision?.boundary === "after_plan" || repairHold),
 			rationale: planReason(plan),
 			...(lead
 				? {
@@ -1708,6 +1845,7 @@ class Builder {
 					children: [],
 				})),
 			},
+			...(changes ? { changes } : {}),
 		};
 	}
 
@@ -1716,6 +1854,7 @@ class Builder {
 		if (state.status !== "running" || state.activeAttemptId || state.pendingBoundary || !state.plans.length)
 			return undefined;
 		if (stoppedByYou(state)) return undefined; // stopping: the run ends next, the agent is not heading anywhere
+		if (this.revising) return undefined; // the plan is being revised or a redo set up: the agent waits for it
 		const slot = pauseSlot(state);
 		if (!slot || slot.boundary === "after_finish") return undefined;
 		return slot.boundary === "before_start" && slot.moduleId
@@ -1726,6 +1865,8 @@ class Builder {
 	private defaultSel(now: NowView): SelId | null {
 		const state = this.state;
 		if (!this.liveRun) return state.status === "idle" ? PRE : null;
+		// a redo being set up: the module it starts from (a goal repair names no module)
+		if (now.kind === "revising" && now.module) return now.module.id;
 		if (now.kind === "working" || now.kind === "waiting") {
 			const d = now.decision;
 			if (d) return (d.boundary === "before_start" ? d.moduleId : d.after) ?? d.moduleId ?? d.next ?? PRE;
@@ -1752,10 +1893,15 @@ class Builder {
 		else if (state.status === "aborted") kind = "stopped";
 		else if (state.status === "error") kind = "error";
 		else kind = "finished";
+		// the plan is being revised (or a redo set up): the agent does not run, also while a hold the repair
+		// ended is still on record or the module it interrupted is still open
+		const revising = this.revising;
+		if (revising && kind !== "stopped" && kind !== "finished" && kind !== "error") kind = "revising";
 
 		let module: ModView | undefined;
 		let stoppedWhere: "in" | "before" | undefined;
-		if (kind === "working" && active) module = byId[active.moduleId];
+		if (kind === "revising") module = revising?.moduleId ? byId[revising.moduleId] : undefined;
+		else if (kind === "working" && active) module = byId[active.moduleId];
 		else if (kind === "waiting" && raw) {
 			const id = raw.boundary === "before_start" ? raw.moduleId : (raw.after ?? undefined);
 			module = id ? byId[id] : undefined;
@@ -1801,7 +1947,9 @@ class Builder {
 		let decisionView: DecisionView | undefined;
 		if (kind === "waiting" && raw) decisionView = { ...raw, ...this.decisionExtras(raw, byId) };
 
-		const slot = live ? (pauseSlot(state) ?? (raw ? this.slotAfterContinue(raw) : undefined)) : undefined;
+		// no pause can be armed while the plan is revised: the agent is not heading to any boundary
+		const slot =
+			live && kind !== "revising" ? (pauseSlot(state) ?? (raw ? this.slotAfterContinue(raw) : undefined)) : undefined;
 		const next = kind === "working" && active ? nextModule(state, active.moduleId) : undefined;
 		const queued: QueuedNote[] = queuedNotes(state).map((i) => ({
 			interventionId: i.interventionId,
@@ -1831,7 +1979,10 @@ class Builder {
 			progress: modules.map((m) => ({ id: m.id, status: m.status })),
 			flags: this.flags,
 			// the automatic pause after the first plan holds the agent just as an armed one does
-			armed: live && (!!ctx.control?.pauseAtBoundary || (!!ctx.control?.pauseAfterPlan && state.plans.length === 0)),
+			armed:
+				live &&
+				kind !== "revising" &&
+				(!!ctx.control?.pauseAtBoundary || (!!ctx.control?.pauseAfterPlan && state.plans.length === 0)),
 			slot,
 			slotLabel: slot ? slotLabel(slot) : undefined,
 			decision: decisionView,
@@ -1841,6 +1992,7 @@ class Builder {
 			error: kind === "error" ? state.error : undefined,
 			incomplete: kind === "error" && isIncompletePlan(state) ? { next: state.endNext } : undefined,
 			detail: this.liveRun ? undefined : state.endDetail,
+			...(kind === "revising" && revising ? { revising } : {}),
 		};
 	}
 
@@ -1896,6 +2048,10 @@ class Builder {
 		let planned = false;
 		// the plan's modules at this point of the trace (a goal repair's invalidation follows its plan)
 		let planOrder: readonly ModuleId[] = [];
+		// a goal repair's plan came and nothing has started or held since: the next hold is where you review it
+		// (an older server records no cause on that hold: it is its armed pause before the next module, or the hold
+		// after the agent's re-plan)
+		let reviewNext = false;
 		const startSeqs = this.ctx.events.filter((e) => e.type === "attempt_started");
 		// a redo after the run ended appends a second audit and run end: later repeats get their seq as a suffix
 		const used = new Set<string>();
@@ -1940,6 +2096,10 @@ class Builder {
 					});
 					// an older trace's repair plan has no recorded cause: the reducer's classifier finds it, as here
 					const cause = planCause(event.plan, event.modules);
+					// a repair's plan: the next hold reviews it (an agent's re-plan before that hold keeps it so; a
+					// plan a redo restored undoes it)
+					if (cause?.kind === "goal_edit") reviewNext = true;
+					else if (cause?.kind === "redo_restore") reviewNext = false;
 					const lead = planLead({ ...event.plan, cause });
 					const repaired =
 						cause?.kind === "goal_edit"
@@ -1989,6 +2149,7 @@ class Builder {
 				case "attempt_started": {
 					const a = event.attempt;
 					active = a.attemptId;
+					reviewNext = false;
 					const m = state.modules[a.moduleId];
 					const v = m?.versions.find((x) => x.version === a.moduleVersion) ?? m?.latest;
 					row({
@@ -2144,6 +2305,15 @@ class Builder {
 								: `after ${event.moduleId ?? ""}`.trim();
 					const waiting = state.pendingBoundary?.boundaryId === event.boundaryId;
 					const flags = this.flags.filter((f) => event.moduleId && f.moduleId === event.moduleId);
+					// the review hold after a goal repair (the host's, with its cause; an older server's first hold after
+					// the repair's plan), and the one after a repair that failed
+					const review =
+						event.cause === "goal_repair" || (!event.cause && reviewNext)
+							? " · review the repaired plan"
+							: event.cause === "goal_repair_failed"
+								? " · the goal change failed, the plan stays"
+								: "";
+					reviewNext = false;
 					row({
 						id: `h:${event.boundaryId}`,
 						seq,
@@ -2151,7 +2321,7 @@ class Builder {
 						mod: "run",
 						type: "run",
 						glyph: "waiting",
-						text: `Held ${where}${waiting ? " · waiting for you" : ""}`,
+						text: `Held ${where}${review}${waiting ? " · waiting for you" : ""}`,
 						detail: flags.length ? { kind: "flags", flags } : { kind: "none" },
 						moduleId: event.moduleId,
 					});
