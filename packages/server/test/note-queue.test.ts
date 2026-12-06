@@ -555,11 +555,14 @@ describe("note queue", () => {
 			code: "busy",
 			message: busyMessage("redo"),
 		});
-		// the redo released the boundary: a Continue with a note is refused (not lost), a bare one does nothing
+		// the redo released the boundary: every Continue is refused as busy (one with a note is not lost)
 		await expect(
 			run.handle({ type: "resume", runId: run.runId, boundaryId: "b-gone", note: "Lost?" }),
 		).rejects.toMatchObject({ code: "busy", message: busyMessage("redo") });
-		await run.handle({ type: "resume", runId: run.runId, boundaryId: "b-gone" });
+		await expect(run.handle({ type: "resume", runId: run.runId, boundaryId: "b-gone" })).rejects.toMatchObject({
+			code: "busy",
+			message: busyMessage("redo"),
+		});
 		release();
 		await redo;
 		await waitFor(run.trace.events, run, (e) => e.type === "run_ended" && e.seq > before);

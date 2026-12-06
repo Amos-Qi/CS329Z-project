@@ -88,19 +88,26 @@ export class NoteLedger {
 	/**
 	 * A module tool's result reached message_end: the notes sent with a resume are delivered {via: "boundary"}.
 	 * Not while the queue was cleared with "discard" (the result lands on a branch that a Redo leaves, or that
-	 * never continues after a Stop: the note stays held), nor in an error result (it does not carry the note: held).
+	 * never continues after a Stop: the note stays held). An error result does not carry them: with `resteer`, the
+	 * notes still on their way in it (no Stop, Redo or goal change cleared the queue since) are queued again and
+	 * returned, for the host to steer; the rest are held. A note with an outcome is never returned.
 	 */
-	boundaryResult(isError: boolean): void {
-		if (this.cut === "discard") return;
+	boundaryResult(isError: boolean, resteer = false): LedgerNote[] {
+		if (this.cut === "discard") return [];
+		const again: LedgerNote[] = [];
 		for (const note of [...this.notes.values()]) {
 			if (!note.withResult || note.state === "carried") continue;
 			if (!isError) {
 				this.delivered(note.interventionId, "boundary");
 				continue;
 			}
-			note.state = "held";
 			note.withResult = false;
+			if (resteer && note.state === "boundary") {
+				note.state = "queued";
+				again.push({ ...note });
+			} else note.state = "held";
 		}
+		return again;
 	}
 
 	/**

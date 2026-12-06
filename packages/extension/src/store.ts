@@ -1,10 +1,12 @@
 import {
 	type Attempt,
 	type AttemptCloseCause,
+	type AttemptEnd,
 	type AttemptStatus,
 	type Author,
 	DEFAULT_KNOBS,
 	type FileChange,
+	type InvalidationCause,
 	type ModuleEdit,
 	type ModuleId,
 	type ModuleSpec,
@@ -323,8 +325,11 @@ export class ModuleStore {
 		return plan;
 	}
 
-	/** Re-issues an earlier plan's module order as a new plan version (used when rewinding past a re-plan). */
-	restorePlan(version: number, reason: string): PlanVersion | undefined {
+	/**
+	 * Re-issues an earlier plan's module order as a new plan version (used when a redo rewinds past a re-plan).
+	 * The plan records its cause, `redo_restore` with the redone module (`moduleId`) when given.
+	 */
+	restorePlan(version: number, reason: string, moduleId?: ModuleId): PlanVersion | undefined {
 		const earlier = this.plans.find((p) => p.version === version);
 		if (!earlier || version === this.planVersion) return undefined;
 		const plan: PlanVersion = {
@@ -334,6 +339,7 @@ export class ModuleStore {
 			author: "user",
 			rationale: reason,
 			createdAt: Date.now(),
+			cause: { kind: "redo_restore", ...(moduleId !== undefined && { moduleId }) },
 		};
 		this.plans.push(plan);
 		this.emit({ type: "plan_version", plan, modules: [] });
@@ -445,7 +451,11 @@ export class ModuleStore {
 		this.emit({ type: "attempt_ended", attemptId, ...ended, ...(cause && { cause }) });
 	}
 
-	invalidateModules(moduleIds: ReadonlySet<string>, reason: string): void {
+	/**
+	 * Invalidates the live (not invalidated, not abandoned) attempts of `moduleIds` (a goal repair's affected
+	 * modules); `extra` as for invalidate().
+	 */
+	invalidateModules(moduleIds: ReadonlySet<string>, reason: string, extra: InvalidationExtra = {}): void {
 		this.invalidate(
 			this.attemptOrder.filter((id) => {
 				const attempt = this.attempts.get(id);
@@ -457,18 +467,53 @@ export class ModuleStore {
 				);
 			}),
 			reason,
+			extra,
 		);
 	}
 
-	invalidate(attemptIds: string[], reason: string): void {
+	/**
+	 * Marks attempts invalidated (a redo discarded them, or a goal repair recomputes them) and emits one
+	 * attempts_invalidated with `extra`'s cause, intervention and checkpoint. `extra.ends` gives the end state of
+	 * an attempt that was cut off while it ran: it applies only to listed attempts without an end checkpoint (an
+	 * attempt that ended keeps its own end state, D7), and only the applied ones are emitted.
+	 */
+	invalidate(attemptIds: string[], reason: string, extra: InvalidationExtra = {}): void {
 		if (attemptIds.length === 0) return;
+		const ends: AttemptEnd[] = [];
+		const now = Date.now();
+		for (const end of extra.ends ?? []) {
+			const attempt = this.attempts.get(end.attemptId);
+			if (!attempt || attempt.endCheckpoint || !attemptIds.includes(end.attemptId)) continue;
+			Object.assign(attempt, { endCheckpoint: end.endCheckpoint, fileChanges: end.fileChanges, endedAt: now });
+			ends.push(end);
+		}
 		for (const id of attemptIds) {
 			const attempt = this.attempts.get(id);
 			if (attempt) attempt.status = "invalidated";
 			if (this.activeAttemptId === id) this.activeAttemptId = null;
 		}
-		this.emit({ type: "attempts_invalidated", attemptIds, reason });
+		this.emit({
+			type: "attempts_invalidated",
+			attemptIds,
+			reason,
+			...(extra.cause && { cause: extra.cause }),
+			...(extra.interventionId && { interventionId: extra.interventionId }),
+			...(extra.checkpoint && { checkpoint: extra.checkpoint }),
+			...(ends.length > 0 && { ends }),
+		});
 	}
+}
+
+/** What a redo or a goal repair adds to its attempts_invalidated. Every field is optional (older callers pass none). */
+export interface InvalidationExtra {
+	/** Why: a redo (the workspace is restored) or a goal edit (the files stay). */
+	cause?: InvalidationCause;
+	/** goal_edit: the edit_goal intervention that caused it. */
+	interventionId?: string;
+	/** Commit of the before_redo / before_goal_repair checkpoint taken just before. */
+	checkpoint?: string;
+	/** End states of attempts cut off while they ran (applied to listed attempts without an end checkpoint). */
+	ends?: AttemptEnd[];
 }
 
 export function formatModule(version: ModuleVersion): string {

@@ -135,6 +135,7 @@ export function NowBar({ panel, ui }: NowBarProps) {
 								type="button"
 								className="btn"
 								data-k="dc-change"
+								data-tip={`Change ${d.next}’s instructions before it starts`}
 								aria-expanded={changeOn}
 								aria-controls={changeOn ? "edPanel" : undefined}
 								onClick={() => d.next && ui.openEditor("change", d.next, { opener: "dc-change", fromNow: true })}
@@ -171,7 +172,8 @@ export function NowBar({ panel, ui }: NowBarProps) {
 						size={24}
 						animate={(now.kind === "working" || now.kind === "starting" || revising) && !panel.replaying}
 					/>
-					<div className="now-title">
+					{/* (revising: on a phone the title may take two lines, so the goal id it names stays in view) */}
+					<div className={revising ? "now-title rev" : "now-title"}>
 						<NowTitle panel={panel} />
 					</div>
 				</div>
@@ -700,13 +702,17 @@ function NotePop({ panel, ui }: PieceProps) {
 /** What Stop does now, for the confirmation (the mockup's stopPop text, from live data). */
 function stopText(now: NowView): string {
 	if (now.kind === "revising") {
-		// a redo's setup still rewinds the files after a Stop (the server checks for it only once they are restored):
-		// the run ends before the module runs again, its files as they were before it
+		// the server checks for a Stop before a redo's restore and then ends the run without rewinding the files; once
+		// the redo's invalidation is recorded the restore is under way, and the run ends with the files rewound
 		if (now.revising?.what === "redo") {
 			const from = now.revising.moduleId;
+			if (now.revising.rewinding)
+				return from
+					? `The run ends before ${from} runs again. Files go back to before ${from}.`
+					: "The run ends before the redo starts. Files go back to before the module you redo.";
 			return from
-				? `The run ends before ${from} runs again. Files go back to before ${from}.`
-				: "The run ends before the redo starts. Files go back to before the module you redo.";
+				? `The run ends before ${from} runs again. Code is kept.`
+				: "The run ends before the redo starts. Code is kept.";
 		}
 		return "The plan revision is cancelled and the run ends. Code is kept.";
 	}

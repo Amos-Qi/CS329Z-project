@@ -657,6 +657,11 @@ export interface Revising {
 	root?: boolean;
 	/** redo: the module it starts from (unknown until its revise intervention is recorded). */
 	moduleId?: ModuleId;
+	/**
+	 * redo: its attempts_invalidated is recorded, so the server is restoring the files and the conversation (a Stop
+	 * from here on still ends the run, but with the files as they were before `moduleId`). Absent before that.
+	 */
+	rewinding?: true;
 	/** Wall-clock ms it started, when known (the edit_goal intervention, else the server's busySince). */
 	since?: number;
 	/** `m:ss` since then, when `since` is known (ticks while live; frozen at the replay position). */
@@ -996,7 +1001,7 @@ export interface SummaryIntervention {
 	goalId?: string;
 	/**
 	 * `Pause armed after M3`, `Pause removed`, `Note to the agent`, `Correction`, `Changed instructions`,
-	 * `Changed goal M2` (` (failed)`, ` (cancelled)`), `Redo`, `Stopped the agent`.
+	 * `Changed goal M2` (` (failed)`, ` (cancelled)`), `Redo` (` (failed)`, ` (cancelled)`), `Stopped the agent`.
 	 */
 	what: string;
 	/** What you wrote with it, if anything. */
@@ -1027,13 +1032,41 @@ export interface SummaryDependency {
 	implied?: ModuleId[];
 }
 
+/**
+ * One top-level goal of a hierarchical plan in the run summary (SummaryView.goals): the summary card, the Log's
+ * end summary and the module map group the modules under it, in the goal tree's order (as the Metro shows them).
+ */
+export interface SummaryGoal {
+	/** The top-level goal's node id (`M2`, `G1`). */
+	id: string;
+	/** Its goal, first line. */
+	title: string;
+	/**
+	 * Rolled up from its leaves' statuses (rollUpStatus, the run has ended), as its overview row and station; except
+	 * that a roll-up reading done for a goal not done (a module a redo threw away never ran again) is stopped.
+	 */
+	status: StationStatus;
+	/** `status` in words (rollUpLabel): a goal with a module the agent left open says so. */
+	statusLabel: string;
+	/** A top-level leaf: a one-leaf goal, listed as its module's row alone (no header row, no map group). */
+	leaf: boolean;
+	/** The modules under it on the final plan's tree, in tree order (only those in the plan). */
+	leaves: ModuleId[];
+	/** Of `leaves`, the ones that finished (outcome verified or claimed). */
+	finished: number;
+	total: number;
+	/** Accessible name: `M2 Cart integration, Done, 2 of 3 modules finished`. */
+	label: string;
+}
+
 /** The run summary (finished, nothing selected). */
 export interface SummaryView {
 	status: RunStatus;
 	runClock: string;
 	/**
 	 * One line of plain words, only the non-zero parts (`outcomeParts` joined with ` · `):
-	 * `4 of 4 modules finished · 2 verified by tests · 2 claimed by the agent · 1 criterion not met · 1 redo`.
+	 * `4 of 4 modules finished · 2 verified by tests · 2 claimed by the agent · 1 criterion not met · 1 redo`;
+	 * a hierarchical plan leads with its goals: `1 of 2 goals done · 4 of 5 modules finished · …`.
 	 */
 	outcome: string;
 	/**
@@ -1055,9 +1088,17 @@ export interface SummaryView {
 		goalEdits: number;
 		unmet: number;
 		unreported: number;
+		/** With `goals`: how many top-level goals, and how many of them are done (every one of their modules finished). */
+		goals?: number;
+		goalsDone?: number;
 	};
 	/** The final plan's modules in plan order, then dropped modules that ran (marked `dropped`). */
 	modules: SummaryModule[];
+	/**
+	 * The final plan's top-level goals in tree order, only when its goal tree has a top-level goal with goals under
+	 * it (a flat plan, or a tree of top-level leaves only, has none). Dropped modules are in no goal.
+	 */
+	goals?: SummaryGoal[];
 	/** Every intervention you made, in time order. */
 	interventions: SummaryIntervention[];
 	/** Recorded file dependencies between modules that the plan did not declare, from the work that stays. */
@@ -1076,6 +1117,57 @@ export interface SummaryView {
 	};
 	/** Calls the module gate refused (they never ran), in trace order; absent when there were none. */
 	blocked?: BlockedCall[];
+}
+
+/**
+ * One entry of the summary's module list as its views order it (summaryRows): a top-level goal's header, or a
+ * module with the top-level goal it is under (none for a module of the plan in no goal, or a dropped one).
+ */
+export type SummaryRow =
+	| { kind: "goal"; goal: SummaryGoal }
+	| { kind: "module"; module: SummaryModule; goal?: SummaryGoal };
+
+/**
+ * A module row of summaryRows that starts a top-level leaf's goal after another goal's modules (no header marks
+ * where it begins, so the views set it apart: the card's rail starts again there).
+ */
+export function startsLeafGoal(rows: readonly SummaryRow[], i: number): boolean {
+	const r = rows[i];
+	const prev = rows[i - 1];
+	return (
+		r?.kind === "module" &&
+		!!r.goal?.leaf &&
+		prev?.kind === "module" &&
+		!prev.module.dropped &&
+		prev.goal?.id !== r.goal.id
+	);
+}
+
+/**
+ * The summary's modules in the order the summary card, the Log's end summary and the module map list them. With
+ * `goals`: goal by goal in tree order, a header before each goal that has goals under it (a top-level leaf is its
+ * module's row alone), then any module of the plan in no goal; else the plan's order. Dropped modules come last.
+ */
+export function summaryRows(summary: Pick<SummaryView, "modules" | "goals">): SummaryRow[] {
+	const goals = summary.goals;
+	if (!goals) return summary.modules.map((module) => ({ kind: "module", module }));
+	const byId = new Map(summary.modules.map((m) => [m.id, m]));
+	const placed = new Set<ModuleId>();
+	const rows: SummaryRow[] = [];
+	for (const goal of goals) {
+		if (!goal.leaf) rows.push({ kind: "goal", goal });
+		for (const id of goal.leaves) {
+			const module = byId.get(id);
+			if (!module || module.dropped || placed.has(id)) continue;
+			placed.add(id);
+			rows.push({ kind: "module", module, goal });
+		}
+	}
+	for (const module of summary.modules) {
+		if (!module.dropped && !placed.has(module.id)) rows.push({ kind: "module", module });
+	}
+	for (const module of summary.modules) if (module.dropped) rows.push({ kind: "module", module });
+	return rows;
 }
 
 /** Inputs besides the state: the trace it was reduced from, the clock, and the server's control state. */
@@ -1511,6 +1603,33 @@ class Builder {
 		return out;
 	}
 
+	/**
+	 * A redo that never took effect, and why: the run ended (before a later redo, if any) without this redo's
+	 * attempts_invalidated, so nothing was invalidated or rewound. A Stop pressed after it or a shutdown cancelled it
+	 * before its restore (the code was kept), or it failed before ("Redo failed: …"). Undefined for a redo that took
+	 * effect or is still being set up, and for any other end: an older server wrote a redo asked for while an end
+	 * was being written before that end's run_ended, and the redo's invalidation came after it.
+	 */
+	private redoNotApplied(i: Intervention): "stop" | "shutdown" | "failed" | undefined {
+		const seq = this.interventionSeq.get(i.interventionId);
+		if (i.kind !== "revise" || seq === undefined) return undefined;
+		let stopped = false;
+		let ended: Extract<TraceEvent, { type: "run_ended" }> | undefined;
+		for (const e of this.ctx.events) {
+			if (e.seq <= seq) continue;
+			if (e.type === "intervention" && e.intervention.kind === "revise") break;
+			if (e.type === "attempts_invalidated" && (e.cause ?? legacyInvalidationCause(e.reason)) === "redo")
+				return undefined;
+			if (e.type === "intervention" && e.intervention.kind === "stop" && !ended) stopped = true;
+			if (e.type === "run_ended") ended = e;
+		}
+		if (!ended) return undefined;
+		if (ended.reason === "shutdown") return "shutdown";
+		if (ended.status === "aborted" && stopped) return "stop";
+		if (ended.status === "error" && ended.error?.startsWith("Redo failed")) return "failed";
+		return undefined;
+	}
+
 	// ---- notes ----------------------------------------------------------------------------------
 
 	/**
@@ -1585,7 +1704,8 @@ class Builder {
 			// the setup ends when the agent is prompted, which the trace does not mark: the agent acting after the
 			// redo's rewind (its attempts_invalidated, written once the interrupted turn has settled, so not that turn's
 			// last words) means the redo is set up, e.g. busy at a hold before the redone module is a goal change there
-			const rewound = ctx.events.find((e) => e.seq > lastSeq && e.type === "attempts_invalidated")?.seq;
+			const invalidated = ctx.events.find((e) => e.seq > lastSeq && e.type === "attempts_invalidated");
+			const rewound = invalidated?.seq;
 			const acted =
 				rewound !== undefined &&
 				ctx.events.some(
@@ -1597,6 +1717,15 @@ class Builder {
 			const reason = ctx.control.busyReason ?? (redo ? "redo" : "goal_repair");
 			found = { what: reason === "redo" ? "redo" : "goal" };
 			if (found.what === "redo" && redo?.moduleId) found.moduleId = redo.moduleId;
+			// this redo's invalidation is written: the server has started rewinding the files (it checks for a Stop
+			// only before it, so a Stop now ends the run with the files as they were before the module)
+			if (
+				found.what === "redo" &&
+				redo &&
+				invalidated?.type === "attempts_invalidated" &&
+				(invalidated.cause ?? legacyInvalidationCause(invalidated.reason)) === "redo"
+			)
+				found.rewinding = true;
 			if (ctx.control.busySince !== undefined) found.since = ctx.control.busySince;
 		}
 		if (found?.since !== undefined) found.clock = clock(ctx.now - found.since);
@@ -2856,12 +2985,22 @@ class Builder {
 							...(delivery ? { delivery } : {}),
 						});
 					} else if (i.kind === "revise") {
+						// a redo the run ended before (a Stop before its restore): it changed nothing
+						const not = this.redoNotApplied(i);
+						const end =
+							not === "stop"
+								? " · cancelled by Stop"
+								: not === "shutdown"
+									? " · cancelled · server shut down"
+									: not === "failed"
+										? " · failed"
+										: "";
 						row({
 							...base,
 							mod: i.moduleId ?? "run",
 							type: "user",
 							icon: "undo",
-							text: i.moduleId ? `Redo from ${i.moduleId} · by you` : "Redo · by you",
+							text: `${i.moduleId ? `Redo from ${i.moduleId} · by you` : "Redo · by you"}${end}`,
 							detail: i.note ? { kind: "text", icon: "user", head: "by you", text: i.note } : { kind: "none" },
 							moduleId: i.moduleId,
 							attemptId: i.attemptId,
@@ -3191,6 +3330,7 @@ class Builder {
 			return m ? [this.summaryModule(m, !ids.includes(id))] : [];
 		});
 		const inPlan = modules.filter((m) => !m.dropped);
+		const goals = this.summaryGoals(byId, inPlan);
 		const count = (o: SummaryOutcome) => inPlan.filter((m) => m.outcome === o).length;
 		// the criteria of finished modules the agent itself said were not met or left without a result: a
 		// module stays verified or claimed (its glyph and the line say so), the words say what it left open
@@ -3213,11 +3353,14 @@ class Builder {
 			goalEdits: state.goalRepairs.filter((r) => r.outcome === "applied").length,
 			unmet: finished.reduce((n, m) => n + m.criteria.failed, 0),
 			unreported: finished.reduce((n, m) => n + m.criteria.unreported, 0),
+			...(goals ? { goals: goals.length, goalsDone: goals.filter(goalDone).length } : {}),
 		};
 		// a benchmark trial: what its verifier said, first and apart from the module outcomes
 		const verifier = this.ctx.benchmark ? verifierResult(this.ctx.benchmark.reward) : undefined;
 		const outcomeParts = [
 			verifier ? `Verifier: ${verifier}` : "",
+			// a hierarchical plan: its top-level goals first, as the Metro shows them
+			goals ? `${counts.goalsDone} of ${plural(goals.length, "goal")} done` : "",
 			counts.modules ? `${counts.finished} of ${plural(counts.modules, "module")} finished` : "No modules planned",
 			counts.verified ? `${counts.verified} verified by tests` : "",
 			counts.claimed ? `${counts.claimed} claimed by the agent` : "",
@@ -3258,6 +3401,7 @@ class Builder {
 			...(verifier ? { verifier } : {}),
 			counts,
 			modules,
+			...(goals ? { goals } : {}),
 			interventions: this.summaryInterventions(),
 			dependencies: this.summaryDependencies(),
 			declared,
@@ -3294,6 +3438,54 @@ class Builder {
 			attempt.invalidatedBy === "goal_edit" &&
 			!discarded(this.state, this.state.attemptSeq[attempt.attemptId]?.start)
 		);
+	}
+
+	/**
+	 * The final plan's top-level goals in tree order (SummaryView.goals): only for a recorded goal tree with at least
+	 * one top-level goal that has goals under it (and modules of the plan). Each takes the plan's modules among its
+	 * leaves; a goal with none in the plan is left out.
+	 */
+	private summaryGoals(byId: Record<SelId, ModView>, inPlan: SummaryModule[]): SummaryGoal[] | undefined {
+		const tree = this.state.plans.at(-1)?.tree;
+		if (!tree?.children.some((node) => !node.moduleId)) return undefined;
+		const rows = new Map(inPlan.map((m) => [m.id, m]));
+		const goals = tree.children.flatMap((node): SummaryGoal[] => {
+			const leaves = treeLeaves(node).filter((id) => rows.has(id));
+			if (!leaves.length) return [];
+			// as the overview's goal rows: a leaf with no module view does not count
+			const views = leaves.flatMap((id) => byId[id] ?? []);
+			let status = rollUpStatus(views, true);
+			let statusLabel = rollUpLabel(status, views);
+			const finished = leaves.filter((id) => {
+				const outcome = rows.get(id)?.outcome;
+				return outcome === "verified" || outcome === "claimed";
+			}).length;
+			// the roll-up leaves out a module a redo threw away that never ran again, so it can read done while the
+			// goal is not (goalDone): the run has ended, so the goal was left unfinished, as the outcome line counts it
+			if (
+				(status === "verified" || status === "unverified") &&
+				statusLabel === STATUS_LABEL[status] &&
+				finished < leaves.length
+			) {
+				status = "stopped";
+				statusLabel = STATUS_LABEL.stopped;
+			}
+			const title = firstLine(node.goal) || node.id;
+			return [
+				{
+					id: node.id,
+					title,
+					status,
+					statusLabel,
+					leaf: !!node.moduleId,
+					leaves,
+					finished,
+					total: leaves.length,
+					label: `${node.id} ${title}, ${statusLabel}, ${finished} of ${plural(leaves.length, "module")} finished`,
+				},
+			];
+		});
+		return goals.some((goal) => !goal.leaf) ? goals : undefined;
 	}
 
 	/** The agent left this attempt open (neverFinished): it ended its turn without finish_module. */
@@ -3492,12 +3684,15 @@ class Builder {
 				const note = i.note?.trim();
 				// a note or correction: never delivered (and why), or carried into a later prompt (noteDelivery)
 				const { delivery } = this.delivery(i);
+				// a redo the run ended before: as a goal change, cancelled or failed
+				const not = this.redoNotApplied(i);
+				const end = not === "failed" ? " (failed)" : not ? " (cancelled)" : "";
 				return {
 					id: i.interventionId,
 					kind: i.kind,
 					icon: ICON[i.kind],
 					...(i.moduleId ? { moduleId: i.moduleId } : {}),
-					what: at ? `${WHAT[i.kind]} ${at}` : WHAT[i.kind],
+					what: `${at ? `${WHAT[i.kind]} ${at}` : WHAT[i.kind]}${end}`,
 					...(note ? { note } : {}),
 					t: this.rel(i.at),
 					undelivered: delivery?.kind === "dropped",
@@ -3622,6 +3817,20 @@ export function rollUpStatus(
 	if (kept.every((status) => status === "verified" || status === "unverified")) return "unverified";
 	if (kept.some((status) => status === "verified" || status === "unverified")) return ended ? "stopped" : "working";
 	return "pending";
+}
+
+/** The modules of a goal's leaves, in tree order (a leaf: its own module). */
+function treeLeaves(node: PlanGoalNode): ModuleId[] {
+	return node.moduleId ? [node.moduleId] : node.children.flatMap(treeLeaves);
+}
+
+/**
+ * A summary goal is done when every one of its modules in the plan finished (outcome verified or claimed): not one
+ * the agent left open, and not one a redo threw away that never ran again (the roll-up leaves that one out, so
+ * summaryGoals words such a goal as stopped).
+ */
+function goalDone(goal: Pick<SummaryGoal, "finished" | "total">): boolean {
+	return goal.total > 0 && goal.finished === goal.total;
 }
 
 /**

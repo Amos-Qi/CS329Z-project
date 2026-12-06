@@ -42,7 +42,13 @@ import type { BoundaryDecision, ModulesExtensionOptions, ModulesHost } from "./h
 import { buildLivePlan, type LivePlanProgress, type PlanAnswerRejection } from "./live-plan.ts";
 import type { PlanNodeContext, PlanNodeDecision } from "./plan-tree.ts";
 import { MODULE_PROTOCOL } from "./prompt.ts";
-import { formatModule, MissingCriteriaError, ModuleStore, type PlannedGoalInput } from "./store.ts";
+import {
+	formatModule,
+	type InvalidationExtra,
+	MissingCriteriaError,
+	ModuleStore,
+	type PlannedGoalInput,
+} from "./store.ts";
 
 export { captureArgs, contentText, preview, stripAnsi } from "./capture.ts";
 export { goalEditIsUnchanged } from "./goal-repair.ts";
@@ -245,8 +251,19 @@ export interface ModulesExtension {
 	store: ModuleStore;
 	/** The effective protocol knobs (options resolved once, aliases mapped): what a host records for the run. */
 	readonly knobs: Readonly<ProtocolKnobs>;
-	reviseGoal(edit: GoalEdit, signal?: AbortSignal): Promise<{ plan: PlanVersion; affected: string[] }>;
+	/**
+	 * Repairs the plan after the overseer changed a goal. `context`: what the host recorded just before (the
+	 * before_goal_repair checkpoint, the interrupted attempt's end state), for the goal_edit invalidation.
+	 */
+	reviseGoal(
+		edit: GoalEdit,
+		signal?: AbortSignal,
+		context?: GoalRepairContext,
+	): Promise<{ plan: PlanVersion; affected: string[] }>;
 }
+
+/** What a host passes to reviseGoal for the attempts_invalidated it emits (cause goal_edit). */
+export type GoalRepairContext = Omit<InvalidationExtra, "cause">;
 
 /** The knobs an extension runs with: the deprecated aliases first, then `options.knobs` (its unset keys ignored). */
 function extensionKnobs(options: ModulesExtensionOptions): Readonly<ProtocolKnobs> {
@@ -926,7 +943,7 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 		factory,
 		store,
 		knobs,
-		async reviseGoal(edit, signal) {
+		async reviseGoal(edit, signal, context = {}) {
 			const current = store.currentPlan;
 			if (!current || current.version !== edit.planVersion)
 				throw new Error("The plan changed. Reopen the goal before saving.");
@@ -978,7 +995,7 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 				const touched = new Set(revised.affected);
 				if (store.activeAttempt) touched.add(store.activeAttempt.moduleId);
 				const plan = store.plan(revised.modules, goalRepairRationale(edit.nodeId), "user", revised.tree);
-				store.invalidateModules(touched, goalRepairInvalidation(edit.nodeId));
+				store.invalidateModules(touched, goalRepairInvalidation(edit.nodeId), { ...context, cause: "goal_edit" });
 				userRequest = revised.tree.goal;
 				return { plan, affected: [...touched] };
 			});

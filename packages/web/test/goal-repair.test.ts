@@ -451,8 +451,8 @@ describe("T1: a goal edit is not a redo", () => {
 		expect(s.counts.goalEdits).toBe(1);
 		expect(s.outcome).toContain("1 goal change");
 		expect(s.outcome).not.toMatch(/redo/);
-		// every module of the final plan finished; nothing was rewound
-		expect(s.outcome).toMatch(/^5 of 5 modules finished/);
+		// every goal and every module of the final plan finished (a tree plan leads with its goals); nothing was rewound
+		expect(s.outcome).toMatch(/^3 of 3 goals done · 5 of 5 modules finished/);
 	});
 
 	it("mid-run, the module it set aside reads 'Runs again after your goal change' (not 'Replaced by redo')", () => {
@@ -1367,13 +1367,26 @@ describe("T3: while the plan is revised after a goal change, or a redo is set up
 		expect(panel.now).toMatchObject({ kind: "revising", module: { id: "M1" } });
 		expect(panel.defaultSel).toBe("M1");
 		expect(text(bar(panel))).toContain("Setting up the redo from M1");
-		// today's server still restores the files after a Stop in the setup: no "Code is kept"
+		// the server ends the run before the redo's restore when it sees a Stop: the code is kept
 		const stop = text(bar(panel, { pop: "stop" }));
-		expect(stop).toContain("The run ends before M1 runs again. Files go back to before M1.");
-		expect(stop).not.toContain("Code is kept");
+		expect(stop).toContain("The run ends before M1 runs again. Code is kept.");
+		expect(stop).not.toContain("Files go back");
 		// the server's reason wins over the inference
 		expect(live(b.events, busy({ busyReason: "goal_repair" })).revising).toEqual({ what: "goal" });
 		expect(live(b.events, busy({ busyReason: "redo" })).revising).toEqual({ what: "redo", moduleId: "M1" });
+		// once the redo's invalidation is recorded the restore is under way: a Stop ends the run with the files rewound
+		const rewinding = b.raw({
+			type: "attempts_invalidated",
+			attemptIds: ["M1.1", "M2.1"],
+			reason: "The overseer revised M1",
+			cause: "redo",
+		});
+		const restoring = live(rewinding.events, busy({ busyReason: "redo" }));
+		expect(text(bar(restoring))).toContain("Setting up the redo from M1");
+		const late = text(bar(restoring, { pop: "stop" }));
+		expect(late).toContain("The run ends before M1 runs again. Files go back to before M1.");
+		expect(late).not.toContain("Code is kept");
+		expect(restoring.revising).toEqual({ what: "redo", moduleId: "M1", rewinding: true });
 		// a redo that has started since is not what the server is busy with now
 		const later = b.begin("M1", 2).edit("M1.2", "shop/discounts.py");
 		expect(live(later.events, busy()).revising).toEqual({ what: "goal" });
@@ -1431,8 +1444,8 @@ describe("T3: while the plan is revised after a goal change, or a redo is set up
 				reason: "The overseer revised M1",
 				cause: "redo",
 			});
-		expect(live(rewinding.events, busy()).revising).toEqual({ what: "redo", moduleId: "M1" });
-		expect(live(setup().events, busy()).revising).toEqual({ what: "redo", moduleId: "M1" });
+		expect(live(rewinding.events, busy()).revising).toEqual({ what: "redo", moduleId: "M1", rewinding: true });
+		expect(live(setup().events, busy()).revising).toEqual({ what: "redo", moduleId: "M1", rewinding: true });
 		// set up: the agent was prompted and is held before M1 (a pause armed before the redo), where the goal changed
 		const panel = live(setup().held("before_start", undefined, "M1").events, busy());
 		expect(panel.revising).toEqual({ what: "goal" });
@@ -1600,9 +1613,17 @@ describe("T10: the plan after a goal repair, reviewed at the hold that follows i
 		const html = renderToStaticMarkup(
 			createElement(GoalDetails, { panel, node: TREE2.children[1]!, ui: ui({ goalPath: ["M2"] }) }),
 		);
-		// drawn with no-break spaces inside a part, never broken mid-word, so a narrow card wraps it only between parts
+		// drawn with no-break spaces inside a part, never broken mid-word (base.css: the folder row breaks anywhere,
+		// its tag only between parts; its id never shrinks), so a narrow card wraps it only between parts
 		const tag = (words: string) =>
-			`<span class="tag" style="overflow-wrap:normal">${words}<span class="sr-only"> after your goal change</span></span>`;
+			`<span class="tag">${words}<span class="sr-only"> after your goal change</span></span>`;
+		const base = readFileSync(new NodeURL("../src/styles/base.css", import.meta.url), "utf8").replace(
+			/\/\*[\s\S]*?\*\//g,
+			"",
+		);
+		expect(base).toMatch(/\.goal-folder-select \.tag \{\s*overflow-wrap: normal;\s*\}/);
+		expect(base).toMatch(/\.goal-folder-select \.cid \{\s*flex-shrink: 0;/);
+		expect(html).toContain('<span class="cid">M2.1</span>');
 		expect(html).toContain(tag("runs\u00a0again"));
 		expect(html).toContain(tag("changed"));
 		expect(html).toContain(tag("new"));

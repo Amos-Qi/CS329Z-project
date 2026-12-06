@@ -202,6 +202,77 @@ describe("ModuleStore", () => {
 		s.invalidate(["M2.1"], "redo");
 		expect(s.openAttempts()).toEqual([]);
 	});
+
+	it("invalidate applies ends only to listed attempts without an end checkpoint and emits cause/checkpoint", () => {
+		const { store: s, events } = store();
+		s.plan(MODULES, "first", "agent");
+		const done: FileChange[] = [{ path: "a.txt", kind: "diff", patch: "" }];
+		const cut: FileChange[] = [{ path: "b.txt", kind: "diff", patch: "" }];
+		s.startAttempt("M1", "e1", "c1");
+		s.endAttempt("M1.1", { status: "completed", endCheckpoint: "c2", fileChanges: done });
+		s.startAttempt("M2", "e2", "c2");
+		s.invalidate(["M1.1", "M2.1"], "The overseer revised M1", {
+			cause: "redo",
+			checkpoint: "pre",
+			ends: [
+				// an attempt that ended keeps its own end state (D7)
+				{ attemptId: "M1.1", endCheckpoint: "pre", fileChanges: [] },
+				// the running one gets the pre-redo state
+				{ attemptId: "M2.1", endCheckpoint: "pre", fileChanges: cut },
+				// not listed: ignored
+				{ attemptId: "M9.1", endCheckpoint: "pre" },
+			],
+		});
+		expect(s.attempt("M1.1")).toMatchObject({ status: "invalidated", endCheckpoint: "c2", fileChanges: done });
+		expect(s.attempt("M2.1")).toMatchObject({ status: "invalidated", endCheckpoint: "pre", fileChanges: cut });
+		expect(s.attempt("M2.1")?.endedAt).toBeTypeOf("number");
+		expect(s.activeAttemptId).toBeNull();
+		expect(events.at(-1)).toEqual({
+			type: "attempts_invalidated",
+			attemptIds: ["M1.1", "M2.1"],
+			reason: "The overseer revised M1",
+			cause: "redo",
+			checkpoint: "pre",
+			ends: [{ attemptId: "M2.1", endCheckpoint: "pre", fileChanges: cut }],
+		});
+		// without extras the event keeps its older shape
+		s.startAttempt("M1", "e3", "c3");
+		s.invalidate(["M1.2"], "redo");
+		expect(events.at(-1)).toEqual({ type: "attempts_invalidated", attemptIds: ["M1.2"], reason: "redo" });
+	});
+
+	it("invalidateModules passes cause, intervention, checkpoint and ends through", () => {
+		const { store: s, events } = store();
+		s.plan(MODULES, "first", "agent");
+		s.startAttempt("M1", "e1", "c1");
+		s.invalidateModules(new Set(["M1"]), "Goal M1 changed; recompute affected results", {
+			cause: "goal_edit",
+			interventionId: "i3",
+			checkpoint: "pre",
+			ends: [{ attemptId: "M1.1", endCheckpoint: "pre", fileChanges: [] }],
+		});
+		expect(events.at(-1)).toMatchObject({
+			type: "attempts_invalidated",
+			attemptIds: ["M1.1"],
+			cause: "goal_edit",
+			interventionId: "i3",
+			checkpoint: "pre",
+			ends: [{ attemptId: "M1.1", endCheckpoint: "pre", fileChanges: [] }],
+		});
+		expect(s.attempt("M1.1")).toMatchObject({ status: "invalidated", endCheckpoint: "pre" });
+	});
+
+	it("a plan a redo restores records cause redo_restore", () => {
+		const { store: s, events } = store();
+		s.plan(MODULES, "first", "agent");
+		s.plan([DRAFT], "smaller", "agent");
+		const restored = s.restorePlan(1, "Restored the plan from before M1", "M1");
+		expect(restored).toMatchObject({ version: 3, author: "user", cause: { kind: "redo_restore", moduleId: "M1" } });
+		expect(events.at(-1)).toMatchObject({ type: "plan_version", plan: { cause: { kind: "redo_restore" } } });
+		// without the module: the cause still says it was a redo's restore
+		s.plan([DRAFT], "smaller again", "agent");
+		expect(s.restorePlan(1, "undo")?.cause).toEqual({ kind: "redo_restore" });
+	});
 });
 
 describe("ModuleStore.plan dependency checks", () => {

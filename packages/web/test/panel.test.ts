@@ -619,6 +619,54 @@ describe("buildPanel: boundaries, stops and redos", () => {
 		expect(texts.slice(-2)).toEqual(["Stopped by you", "Run stopped"]);
 	});
 
+	it("a redo the run ended before (a Stop before its restore) says it was cancelled, in the Log and the summary", () => {
+		const setup = () => {
+			const b = trace().start().plan(["M1", "M2"]);
+			b.begin("M1").edit("a.py").finish("M1").begin("M2").edit("b.py");
+			b.intervene("revise", { moduleId: "M1", attemptId: "M1.1", note: "please redo" });
+			return b;
+		};
+		// a Stop before the restore: nothing was invalidated or rewound
+		const stopped = setup();
+		stopped.intervene("stop");
+		stopped.end("aborted");
+		const panel = panelOf(stopped.events);
+		const texts = panel.events.map((e) => e.text);
+		expect(texts).toContain("Redo from M1 · by you · cancelled by Stop");
+		expect(texts).not.toContain("Redo from M1 · by you");
+		expect(panel.summary?.interventions.map((i) => [i.kind, i.what])).toEqual([
+			["revise", "Redo (cancelled)"],
+			["stop", "Stopped the agent"],
+		]);
+		// a redo that failed before its restore (its snapshot failed)
+		const failed = setup();
+		failed.end("error", "Redo failed: snapshot broke");
+		expect(panelOf(failed.events).events.map((e) => e.text)).toContain("Redo from M1 · by you · failed");
+		expect(panelOf(failed.events).summary?.interventions.map((i) => i.what)).toEqual(["Redo (failed)"]);
+		// still being set up (live): no outcome yet; one that rewound: plain
+		expect(panelOf(setup().events, { control: LIVE }).events.map((e) => e.text)).toContain("Redo from M1 · by you");
+		const redone = setup();
+		redone.invalidate(["M1.1", "M2.1"]);
+		redone.intervene("stop");
+		redone.end("aborted");
+		expect(panelOf(redone.events).summary?.interventions.map((i) => i.what)).toEqual(["Redo", "Stopped the agent"]);
+		// an older server wrote a redo asked for while an end was written before that end's run_ended (its
+		// invalidation came after): scrubbed to that run_ended, the redo has no outcome, cancelled or failed
+		const older = setup();
+		older.end("completed");
+		expect(panelOf(older.events).summary?.interventions.map((i) => i.what)).toEqual(["Redo"]);
+		const stopFirst = trace().start().plan(["M1", "M2"]);
+		stopFirst.begin("M1").edit("a.py").finish("M1").begin("M2").edit("b.py");
+		stopFirst.intervene("stop");
+		stopFirst.intervene("revise", { moduleId: "M1", attemptId: "M1.1" });
+		stopFirst.end("aborted");
+		expect(panelOf(stopFirst.events).events.map((e) => e.text)).toContain("Redo from M1 · by you");
+		expect(panelOf(stopFirst.events).summary?.interventions.map((i) => i.what)).toEqual(["Stopped the agent", "Redo"]);
+		const otherError = setup();
+		otherError.end("error", "The model provider failed");
+		expect(panelOf(otherError.events).summary?.interventions.map((i) => i.what)).toEqual(["Redo"]);
+	});
+
 	it("after a redo: replaced attempts stay visible, the module runs again", () => {
 		const b = trace().start().plan(["M1", "M2"]);
 		b.begin("M1").edit("a.py").test(2).finish("M1");
