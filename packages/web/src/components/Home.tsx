@@ -8,7 +8,7 @@
  */
 
 import type { AgentKind, RunSummary, ServerInfo, TaskSummary } from "@vcm/protocol";
-import { type CSSProperties, type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api.ts";
 import { type GlyphStatus, verifierResult } from "../model/panel.ts";
 import { useSkin } from "../skins/index.ts";
@@ -277,15 +277,6 @@ export function RunLists({ runs, tasks, onOpen }: RunListsProps) {
 	);
 }
 
-/*
- * A trial's verifier tag is the point of its row: where the row is too narrow for the instance and the tag
- * (a phone), the tag goes under the instance instead of being cut off with it. On a wide row both stay on
- * one line, as an app run's variant tag does.
- */
-const TRIAL_NAME: CSSProperties = { display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 6, rowGap: 2 };
-const TRIAL_INSTANCE: CSSProperties = { minWidth: 0, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" };
-const TRIAL_TAG: CSSProperties = { whiteSpace: "nowrap" };
-
 /**
  * One run: state glyph, task (+ variant tag), agent, start time. Opens the run. A benchmark trial is named
  * by its instance and tagged with its verifier result instead.
@@ -308,15 +299,15 @@ function RunRow({ run, title, onOpen }: { run: RunSummary; title?: string; onOpe
 				<span aria-hidden="true">
 					<Glyph status={st.glyph} size={16} animate={st.active} />
 				</span>
-				<span className="nm" style={verifier ? TRIAL_NAME : undefined}>
+				{/* a trial's verifier tag is the point of its row: on a narrow row it goes under the instance instead
+				   of being cut off with it (.rlb .nm.trial in styles/base.css) */}
+				<span className={verifier ? "nm trial" : "nm"}>
 					<span className="sr-only">{st.label}: </span>
-					{verifier ? <span style={TRIAL_INSTANCE}>{name}</span> : name}
+					{verifier ? <span className="inst">{name}</span> : name}
 					{tag ? (
 						<>
 							{" "}
-							<span className="tag" style={verifier ? TRIAL_TAG : undefined}>
-								{tag}
-							</span>
+							<span className="tag">{tag}</span>
 						</>
 					) : null}
 				</span>

@@ -1,12 +1,26 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { STUDY_KINDS, STUDY_MAX_BYTES, type StudyEntry } from "@vcm/protocol";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { studyLogHandler } from "../src/study-log.ts";
+
+/** While `hold` is set, the handler's appendFile waits for it (to catch a write in flight); `entered` counts calls. */
+const writes = vi.hoisted(() => ({ hold: undefined as Promise<void> | undefined, entered: 0 }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+	const real = await importOriginal<typeof import("node:fs/promises")>();
+	return {
+		...real,
+		appendFile: async (...args: Parameters<typeof real.appendFile>) => {
+			writes.entered++;
+			await writes.hold;
+			return real.appendFile(...args);
+		},
+	};
+});
 
 let root: string;
 /** The log folder: not there yet (the handler creates it). */
@@ -18,6 +32,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	writes.hold = undefined;
+	writes.entered = 0;
 	rmSync(root, { recursive: true, force: true });
 });
 
@@ -62,6 +78,11 @@ async function handle(req: IncomingMessage): Promise<Reply> {
  * body arrives in 1 KB chunks, with a content-length unless `chunked`.
  */
 async function request(body: string, type: string | undefined, chunked = false): Promise<Reply> {
+	return handle(studyRequest(body, type, chunked));
+}
+
+/** A request as node:http gives one, with `body` in 1 KB chunks. */
+function studyRequest(body: string, type: string | undefined, chunked = false): IncomingMessage {
 	const bytes = Buffer.from(body, "utf8");
 	const chunks: Buffer[] = [];
 	for (let i = 0; i < bytes.length; i += 1024) chunks.push(bytes.subarray(i, i + 1024));
@@ -72,7 +93,7 @@ async function request(body: string, type: string | undefined, chunked = false):
 		...(type === undefined ? {} : { "content-type": type }),
 		...(chunked ? { "transfer-encoding": "chunked" } : { "content-length": String(bytes.length) }),
 	};
-	return handle(req);
+	return req;
 }
 
 const entry = (over: Partial<Record<keyof StudyEntry, unknown>> = {}): Record<string, unknown> => ({
@@ -229,5 +250,54 @@ describe("POST /api/study/log", () => {
 		// the limit, the chunk past it, and the one buffered ahead
 		expect(pushed * 1024).toBeLessThanOrEqual(STUDY_MAX_BYTES + 2 * 1024);
 		expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([]);
+	});
+});
+
+describe("drain (shutdown)", () => {
+	/** Holds every appendFile until the returned function is called. */
+	function holdWrites(): () => void {
+		let release!: () => void;
+		writes.hold = new Promise((resolve) => {
+			release = resolve;
+		});
+		return release;
+	}
+
+	it("waits until every entry it accepted is in the file", async () => {
+		const release = holdWrites();
+		const handler = studyLogHandler(dir);
+		const { res, answer } = response();
+		const handled = handler(studyRequest(JSON.stringify(entry()), "application/json"), res);
+		// the body is read and the folder made: the line itself is waiting
+		await vi.waitFor(() => expect(writes.entered).toBe(1));
+		let drained = false;
+		const draining = handler.drain().then(() => {
+			drained = true;
+		});
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(drained).toBe(false);
+		expect(lines()).toEqual([]);
+		release();
+		await draining;
+		expect(lines()).toHaveLength(1);
+		await handled;
+		expect(answer().status).toBe(204);
+		// nothing in flight: it resolves at once
+		await handler.drain();
+	});
+
+	it("resolves when a write in flight fails (the request fails with it)", async () => {
+		// the log file's place is taken by a folder: the append fails
+		mkdirSync(join(dir, "P03.jsonl"), { recursive: true });
+		const release = holdWrites();
+		const handler = studyLogHandler(dir);
+		const { res } = response();
+		const handled = handler(studyRequest(JSON.stringify(entry()), "application/json"), res);
+		const failed = expect(handled).rejects.toThrow();
+		await vi.waitFor(() => expect(writes.entered).toBe(1));
+		const draining = handler.drain();
+		release();
+		await expect(draining).resolves.toBeUndefined();
+		await failed;
 	});
 });

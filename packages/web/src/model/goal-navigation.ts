@@ -81,10 +81,7 @@ export function goalRow(node: PlanGoalNode, rows: Map<string, OverviewRow>, ende
 	const leaf = node.moduleId ? rows.get(node.moduleId) : undefined;
 	if (leaf) return leaf;
 	const children = goalLeaves(node).flatMap((id) => rows.get(id) ?? []);
-	const status = rollUpStatus(
-		children.map((row) => row.status),
-		ended,
-	);
+	const status = rollUpStatus(children, ended);
 	const statusLabel = rollUpLabel(status, children);
 	return {
 		id: node.id,
@@ -117,10 +114,7 @@ export function topLevelPlan(panel: Panel): Panel {
 		if (node.moduleId) continue;
 		const leaves = goalLeaves(node).flatMap((id) => panel.byId[id] ?? []);
 		const sample = leaves[0] ?? panel.pre;
-		const status = rollUpStatus(
-			leaves.map((leaf) => leaf.status),
-			!!panel.summary,
-		);
+		const status = rollUpStatus(leaves, !!panel.summary);
 		const statusLabel = rollUpLabel(status, leaves);
 		// a leaf the agent left open draws the unverified shape but was never completed
 		const complete = leaves.filter(
@@ -136,7 +130,10 @@ export function topLevelPlan(panel: Panel): Panel {
 			short: node.goal,
 			goal: node.description,
 			status,
+			// its own words, not the sampled leaf's (a leaf's statusLabel may say "Never finished"; every leaf a goal
+			// change set aside: it runs again)
 			statusLabel,
+			replacedBy: undefined,
 			flag: leaves.some((leaf) => leaf.flag),
 			flags: leaves.flatMap((leaf) => leaf.flags),
 			tests: null,
@@ -182,6 +179,7 @@ export function topLevelPlan(panel: Panel): Panel {
 				dependents,
 				depsText,
 				desc,
+				// a leaf's own status words (a module left open says "Never finished"); a branch's roll-up
 				tip: `${id} ${view.title} — ${view.statusLabel}. ${desc}`,
 			};
 		}

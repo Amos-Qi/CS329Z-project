@@ -180,14 +180,16 @@ export const draftKey = (ed: Pick<EditorState, "kind" | "id">): string => `${ed.
 
 /**
  * Log rows after the filters (the mockup's visibleEvents): the row an open editor is anchored to
- * always stays visible; the latest plan row belongs to every module filter except `pre`.
+ * always stays visible; the latest plan row belongs to every module filter except `pre`; a row about
+ * more modules than its tag (a goal change: LogEvent.mods) belongs to each of theirs.
  */
 export function visibleEvents(panel: Panel, s: Pick<UiState, "lf" | "editor">): LogEvent[] {
 	const f = s.lf;
 	const q = f.q.trim().toLowerCase();
 	return panel.events.filter((e) => {
 		if (s.editor && e.id === s.editor.row) return true;
-		if (f.mod !== "all" && e.mod !== f.mod && !(e.kind === "plan" && f.mod !== PRE)) return false;
+		if (f.mod !== "all" && e.mod !== f.mod && !(e.kind === "plan" && f.mod !== PRE) && !e.mods?.includes(f.mod))
+			return false;
 		if (f.type !== "all" && !LOG_TYPE_GROUP[f.type].includes(e.type)) return false;
 		if (f.flag && !e.flag) return false;
 		if (q && `${e.text} ${e.mod} ${e.type}`.toLowerCase().indexOf(q) < 0) return false;

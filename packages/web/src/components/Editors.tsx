@@ -10,7 +10,7 @@
 
 import type { ModuleId } from "@vcm/protocol";
 import { joinAnd } from "../model/format.ts";
-import { type ModView, type RedoPreview, redoPreview, type VersionView } from "../model/panel.ts";
+import { byIcon, type ModView, type RedoPreview, redoPreview, type VersionView } from "../model/panel.ts";
 import type { PanelProps } from "../state/ui.ts";
 import { Icon } from "../ui/icons.tsx";
 import { Glyph } from "../ui/primitives.tsx";
@@ -21,11 +21,11 @@ export interface EditorProps extends PanelProps {
 	mod: ModView;
 }
 
-/** `v1 → v2` inside a label: who wrote the current version, and that the next one is yours. */
+/** `v1 → v2` inside a label: who wrote the current version (you, the agent, the goal repair), and that the next one is yours. */
 function VersionStep({ cur }: { cur: VersionView }) {
 	return (
 		<span className="vchip" style={{ cursor: "default" }}>
-			<Icon name={cur.by === "you" ? "user" : "bot"} size={12} />v{cur.v}
+			<Icon name={byIcon(cur.by)} size={12} />v{cur.v}
 			<Icon name="arrowr" size={12} />
 			<Icon name="user" size={12} />v{cur.v + 1}
 		</span>

@@ -5,6 +5,7 @@ import {
 	interruptedEdits,
 	type RunState,
 	reduceTrace,
+	type TestRun,
 	type TraceEvent,
 	type TraceEventBody,
 } from "../src/index.ts";
@@ -15,7 +16,7 @@ interface Call {
 	tool: "edit" | "write" | "bash";
 	/** edit/write: the path; bash: the command. */
 	arg: string;
-	result?: { isError: boolean; text: string };
+	result?: { isError: boolean; text: string; test?: TestRun };
 }
 
 /** What pi reports for a tool call an abort cut short (an edit may have written its file first). */
@@ -45,6 +46,7 @@ function closedAttempt(
 				attemptId: "M1.1",
 				tool: call.tool,
 				args: call.tool === "bash" ? { command: call.arg } : { path: call.arg },
+				...(call.result?.test && { isTest: true }),
 				startedAt: 0,
 			},
 		});
@@ -55,6 +57,7 @@ function closedAttempt(
 			actionId: call.id,
 			isError: call.result.isError,
 			resultPreview: call.result.text,
+			...(call.result.test && { test: call.result.test }),
 			...(call.tool !== "bash" && { fileChanges: [{ path: call.arg, kind: call.tool }] }),
 		});
 	};
@@ -221,5 +224,69 @@ describe("tool calls of one message a Stop cut short (pi runs them in parallel)"
 		);
 		expect(interrupted(state)).toEqual(["e1"]);
 		expect(commandFlags(state)).toEqual([]);
+	});
+});
+
+describe("a test command a Stop killed (pi appends 'Command aborted' to its partial output)", () => {
+	const PYTEST = "python -m pytest -q";
+	const passing: Call = {
+		id: "t1",
+		tool: "bash",
+		arg: PYTEST,
+		result: { isError: false, text: "3 passed in 0.1s", test: { command: PYTEST, passed: 3, ok: true } },
+	};
+	// what the extension records: parseTestRun reads the partial output of an errored run as a failed one
+	const killed = (id: string): Call => ({
+		id,
+		tool: "bash",
+		arg: PYTEST,
+		result: {
+			isError: true,
+			text: "..F\n\nCommand aborted",
+			test: { command: PYTEST, passed: undefined, failed: undefined, ok: false },
+		},
+	});
+	const edit: Call = { id: "e1", tool: "edit", arg: "cart.py", result: { isError: false, text: "ok" } };
+	const testFlags = (state: RunState) => computeFlags(state).filter((f) => f.rule === "tests_failing");
+
+	it("is not a failing test: no tests_failing flag after a Stop, a shutdown, an error or a goal edit", () => {
+		for (const cause of ["stop", "shutdown", "error", "goal_revision"] as const) {
+			expect(testFlags(closedAttempt([edit, killed("t2")], { cause }))).toEqual([]);
+		}
+	});
+
+	it("leaves the earlier test as the module's evidence", () => {
+		const state = closedAttempt([edit, passing, killed("t2")]);
+		expect(testFlags(state)).toEqual([]);
+		// the passing run after the edit still backs it (its attempt was stopped, so the card says stopped)
+		expect(computeFlags(state).map((f) => f.rule)).toEqual([]);
+	});
+
+	it("still counts when it printed counts before the abort (a chained command killed in its second run)", () => {
+		const CHAINED = `${PYTEST} tests/test_cart.py; ${PYTEST}`;
+		const chained: Call = {
+			id: "t2",
+			tool: "bash",
+			arg: CHAINED,
+			result: {
+				isError: true,
+				text: "...F\n1 failed, 3 passed in 0.12s\n.......\n\nCommand aborted",
+				test: { command: CHAINED, passed: 3, failed: 1, ok: false },
+			},
+		};
+		for (const cause of ["stop", "shutdown"] as const) {
+			expect(testFlags(closedAttempt([edit, passing, chained], { cause })).map((f) => f.actionId)).toEqual(["t2"]);
+		}
+	});
+
+	it("still counts when the agent left the attempt open (no host close)", () => {
+		const state = closedAttempt([edit, killed("t2")], { cause: "unfinished", changed: [] });
+		expect(computeFlags(state).map((f) => f.rule)).toEqual(["unverified"]);
+		// the agent's own aborted run is not set aside: only an abort the host caused is
+		const failing = closedAttempt([edit, { ...killed("t2"), result: { ...killed("t2").result!, text: "1 failed" } }], {
+			cause: "stop",
+			changed: [],
+		});
+		expect(testFlags(failing).map((f) => f.actionId)).toEqual(["t2"]);
 	});
 });

@@ -11,8 +11,9 @@
 import { StringEnum, type Usage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
+	type BlockKind,
 	type BoundaryKind,
-	DEFAULT_KNOBS,
+	GATE_TEXT,
 	type GoalEdit,
 	goalRepairInvalidation,
 	goalRepairRationale,
@@ -21,6 +22,8 @@ import {
 	type ModuleVersion,
 	type PlanningPurpose,
 	type PlanVersion,
+	type ProtocolKnobs,
+	resolveKnobs,
 	type TraceEventBody,
 	type ValidationResult,
 	writesFiles,
@@ -62,12 +65,26 @@ const EDIT_TOOLS = new Set(["edit", "write"]);
 
 const UNASSIGNED_REMINDER =
 	"[modules] Note: no module is active, so this action is recorded as unassigned. Call start_module before working on a module.";
-const PLAN_REQUIRED =
-	"[modules] This request needs more than two tool calls. Break the remaining work into subgoals and call plan_modules, then start_module, before continuing.";
+/** Pre-plan policy "remind": a change before any plan runs and is followed by this (main's pre-#17 behaviour). */
+const UNPLANNED_REMINDER =
+	"[modules] Note: there is no module plan yet, so this change is recorded outside any module. Call plan_modules, then start_module, before changing files.";
 const COMMAND_REMINDER =
 	"[modules] Note: change files with the edit and write tools, not with shell commands, so the overseer can review the diff.";
-const GATE_REASON =
-	"[modules] Blocked: no module is active. Call plan_modules (if you have no plan yet) and start_module first; then retry this change.";
+
+// The gate's refusals start with GATE_TEXT (protocol legacy.ts), so a trace reader can classify them by text
+// too; halt.ts's HALTED_REASON starts with GATE_TEXT.halted.
+const GATE_REASON = `${GATE_TEXT.no_module} Call plan_modules (if you have no plan yet) and start_module first; then retry this change.`;
+const PLAN_FIRST_REASON = `${GATE_TEXT.plan_first}; this benchmark requires a plan.`;
+
+const COUNT_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+
+/** The pre-plan block's text for an allowance of `n` direct tool calls per user prompt (n = 2: today's text). */
+function planRequired(n: number): string {
+	if (n <= 0)
+		return `${GATE_TEXT.plan_required} a module plan before any tool call. Break the work into subgoals and call plan_modules, then start_module, before continuing.`;
+	const count = COUNT_WORDS[n] ?? String(n);
+	return `${GATE_TEXT.plan_required} more than ${count} tool call${n === 1 ? "" : "s"}. Break the remaining work into subgoals and call plan_modules, then start_module, before continuing.`;
+}
 
 const ModuleInput = Type.Object({
 	id: Type.Optional(
@@ -105,34 +122,37 @@ const GoalNodeSchema = Type.Object({
 	children: Type.Optional(Type.Array(Type.Ref("#/$defs/GoalNode"))),
 });
 
-const PlanParams = Type.Object(
-	{
-		rationale: Type.String({ description: "Why the work is split this way, or what changed since the last plan." }),
-		goal: Type.Optional(
-			Type.String({
-				minLength: 1,
-				description: "The user's full goal. The runtime recursively builds and checks the plan tree.",
-			}),
-		),
-		modules: Type.Optional(
-			Type.Array(ModuleInput, {
-				minItems: 1,
-				maxItems: 200,
-				description:
-					"Optional draft subgoals or existing modules to refine. The runtime checks each leaf and splits it further when needed; this is not a final flat plan.",
-			}),
-		),
-		tree: Type.Optional(
-			Type.Unsafe<PlannedGoalInput>(
-				Type.Ref("#/$defs/GoalNode", {
-					description:
-						"Goal hierarchy rooted at the user's request. Parent goals contain children; each leaf links to one module by moduleId or matching goal/title. Include every module exactly once.",
+/** plan_modules' parameters; `maxDraftModules` (knob) caps the draft list, and pi rejects a longer one before execute. */
+function planParams(maxDraftModules: number) {
+	return Type.Object(
+		{
+			rationale: Type.String({ description: "Why the work is split this way, or what changed since the last plan." }),
+			goal: Type.Optional(
+				Type.String({
+					minLength: 1,
+					description: "The user's full goal. The runtime recursively builds and checks the plan tree.",
 				}),
 			),
-		),
-	},
-	{ $defs: { GoalNode: GoalNodeSchema } },
-);
+			modules: Type.Optional(
+				Type.Array(ModuleInput, {
+					minItems: 1,
+					maxItems: maxDraftModules,
+					description:
+						"Optional draft subgoals or existing modules to refine. The runtime checks each leaf and splits it further when needed; this is not a final flat plan.",
+				}),
+			),
+			tree: Type.Optional(
+				Type.Unsafe<PlannedGoalInput>(
+					Type.Ref("#/$defs/GoalNode", {
+						description:
+							"Goal hierarchy rooted at the user's request. Parent goals contain children; each leaf links to one module by moduleId or matching goal/title. Include every module exactly once.",
+					}),
+				),
+			),
+		},
+		{ $defs: { GoalNode: GoalNodeSchema } },
+	);
+}
 
 const StartParams = Type.Object({ id: Type.String({ description: "Module id from the current plan." }) });
 
@@ -186,7 +206,25 @@ function entryBeforeToolCall(ctx: ExtensionContext, toolCallId: string): string 
 export interface ModulesExtension {
 	factory: ExtensionFactory;
 	store: ModuleStore;
+	/** The effective protocol knobs (options resolved once, aliases mapped): what a host records for the run. */
+	readonly knobs: Readonly<ProtocolKnobs>;
 	reviseGoal(edit: GoalEdit, signal?: AbortSignal): Promise<{ plan: PlanVersion; affected: string[] }>;
+}
+
+/** The knobs an extension runs with: the deprecated aliases first, then `options.knobs` (its unset keys ignored). */
+function extensionKnobs(options: ModulesExtensionOptions): Readonly<ProtocolKnobs> {
+	const explicit = Object.fromEntries(
+		Object.entries(options.knobs ?? {}).filter(([, value]) => value !== undefined),
+	) as Partial<ProtocolKnobs>;
+	return Object.freeze(
+		resolveKnobs({
+			// the library's gate default is "off" (DEFAULT_KNOBS' "all" is the server's)
+			gate: options.gateEdits ? "all" : "off",
+			requirePlan: options.requirePlan,
+			remindUnassigned: options.remindUnassigned,
+			...explicit,
+		}),
+	);
 }
 
 // ---- planning: the planner's model calls are recorded as planning_started / _step / _ended -------------
@@ -259,12 +297,16 @@ function parseAnswer(content: string): unknown {
 }
 
 export function createModulesExtension(host: ModulesHost, options: ModulesExtensionOptions = {}): ModulesExtension {
-	const store = new ModuleStore((event) => host.emit(event));
+	const knobs = extensionKnobs(options);
+	// a repaired subtree is rebuilt with its own depth budget under an existing node, hence twice maxDepth
+	const store = new ModuleStore((event) => host.emit(event), {
+		treeNodes: knobs.maxNodes,
+		treeDepth: 2 * knobs.maxDepth,
+	});
+	const treeLimits = { maxDepth: knobs.maxDepth, maxNodes: knobs.maxNodes };
 	const testPattern = options.testCommandPattern;
 	const isTest = (command: unknown): command is string =>
 		typeof command === "string" && isTestCommand(command, testPattern);
-	const remind = options.remindUnassigned ?? true;
-	const gateEdits = options.gateEdits ?? false;
 	let boundaryCounter = 0;
 	// pi ends a run after a tool batch only if every call in it terminates, and keeps going for queued
 	// messages, so a boundary that stops the run aborts it (as the server does) and blocks whatever is
@@ -407,8 +449,8 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			planningId,
 			kind,
 			...meta,
-			// the limits buildAgentPlanTree applies (its defaults) until the knobs are threaded through
-			limits: { maxDepth: DEFAULT_KNOBS.maxDepth, maxNodes: DEFAULT_KNOBS.maxNodes },
+			// the limits buildLivePlan applies (the knobs), per tree or rebuilt subtree
+			limits: { ...treeLimits },
 		});
 		let result: T;
 		try {
@@ -433,7 +475,7 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			if (event.messageType === "user") directCalls = 0;
 			if (event.messageType === "user" && userRequest === undefined) userRequest = event.prompt;
 			event.systemPromptOptions.sections.module_protocol = MODULE_PROTOCOL;
-			if (options.requirePlan)
+			if (knobs.requirePlan)
 				event.systemPromptOptions.sections.benchmark_workflow =
 					"This benchmark requires a module plan. Call plan_modules with the user's full request before implementation, even for a simple fix. Read tools may inspect the repository before planning. Execute and verify all planned leaves through start_module and finish_module.";
 		});
@@ -444,7 +486,7 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			description:
 				"For complex work, supply goal and rationale. The runtime builds a complete BFS plan tree, checking every subgoal until unsplittable, and returns executable leaf module ids. Optional modules/tree are drafts to refine, not final plans. Call again to revise the plan.",
 			promptSnippet: "plan_modules: declare or revise the ordered list of modules (subgoals)",
-			parameters: PlanParams,
+			parameters: planParams(knobs.maxDraftModules),
 			executionMode: "sequential",
 			async execute(toolCallId, params, signal, onUpdate, ctx) {
 				const goal = userRequest ?? params.goal ?? params.tree?.goal;
@@ -458,7 +500,7 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 							onUpdate?.({ content: text("Building the goal tree…"), details: undefined });
 							return planning.decide(prompt, node);
 						},
-						{ modules: params.modules, tree: params.tree, signal, onProgress: planning.progress },
+						{ modules: params.modules, tree: params.tree, signal, ...treeLimits, onProgress: planning.progress },
 					);
 					return store.plan(refined.modules, params.rationale, "agent", refined.tree);
 				});
@@ -574,21 +616,50 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			},
 		});
 
+		/**
+		 * Refuses a call: it never runs. The call is recorded here as a blocked action that ended at once (pi calls
+		 * no tool_result hook for it), so the host, which records every call missing from the trace, skips it.
+		 */
+		function block(
+			event: { toolCallId: string; toolName: string; input: unknown },
+			kind: BlockKind,
+			reason: string,
+			terminate?: true,
+		) {
+			host.emit({
+				type: "action_started",
+				action: {
+					actionId: event.toolCallId,
+					attemptId: store.activeAttemptId,
+					tool: event.toolName,
+					args: captureArgs(event.input as Record<string, unknown>),
+					startedAt: Date.now(),
+					blocked: kind,
+				},
+			});
+			host.emit({ type: "action_ended", actionId: event.toolCallId, isError: true, resultPreview: preview(reason) });
+			return terminate ? { block: true, reason, terminate } : { block: true, reason };
+		}
+
 		pi.on("tool_call", (event) => {
-			if (halted) return { block: true, reason: HALTED_REASON, terminate: true };
-			if (MODULE_TOOLS.has(event.toolName) || event.parentToolCallId) return;
+			const recorded = !MODULE_TOOLS.has(event.toolName) && !event.parentToolCallId;
+			if (halted)
+				return recorded
+					? block(event, "halted", HALTED_REASON, true)
+					: { block: true, reason: HALTED_REASON, terminate: true };
+			if (!recorded) return;
 			const input = event.input as Record<string, unknown>;
 			const hasPlan = store.planVersion > 0;
-			if (options.requirePlan && !hasPlan && event.toolName !== "read")
-				return {
-					block: true,
-					reason: "[modules] Call plan_modules before implementation; this benchmark requires a plan.",
-				};
-			if (!hasPlan && directCalls >= 2) return { block: true, reason: PLAN_REQUIRED };
-			// Shell commands can write files too. Once a plan exists, every work tool must belong
-			// to a module instead of relying on the model to honor the prompt or shell heuristics.
-			if (gateEdits && hasPlan && !store.activeAttemptId) {
-				return { block: true, reason: GATE_REASON };
+			if (knobs.requirePlan && !hasPlan && event.toolName !== "read")
+				return block(event, "plan_first", PLAN_FIRST_REASON);
+			if (!hasPlan && knobs.prePlanPolicy === "block" && directCalls >= knobs.prePlanCalls)
+				return block(event, "plan_required", planRequired(knobs.prePlanCalls));
+			// Shell commands can write files too. Once a plan exists, every work tool must belong to a module
+			// (gate "all") instead of relying on the model to honor the prompt or shell heuristics; gate "edits"
+			// blocks only edit and write (the pre-#17 gate), and shell writes get a reminder instead.
+			if (hasPlan && !store.activeAttemptId) {
+				if (knobs.gate === "all" || (knobs.gate === "edits" && EDIT_TOOLS.has(event.toolName)))
+					return block(event, "no_module", GATE_REASON);
 			}
 			if (!hasPlan) directCalls++;
 			host.emit({
@@ -625,13 +696,19 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 				test: event.toolName === "bash" && isTest(command) ? parseTestRun(command, seen, event.isError) : undefined,
 			});
 			const writes = EDIT_TOOLS.has(event.toolName) || (!!command && writesFiles(command));
-			if (remind && writes) {
+			if (writes) {
+				const hasPlan = store.planVersion > 0;
+				// the remind policy's reminder is the policy itself; remindUnassigned governs the other two
 				const reminder =
-					!store.activeAttemptId && store.planVersion > 0
-						? UNASSIGNED_REMINDER
-						: event.toolName === "bash"
-							? COMMAND_REMINDER
-							: undefined;
+					!hasPlan && knobs.prePlanPolicy === "remind"
+						? UNPLANNED_REMINDER
+						: !knobs.remindUnassigned
+							? undefined
+							: !store.activeAttemptId && hasPlan
+								? UNASSIGNED_REMINDER
+								: event.toolName === "bash"
+									? COMMAND_REMINDER
+									: undefined;
 				if (reminder) {
 					content = [...content, ...text(reminder)];
 					changed = true;
@@ -661,6 +738,7 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 	return {
 		factory,
 		store,
+		knobs,
 		async reviseGoal(edit, signal) {
 			const current = store.currentPlan;
 			if (!current || current.version !== edit.planVersion)
@@ -695,7 +773,7 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 					edit,
 					{ review: planning.review, decompose: ({ prompt, node }) => planning.decide(prompt, node) },
 					signal,
-					{ onProgress: planning.progress },
+					{ ...treeLimits, onProgress: planning.progress },
 				);
 				if (
 					store.currentPlan?.version !== current.version ||

@@ -4,6 +4,12 @@ import type { PlanNodeDecomposer } from "./plan-tree.ts";
 import type { PlannedModuleInput } from "./store.ts";
 
 export interface GoalRepairOptions {
+	/**
+	 * The limits of each rebuilt subtree (knobs maxDepth / maxNodes). A subtree is rooted at the edited goal
+	 * (depth 0 there), so the store's whole-tree depth limit is twice maxDepth.
+	 */
+	maxDepth?: number;
+	maxNodes?: number;
 	/** Each node of every rebuilt subtree, as buildLivePlan reports it (paths are relative to that subtree). */
 	onProgress?(progress: LivePlanProgress): void;
 }
@@ -192,7 +198,7 @@ ${JSON.stringify({ edit, allowedNodeIds: [...allowed], tree: oldTree, modules: o
 					...context,
 					prompt: `Repair only the current subtree. Preserve existing useful work and honor these edited contracts.\n${JSON.stringify({ overallGoal: tree.goal, edit, updates: [...patches.values()], oldSubtree: oldRoot, revisedContract: root })}\n${context.prompt}`,
 				}),
-			{ signal, onProgress: options.onProgress },
+			{ signal, maxDepth: options.maxDepth, maxNodes: options.maxNodes, onProgress: options.onProgress },
 		);
 		const mapping = new Map<string, string>();
 		const oldByGoal = new Map<string, PlanGoalNode[]>();

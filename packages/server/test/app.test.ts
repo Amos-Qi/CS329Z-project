@@ -20,7 +20,15 @@ import type {
 	TraceEvent,
 } from "@vcm/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type AppOptions, createApp, type LiveRunHandle, type RunBackend } from "../src/app.ts";
+import type { WebSocket } from "ws";
+import {
+	type AppOptions,
+	createApp,
+	type LiveRunHandle,
+	type RunBackend,
+	type RunShutdown,
+	type StudyLogRoute,
+} from "../src/app.ts";
 import { config } from "../src/config.ts";
 import { ApiError, toServerError } from "../src/errors.ts";
 import { loopbackPolicy, PANEL_PORTS } from "../src/guard.ts";
@@ -73,6 +81,7 @@ function fakeBackend(over: Partial<RunBackend> = {}, live: Record<string, LiveRu
 	const backend: RunBackend = {
 		listRuns: () => [SUMMARY],
 		runSummary: (runId) => (runId === "r1" ? SUMMARY : undefined),
+		shutdown: async () => [],
 		trace: (runId) => (runId === "r1" ? EVENTS : undefined),
 		live: (runId) => (Object.hasOwn(live, runId) ? live[runId] : undefined),
 		listTasks: () => [{ id: "toy", title: "Toy", split: "dev", variants: [], scripted: true }],
@@ -713,6 +722,193 @@ describe("RunManager as the backend", () => {
 			await m.startRun({ taskId: task, variant: "nope", agent: "scripted" }).catch((e: unknown) => e),
 		).toMatchObject({ status: 404, code: "unknown_variant" });
 		expect(readdirSync(dir)).toEqual([]);
+	});
+});
+
+/** A promise with its resolve. */
+function deferred<T = void>() {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((res) => {
+		resolve = res;
+	});
+	return { promise, resolve };
+}
+
+/** A WebSocket client as App.close sees one; `answers`: it completes the close handshake. */
+function fakeSocket(answers: boolean) {
+	const ws = Object.assign(new EventEmitter(), {
+		CLOSED: 3,
+		readyState: 1,
+		closedWith: undefined as [number, string] | undefined,
+		terminated: false,
+		close(code: number, reason: string) {
+			ws.closedWith = [code, reason];
+			if (!answers) return;
+			ws.readyState = 3;
+			queueMicrotask(() => ws.emit("close"));
+		},
+		terminate() {
+			ws.terminated = true;
+			ws.readyState = 3;
+			ws.emit("close");
+		},
+	});
+	return ws;
+}
+
+describe("close (shutdown)", () => {
+	const upgrade = (url: string, headers: IncomingHttpHeaders = {}) => ({
+		url,
+		headers: { host: "127.0.0.1:8787", ...headers },
+	});
+
+	it("ends the runs with the reason and the budget less 1 s (at least 500 ms), and reports them", async () => {
+		const calls: [string, number][] = [];
+		const runs: RunShutdown[] = [{ runId: "r1", outcome: "ended" }];
+		const shutdown = async (reason: string, budgetMs: number) => {
+			calls.push([reason, budgetMs]);
+			return runs;
+		};
+		const report = await makeApp({ backend: fakeBackend({ shutdown }).backend }).close(
+			"The server shut down (SIGINT)",
+			2000,
+		);
+		expect(calls).toEqual([["The server shut down (SIGINT)", 1000]]);
+		expect(report).toEqual({ runs, ms: expect.any(Number), forced: false });
+		expect(report.ms).toBeLessThan(1000);
+		await makeApp({ backend: fakeBackend({ shutdown }).backend }).close("x", 800);
+		expect(calls[1]).toEqual(["x", 500]);
+	});
+
+	it("answers 503 shutting_down to requests and handshakes while the runs end, after the access check", async () => {
+		const pending = deferred<RunShutdown[]>();
+		const { backend, started } = fakeBackend({ shutdown: () => pending.promise });
+		const app = makeApp({ backend });
+		const closing = app.close("x", 2000);
+		const list = await call(app, { url: "/api/runs" });
+		expectError(list, 503, "shutting_down");
+		expect(list.headers.connection).toBe("close");
+		const start = await call(app, post({ taskId: "toy" }, { ...JSON_TYPE, origin: "http://localhost:5173" }));
+		expectError(start, 503, "shutting_down");
+		expect(started).toEqual([]);
+		expectError(await call(app, { url: "/api/nope" }), 503, "shutting_down");
+		// a foreign page still learns nothing but 403
+		expectError(await call(app, { url: "/api/runs", headers: { origin: "https://evil.example" } }), 403, "bad_origin");
+		expect(app.upgradeVerdict(upgrade("/ws", { origin: "http://localhost:5173" }))).toEqual({
+			ok: false,
+			status: 503,
+			code: "shutting_down",
+			error: expect.any(String),
+		});
+		expect(app.upgradeVerdict(upgrade("/ws", { origin: "https://evil.example" }))).toMatchObject({ status: 403 });
+		expect(app.upgradeVerdict(upgrade("/other"))).toMatchObject({ status: 404 });
+		pending.resolve([]);
+		await closing;
+		expectError(await call(app, { url: "/api/info" }), 503, "shutting_down");
+	});
+
+	it("refuses every message but subscribe on a WebSocket that is already open, before the runs are told", async () => {
+		const pending = deferred<RunShutdown[]>();
+		const run = liveRun();
+		const app = makeApp({ backend: fakeBackend({ shutdown: () => pending.promise }, { r1: run }).backend });
+		const sent: ServerMessage[] = [];
+		const client = app.connect((m) => sent.push(m));
+		const closing = app.close("x", 2000);
+		await client.message(JSON.stringify({ type: "resume", runId: "r1", boundaryId: "b1" }));
+		expect(run.handled).toEqual([]);
+		expect(sent).toEqual([{ type: "error", code: "shutting_down", message: expect.any(String), request: "resume" }]);
+		sent.length = 0;
+		// the panel still gets the run's last events
+		await client.message(JSON.stringify({ type: "subscribe", runId: "r1" }));
+		expect(sent.map((m) => m.type)).toEqual(["events", "control"]);
+		pending.resolve([]);
+		await closing;
+	});
+
+	it("waits for the study log to drain", async () => {
+		const drained = deferred();
+		let draining = false;
+		const studyLog: StudyLogRoute = Object.assign(async () => {}, {
+			drain: () => {
+				draining = true;
+				return drained.promise;
+			},
+		});
+		let done = false;
+		const closing = makeApp({ studyLog })
+			.close("x", 2000)
+			.then(() => {
+				done = true;
+			});
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(draining).toBe(true);
+		expect(done).toBe(false);
+		drained.resolve();
+		await closing;
+		expect(done).toBe(true);
+	});
+
+	it("returns the same promise to a second call, and shuts the backend down once", async () => {
+		const shutdown = vi.fn(async () => []);
+		const app = makeApp({ backend: fakeBackend({ shutdown }).backend });
+		const first = app.close("a", 1000);
+		expect(app.close("b", 3000)).toBe(first);
+		await first;
+		expect(shutdown).toHaveBeenCalledTimes(1);
+	});
+
+	it("closes the WebSockets with 1001 only after the runs ended, and cuts off a client that does not answer", async () => {
+		const pending = deferred<RunShutdown[]>();
+		const app = makeApp({ backend: fakeBackend({ shutdown: () => pending.promise }).backend });
+		const polite = fakeSocket(true);
+		const deaf = fakeSocket(false);
+		for (const ws of [polite, deaf]) app.wss.clients.add(ws as unknown as WebSocket);
+		const closing = app.close("x", 2000);
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		// the panels still get the runs' last events
+		expect(polite.closedWith).toBeUndefined();
+		pending.resolve([]);
+		const report = await closing;
+		expect(polite.closedWith).toEqual([1001, "server shutting down"]);
+		expect(polite.terminated).toBe(false);
+		expect(deaf.closedWith).toEqual([1001, "server shutting down"]);
+		expect(deaf.terminated).toBe(true);
+		expect(report.forced).toBe(false);
+	});
+
+	it("still closes when ending the runs fails, and never rejects", async () => {
+		const errors: unknown[] = [];
+		const app = makeApp({
+			backend: fakeBackend({
+				shutdown: async () => {
+					throw new Error("disk full");
+				},
+			}).backend,
+			log: { ...quiet, error: (...args: unknown[]) => errors.push(args) } as AppOptions["log"],
+		});
+		await expect(app.close("x", 1000)).resolves.toMatchObject({ runs: [], forced: false });
+		expect(JSON.stringify(errors)).toContain("ending the runs failed");
+	});
+
+	it("over RunManager: no run starts once it closed", async () => {
+		const runsDir = mkdtempSync(join(tmpdir(), "vcm-app-close-"));
+		try {
+			const neverCalled: SessionFactory = async () => {
+				throw new Error("this test starts no session");
+			};
+			const m = new RunManager(
+				{ ...config, runsDir, tasksDir: join(config.repoRoot, "tasks") },
+				{ scripted: neverCalled },
+			);
+			const app = makeApp({ backend: m });
+			expect(await app.close("x", 1000)).toMatchObject({ runs: [], forced: false });
+			expect(
+				await m.startRun({ taskId: "toy-shop-discounts", agent: "scripted" }).catch((e: unknown) => e),
+			).toMatchObject({ status: 503, code: "shutting_down" });
+			expect(readdirSync(runsDir)).toEqual([]);
+		} finally {
+			rmSync(runsDir, { recursive: true, force: true });
+		}
 	});
 });
 
