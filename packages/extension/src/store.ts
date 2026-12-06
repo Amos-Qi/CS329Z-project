@@ -14,6 +14,7 @@ import {
 	type TraceEventBody,
 	type ValidationResult,
 } from "@vcm/protocol";
+import { findCycle } from "./plan-validate.ts";
 
 export interface PlannedModuleInput {
 	id?: string;
@@ -178,7 +179,11 @@ export class ModuleStore {
 		});
 	}
 
-	/** Creates a plan version; new or changed modules get new versions. */
+	/**
+	 * Creates a plan version; new or changed modules get new versions. Dependencies are module ids or titles
+	 * (case-insensitive) of this plan's modules. A dependency on anything else (a module dropped from the plan
+	 * included), on the module itself, or a dependency cycle throws before anything changes.
+	 */
 	plan(
 		modules: PlannedModuleInput[],
 		rationale: string | undefined,
@@ -187,10 +192,12 @@ export class ModuleStore {
 	): PlanVersion {
 		const now = Date.now();
 		const reserved = new Set([...this.versions.keys(), ...modules.flatMap((m) => (m.id ? [m.id] : []))]);
+		// the counter advances only when the plan is accepted (no partial state on a rejection)
+		let nextModule = this.nextModule;
 		const ids = modules.map((m) => {
 			if (m.id) return m.id;
-			while (reserved.has(`M${this.nextModule}`)) this.nextModule++;
-			const id = `M${this.nextModule++}`;
+			while (reserved.has(`M${nextModule}`)) nextModule++;
+			const id = `M${nextModule++}`;
 			reserved.add(id);
 			return id;
 		});
@@ -198,11 +205,26 @@ export class ModuleStore {
 		const byTitle = new Map(modules.map((m, i) => [m.title.trim().toLowerCase(), ids[i]]));
 		const resolveDep = (dep: string): string | undefined =>
 			this.versions.has(dep) || ids.includes(dep) ? dep : byTitle.get(dep.trim().toLowerCase());
+		const dependsOn = modules.map((input, i) => {
+			const moduleId = ids[i] as string;
+			return (input.dependsOn ?? []).map((dep) => {
+				const resolved = ids.includes(dep) ? dep : byTitle.get(dep.trim().toLowerCase());
+				if (!resolved)
+					throw new Error(
+						`Module ${moduleId} ("${input.title}") depends on unknown module "${dep}". Modules in this plan: ${ids.join(", ")}.`,
+					);
+				if (resolved === moduleId) throw new Error(`Module ${moduleId} ("${input.title}") lists itself in dependsOn.`);
+				return resolved;
+			});
+		});
+		const cycle = findCycle(ids.map((id, i) => ({ id, dependsOn: dependsOn[i] })));
+		if (cycle) throw new Error(`The plan has a dependency cycle: ${cycle.join(" → ")}.`);
 		const tree = goalTree
 			? linkGoalTree(goalTree, ids, resolveDep, this.treeLimits)
 			: JSON.stringify(this.currentPlan?.moduleOrder) === JSON.stringify(ids)
 				? this.currentPlan?.tree
 				: undefined;
+		this.nextModule = nextModule;
 
 		const changed: ModuleVersion[] = [];
 		modules.forEach((input, i) => {
@@ -215,7 +237,7 @@ export class ModuleStore {
 				skills: input.skills ?? [],
 				inputs: input.inputs ?? [],
 				outputs: input.outputs ?? [],
-				dependsOn: (input.dependsOn ?? []).map(resolveDep).filter((d): d is string => !!d && d !== moduleId),
+				dependsOn: dependsOn[i] as string[],
 				validation: input.validation ?? [],
 			};
 			const previous = this.latest(moduleId);

@@ -178,8 +178,62 @@ describe("goal workflow repair", () => {
 				decompose,
 				review: async () => ({ updates: [{ nodeId: "M4", dependsOn: ["M2"] }] }),
 			}),
-		).rejects.toThrow("cycle");
+		).rejects.toThrow(/dependency cycle: \S+ → /);
+		await expect(
+			repairGoalPlan(tree, modules, edit, {
+				decompose,
+				review: async () => ({ updates: [{ nodeId: "M4", dependsOn: ["M2"] }] }),
+			}),
+		).rejects.toThrow("Goal repair introduced a dependency cycle: M4 → M2 → M1.3 → M4");
 		expect(JSON.stringify({ tree, modules })).toBe(snapshot);
+	});
+
+	it("checks the rebuilt subtree's planner answers and re-asks a rejected node (retries, onInvalid)", async () => {
+		const { tree, modules, edit } = fixture();
+		const prompts: string[] = [];
+		const answers = [
+			{
+				splittable: true,
+				children: [
+					{ goal: "Read SQL", description: "Read SQL", input: [], output: ["rows"], dependsOn: ["Read SQL"] },
+					{ goal: "Write SQL", description: "Write SQL", input: [], output: ["rows"] },
+				],
+			},
+		];
+		const rejections: string[] = [];
+		const result = await repairGoalPlan(
+			tree,
+			modules,
+			edit,
+			{
+				review: async () => ({ updates: [] }),
+				decompose: async (context) => {
+					prompts.push(context.prompt);
+					return answers.shift() ?? (await decompose(context));
+				},
+			},
+			undefined,
+			{ retries: 1, onInvalid: (r) => rejections.push(`${r.path}#${r.answer}: ${r.error}`) },
+		);
+		expect(rejections).toEqual(['root#1: Goal "Read SQL" lists itself as a prerequisite.']);
+		expect(prompts[1]).toContain('Your previous answer was rejected: Goal "Read SQL" lists itself as a prerequisite.');
+		expect(result.tree.children[0]?.children.map((node) => node.goal)).toEqual(["Read SQL", "Write SQL"]);
+		await expect(
+			repairGoalPlan(
+				tree,
+				modules,
+				edit,
+				{
+					review: async () => ({ updates: [] }),
+					decompose: async () => ({
+						splittable: true,
+						children: [{ goal: "Only", description: "", input: [], output: [] }],
+					}),
+				},
+				undefined,
+				{ retries: 0 },
+			),
+		).rejects.toThrow('Planning "SQLite storage" (root) failed after 1 answer:');
 	});
 
 	it("aborts before rebuilding and recognizes an unchanged contract", async () => {

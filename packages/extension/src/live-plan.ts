@@ -1,14 +1,33 @@
+import { DEFAULT_KNOBS } from "@vcm/protocol";
 import {
 	type AgentPlanTreeNode,
 	buildAgentPlanTree,
+	normalizeGoal,
+	type PlanNodeContext,
+	type PlanNodeDecision,
 	type PlanNodeDecomposer,
 	type PlanNodeSpec,
 	type PlanTreeProgress,
 } from "./plan-tree.ts";
+import { checkPlanAnswer, PlanAnswerError, quoteGoal, topoOrder } from "./plan-validate.ts";
 import type { PlannedGoalInput, PlannedModuleInput } from "./store.ts";
 
 /** A node assessed while refining a plan. seeded: it took its children from the draft (no model call). */
 export type LivePlanProgress = PlanTreeProgress & { seeded: boolean };
+
+/** A planner answer that was rejected for its node (it may be asked again). */
+export interface PlanAnswerRejection {
+	/** The node's BFS path ("root", "root.2.1"), its depth and its goal. */
+	path: string;
+	depth: number;
+	goal: string;
+	/** Why the answer was rejected (also what the planner is told when asked again). */
+	error: string;
+	/** Which answer for this node it was (1 = the first). */
+	answer: number;
+	/** Whether the node will be asked again. */
+	retrying: boolean;
+}
 
 export interface LivePlanOptions {
 	modules?: PlannedModuleInput[];
@@ -17,7 +36,19 @@ export interface LivePlanOptions {
 	/** The goal tree's limits (knobs maxDepth / maxNodes); absent: buildAgentPlanTree's defaults. */
 	maxDepth?: number;
 	maxNodes?: number;
+	/**
+	 * How many times a node's rejected planner answer (bad JSON, or a PlanAnswerError) is asked again (knob
+	 * planNodeRetries). Absent: DEFAULT_KNOBS.planNodeRetries. Provider errors, aborts and limits are not retried.
+	 */
+	retries?: number;
 	onProgress?(progress: LivePlanProgress): void;
+	/** Called for every rejected planner answer, before the node is asked again or the planning fails. */
+	onInvalid?(rejection: PlanAnswerRejection): void;
+}
+
+/** What the planner is told when its answer for a node is asked again. */
+function retryPrompt(prompt: string, error: string): string {
+	return `${prompt}\n\nYour previous answer was rejected: ${error}\nReturn corrected JSON only.`;
 }
 
 /** Refine draft goals, then adapt the tree's leaves to the existing module execution store. */
@@ -56,6 +87,51 @@ export async function buildLivePlan(
 	if (initial) seed({ ...initial, goal: request });
 	const seeded = new Set<string>();
 	const onProgress = options.onProgress;
+	const maxDepth = options.maxDepth ?? DEFAULT_KNOBS.maxDepth;
+	const retries = options.retries ?? DEFAULT_KNOBS.planNodeRetries;
+	// a planner child's prerequisites as its siblings' BFS paths, so they resolve to those siblings even when
+	// another branch has a goal with the same name
+	const siblingRefs = new Map<string, string[]>();
+	/** Asks the planner for one node until an answer passes checkPlanAnswer or the retries are spent. */
+	async function plannerDecision(context: PlanNodeContext): Promise<PlanNodeDecision> {
+		const node = { path: context.node.id, depth: context.node.depth, goal: context.node.goal };
+		let rejected: string | undefined;
+		for (let answer = 1; ; answer++) {
+			let decision: unknown;
+			try {
+				decision = await decompose(
+					rejected === undefined ? context : { ...context, prompt: retryPrompt(context.prompt, rejected) },
+				);
+				checkPlanAnswer(decision, node, context.ancestors, { maxDepth });
+			} catch (error) {
+				// bad JSON (from the decomposer's parse) or a fixable mistake; provider errors, aborts and limits fail at once
+				if (!(error instanceof PlanAnswerError || error instanceof SyntaxError)) throw error;
+				const retrying = answer <= retries && !context.signal?.aborted;
+				options.onInvalid?.({ ...node, error: error.message, answer, retrying });
+				if (!retrying) {
+					context.signal?.throwIfAborted();
+					const answers = `${answer} answer${answer === 1 ? "" : "s"}`;
+					// the goal is shortened: at the root it is the user's whole request, and the reason must stay readable
+					throw new Error(`Planning ${quoteGoal(node.goal)} (${node.path}) failed after ${answers}: ${error.message}`, {
+						cause: error,
+					});
+				}
+				rejected = error.message;
+				continue;
+			}
+			if (decision.splittable) {
+				const index = new Map(decision.children.map((child, i) => [normalizeGoal(child.goal), i + 1]));
+				decision.children.forEach((child, i) => {
+					if (child.dependsOn?.length)
+						siblingRefs.set(
+							`${node.path}.${i + 1}`,
+							child.dependsOn.map((dep) => `${node.path}.${index.get(normalizeGoal(dep))}`),
+						);
+				});
+			}
+			return decision;
+		}
+	}
 	const root = await buildAgentPlanTree(
 		request,
 		async (context) => {
@@ -65,7 +141,7 @@ export async function buildLivePlan(
 				seeded.add(context.node.id);
 				return { splittable: true, children: children.map(asSpec) };
 			}
-			return decompose(context);
+			return plannerDecision(context);
 		},
 		{
 			signal: options.signal,
@@ -88,7 +164,7 @@ export async function buildLivePlan(
 		const draft = byGoal.get(node.goal);
 		owner = draft ?? owner;
 		const id = draft?.id ?? path;
-		const needs = [...inherited, ...node.dependsOn];
+		const needs = [...inherited, ...(siblingRefs.get(node.id) ?? node.dependsOn)];
 		const children = node.children.map((child, i) =>
 			convert(child, path === "root" ? `M${i + 1}` : `${id}.${i + 1}`, needs, owner),
 		);
@@ -129,21 +205,14 @@ export async function buildLivePlan(
 			...new Set(
 				(dependencies.get(module.id as string) ?? []).flatMap((ref) => {
 					const targets = references.get(ref) ?? goalReferences.get(ref);
-					if (!targets) throw new Error(`Unknown or ambiguous prerequisite: ${ref}`);
-					return targets;
+					if (targets) return targets;
+					const which = goalReferences.get(ref) === null ? "more than one goal" : "no goal or module id";
+					throw new Error(
+						`Module "${module.title}" (${module.id}) depends on "${ref}", which matches ${which} in the plan.`,
+					);
 				}),
 			),
 		];
 	}
-	const ordered: PlannedModuleInput[] = [];
-	const done = new Set<string>();
-	while (ordered.length < modules.length) {
-		const ready = modules.find(
-			(module) => !done.has(module.id as string) && module.dependsOn?.every((id) => done.has(id)),
-		);
-		if (!ready) throw new Error("Plan tree contains cyclic dependencies.");
-		ordered.push(ready);
-		done.add(ready.id as string);
-	}
-	return { modules: ordered, tree };
+	return { modules: topoOrder(modules, "Plan has a dependency cycle"), tree };
 }
