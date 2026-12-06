@@ -11,10 +11,19 @@ import {
 	type ModuleVersion,
 	type PlanGoalNode,
 	type PlanVersion,
+	realCriteria,
 	type TraceEventBody,
 	type ValidationResult,
 } from "@vcm/protocol";
-import { findCycle } from "./plan-validate.ts";
+import { findCycle, PlanAnswerError } from "./plan-validate.ts";
+
+/**
+ * A module or planner leaf without a done-when criterion (knob requireCriteria). A PlanAnswerError, so a planner
+ * leaf answer that has none is asked again for its node; module tools record it as `missing_criteria`.
+ */
+export class MissingCriteriaError extends PlanAnswerError {
+	override name = "MissingCriteriaError";
+}
 
 export interface PlannedModuleInput {
 	id?: string;
@@ -49,6 +58,15 @@ export interface GoalTreeLimits {
 	 * with its own depth budget (its root at depth 0) under a node that is already deep in the tree.
 	 */
 	treeDepth?: number;
+}
+
+export interface ModuleStoreOptions extends GoalTreeLimits {
+	/**
+	 * Knob requireCriteria: plan() rejects a module whose validation is empty after placeholder filtering, unless
+	 * it carries over its current criteria unchanged. Default false: a bare store accepts what it is given (the
+	 * extension passes its knob, true by default).
+	 */
+	requireCriteria?: boolean;
 }
 
 function linkGoalTree(
@@ -121,13 +139,15 @@ export class ModuleStore {
 	activeAttemptId: string | null = null;
 	private emit: (event: TraceEventBody) => void;
 	private readonly treeLimits: Required<GoalTreeLimits>;
+	private readonly requireCriteria: boolean;
 
-	constructor(emit: (event: TraceEventBody) => void, limits: GoalTreeLimits = {}) {
+	constructor(emit: (event: TraceEventBody) => void, options: ModuleStoreOptions = {}) {
 		this.emit = emit;
 		this.treeLimits = {
-			treeNodes: limits.treeNodes ?? DEFAULT_KNOBS.maxNodes,
-			treeDepth: limits.treeDepth ?? 2 * DEFAULT_KNOBS.maxDepth,
+			treeNodes: options.treeNodes ?? DEFAULT_KNOBS.maxNodes,
+			treeDepth: options.treeDepth ?? 2 * DEFAULT_KNOBS.maxDepth,
 		};
+		this.requireCriteria = options.requireCriteria ?? false;
 	}
 
 	get planVersion(): number {
@@ -182,7 +202,9 @@ export class ModuleStore {
 	/**
 	 * Creates a plan version; new or changed modules get new versions. Dependencies are module ids or titles
 	 * (case-insensitive) of this plan's modules. A dependency on anything else (a module dropped from the plan
-	 * included), on the module itself, or a dependency cycle throws before anything changes.
+	 * included), on the module itself, or a dependency cycle throws before anything changes. With requireCriteria,
+	 * so does a module without a done-when criterion (MissingCriteriaError), unless its criteria are the ones it
+	 * already has (a goal repair or re-plan carries over a module the overseer left without criteria).
 	 */
 	plan(
 		modules: PlannedModuleInput[],
@@ -202,6 +224,15 @@ export class ModuleStore {
 			return id;
 		});
 		if (new Set(ids).size !== ids.length) throw new Error("Each planned module needs a unique id.");
+		if (this.requireCriteria)
+			modules.forEach((input, i) => {
+				const moduleId = ids[i] as string;
+				const given = input.validation ?? [];
+				const current = this.latest(moduleId)?.validation;
+				if (current && JSON.stringify(current) === JSON.stringify(given)) return;
+				if (!realCriteria(given, input.title))
+					throw new MissingCriteriaError(`Module ${moduleId} ("${input.title}") has no done-when criteria.`);
+			});
 		const byTitle = new Map(modules.map((m, i) => [m.title.trim().toLowerCase(), ids[i]]));
 		const resolveDep = (dep: string): string | undefined =>
 			this.versions.has(dep) || ids.includes(dep) ? dep : byTitle.get(dep.trim().toLowerCase());
@@ -400,11 +431,14 @@ export class ModuleStore {
 			fileChanges?: FileChange[];
 			/** Closed without finish_module (status "abandoned"): why. Recorded as `closedBy`. */
 			cause?: AttemptCloseCause;
+			/** Protocol rules the finish broke but was accepted anyway (the finish-reject loop guard). */
+			protocolWarnings?: string[];
 		},
 	): void {
 		const attempt = this.attempts.get(attemptId);
 		if (!attempt) return;
-		const { cause, ...ended } = result;
+		const { cause, protocolWarnings, ...rest } = result;
+		const ended = protocolWarnings?.length ? { ...rest, protocolWarnings } : rest;
 		Object.assign(attempt, { ...ended, endedAt: Date.now() });
 		if (cause) attempt.closedBy = cause;
 		if (this.activeAttemptId === attemptId) this.activeAttemptId = null;

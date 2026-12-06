@@ -3,13 +3,13 @@ import { DEFAULT_KNOBS, PROTOCOL_VERSION, type ProtocolKnobs, resolveKnobs, TRAC
 
 describe("versions", () => {
 	it("names the protocol and numbers the trace format", () => {
-		expect(PROTOCOL_VERSION).toBe("vcm-modules/2.1");
-		expect(TRACE_VERSION).toBe(3);
+		expect(PROTOCOL_VERSION).toBe("vcm-modules/2.2");
+		expect(TRACE_VERSION).toBe(4);
 	});
 });
 
 describe("protocol knobs", () => {
-	it("defaults to today's behaviour: gate all, block after 2 calls, limits 8/200/200, 1 planner retry", () => {
+	it("defaults to today's behaviour: gate all, block after 2 calls, limits 8/200/200, 1 planner retry, criteria and evidence required, 2 rejected finishes", () => {
 		expect(DEFAULT_KNOBS).toEqual({
 			planner: "bfs",
 			maxDepth: 8,
@@ -21,6 +21,9 @@ describe("protocol knobs", () => {
 			requirePlan: false,
 			remindUnassigned: true,
 			planNodeRetries: 1,
+			requireCriteria: true,
+			requireEvidence: true,
+			finishRejectLimit: 2,
 		});
 		expect(Object.isFrozen(DEFAULT_KNOBS)).toBe(true);
 	});
@@ -47,6 +50,12 @@ describe("protocol knobs", () => {
 		});
 		expect(resolveKnobs({ planNodeRetries: 0 }).planNodeRetries).toBe(0);
 		expect(resolveKnobs({ planNodeRetries: 5 }).planNodeRetries).toBe(5);
+		expect(resolveKnobs({ requireCriteria: false, requireEvidence: false, finishRejectLimit: 0 })).toMatchObject({
+			requireCriteria: false,
+			requireEvidence: false,
+			finishRejectLimit: 0,
+		});
+		expect(resolveKnobs({ finishRejectLimit: 10 }).finishRejectLimit).toBe(10);
 	});
 
 	it("range-checks and names the bad knob", () => {
@@ -65,6 +74,15 @@ describe("protocol knobs", () => {
 			/planNodeRetries: 6 \(expected an integer from 0 to 5\)/,
 		);
 		expect(() => resolveKnobs({ planNodeRetries: -1 })).toThrow(/planNodeRetries/);
+		expect(() => resolveKnobs({ requireCriteria: "yes" as never })).toThrow(
+			/requireCriteria: "yes" \(expected true or false\)/,
+		);
+		expect(() => resolveKnobs({ requireEvidence: 1 as never })).toThrow(/requireEvidence/);
+		expect(() => resolveKnobs({ finishRejectLimit: 11 })).toThrow(
+			/finishRejectLimit: 11 \(expected an integer from 0 to 10\)/,
+		);
+		expect(() => resolveKnobs({ finishRejectLimit: -1 })).toThrow(/finishRejectLimit/);
+		expect(() => resolveKnobs({ finishRejectLimit: 1.5 })).toThrow(/finishRejectLimit/);
 		expect(() => resolveKnobs({ maxNode: 3 } as Partial<ProtocolKnobs>)).toThrow("Unknown protocol knob: maxNode");
 	});
 });

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { matchCriteria, type ValidationResult } from "../src/index.ts";
+import {
+	isPlaceholderCriterion,
+	isPlaceholderEvidence,
+	matchCriteria,
+	REQUEST_OUTPUT,
+	realCriteria,
+	type ValidationResult,
+} from "../src/index.ts";
 
 const r = (criterion: string, met: boolean | null = true): ValidationResult => ({ criterion, met });
 
@@ -34,5 +41,54 @@ describe("matchCriteria", () => {
 	it("handles empty lists", () => {
 		expect(matchCriteria([], [r("x")])).toEqual([]);
 		expect(matchCriteria(["a"], [])).toEqual([undefined]);
+	});
+});
+
+describe("isPlaceholderCriterion", () => {
+	it.each(["", "  ", "TBD", "todo", "N/A", "na", "None", "-", "…", "...", " tbd "])("%j is a placeholder", (text) => {
+		expect(isPlaceholderCriterion(text, "Apply codes")).toBe(true);
+	});
+
+	it("treats the goal itself and the old auto-text as placeholders (trimmed, spacing collapsed, case ignored)", () => {
+		expect(isPlaceholderCriterion("Apply codes", "Apply codes")).toBe(true);
+		expect(isPlaceholderCriterion("  apply   CODES ", "Apply codes")).toBe(true);
+		expect(isPlaceholderCriterion("Verify Apply codes", "Apply codes")).toBe(true);
+		expect(isPlaceholderCriterion("verify  apply codes", "Apply  codes")).toBe(true);
+		expect(isPlaceholderCriterion(REQUEST_OUTPUT, "Build the shop")).toBe(true);
+		expect(REQUEST_OUTPUT).toBe("Fulfill the user's request");
+	});
+
+	it("keeps anything checkable, however short", () => {
+		for (const text of [
+			"Tests pass",
+			"apply_code raises ValueError on BOGUS",
+			"Verify the totals",
+			"x",
+			"Apply codes twice",
+		])
+			expect(isPlaceholderCriterion(text, "Apply codes")).toBe(false);
+	});
+});
+
+describe("isPlaceholderEvidence", () => {
+	it.each([undefined, "", "   ", "done", "Yes", "OK", "true", "n/a", "NA", "none", "-", " Done "])(
+		"%j is not evidence",
+		(text) => {
+			expect(isPlaceholderEvidence(text)).toBe(true);
+		},
+	);
+
+	it("accepts any other text: an exact stoplist, no length or format rule", () => {
+		for (const text of ["python -m pytest -q: 4 passed", "read cart.py", "ok, 3 passed", "done: tests pass", "y"])
+			expect(isPlaceholderEvidence(text)).toBe(false);
+	});
+});
+
+describe("realCriteria", () => {
+	it("removes placeholders and gives undefined when nothing is left", () => {
+		expect(realCriteria(["TBD", "Verify Apply", "Codes apply", "Apply"], "Apply")).toEqual(["Codes apply"]);
+		expect(realCriteria(["TBD", "Apply"], "Apply")).toBeUndefined();
+		expect(realCriteria([], "Apply")).toBeUndefined();
+		expect(realCriteria(undefined, "Apply")).toBeUndefined();
 	});
 });

@@ -11,8 +11,12 @@
  * - 2.1: plans are validated more strictly (unknown, self, cyclic and dropped-module dependencies are rejected,
  *   with the cycle named; a planner answer may depend only on sibling goals) and a rejected planner answer is
  *   asked again for its node (`planNodeRetries`).
+ * - 2.2: every executable module has done-when criteria from plan time (a planner leaf answer carries its own
+ *   `validation`; a leaf without criteria is asked again, `requireCriteria`), and finish_module needs a result
+ *   with evidence for each criterion of a completed module (`requireEvidence`), rejecting up to
+ *   `finishRejectLimit` times before it accepts with `protocolWarnings`.
  */
-export const PROTOCOL_VERSION = "vcm-modules/2.1";
+export const PROTOCOL_VERSION = "vcm-modules/2.2";
 
 /**
  * Trace format. Bump when an event type or an ambiguous-if-absent field is added.
@@ -20,8 +24,10 @@ export const PROTOCOL_VERSION = "vcm-modules/2.1";
  * - 2: `run_started.run` gains `traceVersion`, `protocol` and `settings`.
  * - 3: planner runs are recorded (`planning_started` / `planning_step` / `planning_ended`), so a trace without
  *   them made no planning calls.
+ * - 4: a module tool's rejected call is recorded (`module_tool_error`), and `attempt_ended.protocolWarnings`
+ *   lists the protocol rules a finish broke but was accepted anyway, so a trace without them had none.
  */
-export const TRACE_VERSION = 3;
+export const TRACE_VERSION = 4;
 
 /** After a plan exists: which work tools need an active module. */
 export type GateScope = "all" | "edits" | "off";
@@ -51,9 +57,30 @@ export interface ProtocolKnobs {
 	 * fixable mistake such as a self or non-sibling dependency). 0: the first rejection fails the planning.
 	 */
 	planNodeRetries: number;
+	/**
+	 * Every executable module needs a done-when criterion that is not a placeholder (criteria.ts): a planner leaf
+	 * without one is asked again, and a plan that still has one is rejected. false: the old fallback (the leaf's
+	 * outputs, else "Verify <goal>").
+	 */
+	requireCriteria: boolean;
+	/**
+	 * finish_module needs, for a completed module, one result with evidence (not a placeholder) per criterion of
+	 * the module's latest version; a failed module may leave criteria unreported, but each result it gives for a
+	 * criterion needs evidence. Results are matched to criteria as the card matches them (matchCriteria). false:
+	 * finishes are not checked.
+	 */
+	requireEvidence: boolean;
+	/**
+	 * How many of one attempt's finishes requireEvidence rejects; the next one is accepted with
+	 * `attempt_ended.protocolWarnings` (a loop guard for agents that cannot comply). 0: accept at once, with warnings.
+	 */
+	finishRejectLimit: number;
 }
 
-/** The production defaults (the server's; the extension library keeps `gate: "off"` unless told otherwise). */
+/**
+ * The production defaults (the server's; the extension library keeps `gate: "off"` unless told otherwise). Both
+ * are strict about criteria and evidence.
+ */
 export const DEFAULT_KNOBS: Readonly<ProtocolKnobs> = Object.freeze({
 	planner: "bfs",
 	maxDepth: 8,
@@ -65,6 +92,9 @@ export const DEFAULT_KNOBS: Readonly<ProtocolKnobs> = Object.freeze({
 	requirePlan: false,
 	remindUnassigned: true,
 	planNodeRetries: 1,
+	requireCriteria: true,
+	requireEvidence: true,
+	finishRejectLimit: 2,
 });
 
 type Check = (value: unknown) => boolean;
@@ -90,6 +120,9 @@ const KNOB_RULES: Record<keyof ProtocolKnobs, { check: Check; expected: string }
 	requirePlan: { check: bool, expected: "true or false" },
 	remindUnassigned: { check: bool, expected: "true or false" },
 	planNodeRetries: { check: int(0, 5), expected: "an integer from 0 to 5" },
+	requireCriteria: { check: bool, expected: "true or false" },
+	requireEvidence: { check: bool, expected: "true or false" },
+	finishRejectLimit: { check: int(0, 10), expected: "an integer from 0 to 10" },
 };
 
 /**

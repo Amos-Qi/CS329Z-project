@@ -1,8 +1,8 @@
-import type { GoalEdit, PlanGoalNode } from "@vcm/protocol";
+import { type GoalEdit, type PlanGoalNode, realCriteria } from "@vcm/protocol";
 import { buildLivePlan, type LivePlanProgress, type PlanAnswerRejection } from "./live-plan.ts";
 import type { PlanNodeDecomposer } from "./plan-tree.ts";
 import { topoOrder } from "./plan-validate.ts";
-import type { PlannedModuleInput } from "./store.ts";
+import { MissingCriteriaError, type PlannedModuleInput } from "./store.ts";
 
 export interface GoalRepairOptions {
 	/**
@@ -13,6 +13,11 @@ export interface GoalRepairOptions {
 	maxNodes?: number;
 	/** Retries of a rejected planner answer per node (knob planNodeRetries); absent: buildLivePlan's default. */
 	retries?: number;
+	/**
+	 * Knob requireCriteria, for every rebuilt leaf (buildLivePlan) and for an edited goal that stays one module.
+	 * Absent: false (buildLivePlan's old fallback); the extension passes its knob.
+	 */
+	requireCriteria?: boolean;
 	/** Each node of every rebuilt subtree, as buildLivePlan reports it (paths are relative to that subtree). */
 	onProgress?(progress: LivePlanProgress): void;
 	/** Each rejected planner answer in a rebuilt subtree, as buildLivePlan reports it. */
@@ -91,6 +96,18 @@ their contract only; list any other children that need changes explicitly. The r
 edited subtrees into atomic goals and rewires dependencies. Do not undo the user's edit.
 ${JSON.stringify({ edit, allowedNodeIds: [...allowed], tree: oldTree, modules: oldModules })}`);
 	signal?.throwIfAborted();
+	/**
+	 * The criteria of an edited goal that stays one module: its outputs, else the rebuilt leaf's criteria,
+	 * placeholders removed. With requireCriteria and nothing left, the repair fails (buildLivePlan has already
+	 * rejected such a leaf; this guards the contract).
+	 */
+	function editedCriteria(goal: PlanGoalNode, module: PlannedModuleInput): string[] {
+		const criteria = realCriteria(goal.output, goal.goal) ?? realCriteria(module.validation, goal.goal);
+		if (criteria) return criteria;
+		if (options.requireCriteria)
+			throw new MissingCriteriaError(`Goal ${goal.id} needs an output or a done-when criterion.`);
+		return goal.output.length ? goal.output : (module.validation ?? []);
+	}
 	const updates = (response as { updates?: unknown[] } | null)?.updates;
 	if (!Array.isArray(updates) || updates.length > all.length)
 		throw new Error("Expected a bounded updates array for goal repair.");
@@ -196,6 +213,10 @@ ${JSON.stringify({ edit, allowedNodeIds: [...allowed], tree: oldTree, modules: o
 					.filter((id) => !previousIds.includes(id)),
 			),
 		];
+		// an edited goal that stays one module takes its real outputs as criteria (editedCriteria), so they also pass
+		// requireCriteria's leaf check for the rebuilt root: a draft whose title is the root's goal (buildLivePlan
+		// gives it to the root only), instead of asking the planner for criteria that would be replaced
+		const outputs = realCriteria(root.output, root.goal);
 		const rebuilt = await buildLivePlan(
 			root.goal,
 			async (context) =>
@@ -204,10 +225,14 @@ ${JSON.stringify({ edit, allowedNodeIds: [...allowed], tree: oldTree, modules: o
 					prompt: `Repair only the current subtree. Preserve existing useful work and honor these edited contracts.\n${JSON.stringify({ overallGoal: tree.goal, edit, updates: [...patches.values()], oldSubtree: oldRoot, revisedContract: root })}\n${context.prompt}`,
 				}),
 			{
+				modules: outputs && [
+					{ title: root.goal, purpose: root.goal, instructions: root.description || root.goal, validation: outputs },
+				],
 				signal,
 				maxDepth: options.maxDepth,
 				maxNodes: options.maxNodes,
 				retries: options.retries,
+				requireCriteria: options.requireCriteria,
 				onProgress: options.onProgress,
 				onInvalid: options.onInvalid,
 			},
@@ -269,7 +294,7 @@ ${JSON.stringify({ edit, allowedNodeIds: [...allowed], tree: oldTree, modules: o
 							instructions: `${root.goal}\n\n${root.description}`,
 							inputs: root.input,
 							outputs: root.output,
-							validation: root.output.length ? root.output : module.validation,
+							validation: editedCriteria(root, module),
 						}
 					: {};
 			modules.set(id, {

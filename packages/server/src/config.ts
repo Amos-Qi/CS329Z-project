@@ -37,6 +37,9 @@ const KNOB_ENV = {
 	prePlanCalls: "VCM_PREPLAN_CALLS",
 	prePlanPolicy: "VCM_PREPLAN_POLICY",
 	planNodeRetries: "VCM_PLAN_RETRIES",
+	requireCriteria: "VCM_REQUIRE_CRITERIA",
+	requireEvidence: "VCM_REQUIRE_EVIDENCE",
+	finishRejectLimit: "VCM_FINISH_REJECT_LIMIT",
 } as const satisfies Partial<Record<keyof ProtocolKnobs, string>>;
 
 const INTEGER_KNOBS = new Set<keyof ProtocolKnobs>([
@@ -45,11 +48,22 @@ const INTEGER_KNOBS = new Set<keyof ProtocolKnobs>([
 	"maxDraftModules",
 	"prePlanCalls",
 	"planNodeRetries",
+	"finishRejectLimit",
+]);
+
+/** Boolean knobs: "1" or "true" is true, "0" or "false" is false (case ignored). */
+const BOOLEAN_KNOBS = new Set<keyof ProtocolKnobs>(["requireCriteria", "requireEvidence"]);
+const BOOLEAN_WORDS = new Map([
+	["1", true],
+	["true", true],
+	["0", false],
+	["false", false],
 ]);
 
 /**
  * The protocol knobs from the environment, over DEFAULT_KNOBS (the production defaults: gate "all", 2 calls
- * before a plan, limits 8 / 200 / 200, 1 retry per planner node). An unset or empty variable keeps the default;
+ * before a plan, limits 8 / 200 / 200, 1 retry per planner node, criteria and evidence required, 2 rejected
+ * finishes before one is accepted with warnings). An unset or empty variable keeps the default;
  * VCM_GATE unset with VCM_GATE_EDITS=0 gives gate "off" (the older opt-out). Pure. An invalid value throws an
  * Error naming the variable, so a recording is never made under a silently defaulted knob.
  */
@@ -61,7 +75,11 @@ export function readProtocolKnobs(source: NodeJS.ProcessEnv): ProtocolKnobs {
 		const integer = INTEGER_KNOBS.has(knob);
 		if (integer && !/^[+-]?\d+$/.test(raw))
 			throw new Error(`Invalid ${name}=${JSON.stringify(raw)}: expected an integer`);
-		const value = integer ? Number(raw) : raw;
+		const boolean = BOOLEAN_KNOBS.has(knob);
+		const word = BOOLEAN_WORDS.get(raw.toLowerCase());
+		if (boolean && word === undefined)
+			throw new Error(`Invalid ${name}=${JSON.stringify(raw)}: expected 1, 0, true or false`);
+		const value = integer ? Number(raw) : boolean ? word : raw;
 		try {
 			resolveKnobs({ [knob]: value });
 		} catch (error) {
@@ -146,7 +164,11 @@ export const config = {
 	pythonBin: envPath("VCM_PYTHON_BIN") ?? (existsSync(defaultPythonBin) ? defaultPythonBin : undefined),
 	/** Pause automatically after the agent's first plan, so the overseer can review it. */
 	pauseAfterPlan: env("VCM_PAUSE_AFTER_PLAN") === "1",
-	/** The protocol knobs runs use (VCM_PLAN_MAX_DEPTH, VCM_PLAN_MAX_NODES, VCM_PLAN_MAX_DRAFTS, VCM_GATE, VCM_PREPLAN_CALLS, VCM_PREPLAN_POLICY, VCM_PLAN_RETRIES). */
+	/**
+	 * The protocol knobs runs use (VCM_PLAN_MAX_DEPTH, VCM_PLAN_MAX_NODES, VCM_PLAN_MAX_DRAFTS, VCM_GATE,
+	 * VCM_PREPLAN_CALLS, VCM_PREPLAN_POLICY, VCM_PLAN_RETRIES, VCM_REQUIRE_CRITERIA, VCM_REQUIRE_EVIDENCE,
+	 * VCM_FINISH_REJECT_LIMIT).
+	 */
 	knobs,
 };
 

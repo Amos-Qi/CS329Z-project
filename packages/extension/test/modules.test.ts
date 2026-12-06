@@ -17,7 +17,9 @@ import {
 	type BoundaryDecision,
 	type BoundaryRequest,
 	createModulesExtension,
+	MissingCriteriaError,
 	type ModulesExtensionOptions,
+	type ModulesHost,
 } from "../src/index.ts";
 import { createFauxSession, type FauxSession } from "../src/testing.ts";
 
@@ -46,6 +48,15 @@ const PLAN = {
 	],
 };
 
+/** A planner leaf answer with the done-when criterion protocol 2.2 requires. */
+const LEAF = { splittable: false as const, validation: ["The leaf's check passes"] };
+
+/** finish_module's validation for one criterion: met, with evidence. */
+const checked = (criterion: string) => [{ criterion, met: true, evidence: "checked by the fixture" }];
+
+/** A module for store.plan fixtures (with a criterion, as requireCriteria asks). */
+const fixtureModule = (id: string) => ({ id, title: id, purpose: id, instructions: id, validation: [`${id} works`] });
+
 describe("modules extension", () => {
 	let ctx: FauxSession | undefined;
 	afterEach(() => ctx?.cleanup());
@@ -54,10 +65,7 @@ describe("modules extension", () => {
 		const extension = createModulesExtension({ emit: () => {}, boundary: async () => ({ action: "continue" }) });
 		const { factory, store } = extension;
 		const initial = ["M1.1", "M1.2", "M2", "M3"].map((id) => ({
-			id,
-			title: id,
-			purpose: id,
-			instructions: id,
+			...fixtureModule(id),
 			dependsOn: id === "M2" ? ["M1.1"] : [],
 		}));
 		store.plan(initial, "initial", "agent", {
@@ -82,11 +90,7 @@ describe("modules extension", () => {
 		}
 		const spec = (goal: string) => ({ goal, description: goal, input: [], output: [goal] });
 		ctx = await createFauxSession(factory, [fauxAssistantMessage(fauxText("Ready."))], {
-			planDecisions: [
-				{ splittable: true, children: [spec("Read SQL"), spec("Write SQL")] },
-				{ splittable: false },
-				{ splittable: false },
-			],
+			planDecisions: [{ splittable: true, children: [spec("Read SQL"), spec("Write SQL")] }, LEAF, LEAF],
 		});
 		await ctx.session.prompt("Build app");
 		const edit = {
@@ -357,7 +361,7 @@ describe("modules extension", () => {
 		ctx = await createFauxSession(
 			factory,
 			[call("plan_modules", { goal: "Build app", rationale: "Plan first" }), fauxAssistantMessage(fauxText("Ok."))],
-			{ planDecisions: [() => "```json\n{splittable: false}\n```", { splittable: false }] },
+			{ planDecisions: [() => "```json\n{splittable: false}\n```", LEAF] },
 		);
 		await ctx.session.prompt("Build app");
 		const steps = events.filter((e) => e.type === "planning_step");
@@ -494,6 +498,8 @@ describe("modules extension", () => {
 			{ type: "planning_ended", status: "failed", error: "429 Too Many Requests", checked: 1, calls: 2 },
 		]);
 		expect(reduceTrace(events).plans).toEqual([]);
+		// the planner's provider failed, not the agent's call: no module_tool_error
+		expect(events.filter((e) => e.type === "module_tool_error")).toEqual([]);
 	});
 
 	it("records a parsed answer that breaks the tree as invalid, for the first answer and the retry", async () => {
@@ -522,6 +528,17 @@ describe("modules extension", () => {
 			error: 'Planning "Build app" (root) failed after 2 answers: A split must produce at least two child subgoals.',
 			calls: 2,
 		});
+		// the rejected plan_modules call, correlated with its planning by toolCallId
+		const toolCallId = events.find((e) => e.type === "planning_started")?.toolCallId;
+		expect(events.filter((e) => e.type === "module_tool_error")).toEqual([
+			expect.objectContaining({
+				tool: "plan_modules",
+				toolCallId,
+				code: "invalid_plan",
+				message:
+					'Planning "Build app" (root) failed after 2 answers: A split must produce at least two child subgoals.',
+			}),
+		]);
 	});
 
 	it("records an accepted answer that hits a limit as invalid, without asking again", async () => {
@@ -556,26 +573,17 @@ describe("modules extension", () => {
 			emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
 			boundary: async () => ({ action: "continue" }),
 		});
-		extension.store.plan(
-			["M1", "M2"].map((id) => ({ id, title: id, purpose: id, instructions: id })),
-			"initial",
-			"agent",
-			{
-				id: "root",
-				goal: "Build app",
-				children: [
-					{ id: "M1", goal: "Storage", moduleId: "M1" },
-					{ id: "M2", goal: "Help", moduleId: "M2" },
-				],
-			},
-		);
+		extension.store.plan(["M1", "M2"].map(fixtureModule), "initial", "agent", {
+			id: "root",
+			goal: "Build app",
+			children: [
+				{ id: "M1", goal: "Storage", moduleId: "M1" },
+				{ id: "M2", goal: "Help", moduleId: "M2" },
+			],
+		});
 		const spec = (goal: string) => ({ goal, description: goal, input: [], output: [goal] });
 		ctx = await createFauxSession(extension.factory, [fauxAssistantMessage(fauxText("Ready."))], {
-			planDecisions: [
-				{ splittable: true, children: [spec("Read SQL"), spec("Write SQL")] },
-				{ splittable: false },
-				{ splittable: false },
-			],
+			planDecisions: [{ splittable: true, children: [spec("Read SQL"), spec("Write SQL")] }, LEAF, LEAF],
 			planUsage: { input: 10, totalTokens: 10 },
 		});
 		await ctx.session.prompt("Build app");
@@ -610,19 +618,14 @@ describe("modules extension", () => {
 			emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
 			boundary: async () => ({ action: "continue" }),
 		});
-		extension.store.plan(
-			["M1", "M2"].map((id) => ({ id, title: id, purpose: id, instructions: id })),
-			"initial",
-			"agent",
-			{
-				id: "root",
-				goal: "Build app",
-				children: [
-					{ id: "M1", goal: "Storage", moduleId: "M1" },
-					{ id: "M2", goal: "Help", moduleId: "M2" },
-				],
-			},
-		);
+		extension.store.plan(["M1", "M2"].map(fixtureModule), "initial", "agent", {
+			id: "root",
+			goal: "Build app",
+			children: [
+				{ id: "M1", goal: "Storage", moduleId: "M1" },
+				{ id: "M2", goal: "Help", moduleId: "M2" },
+			],
+		});
 		const spec = (goal: string, dependsOn?: string[]) => ({
 			goal,
 			description: goal,
@@ -634,8 +637,8 @@ describe("modules extension", () => {
 			planDecisions: [
 				{ splittable: true, children: [spec("Read SQL", ["SQL storage"]), spec("Write SQL")] },
 				{ splittable: true, children: [spec("Read SQL"), spec("Write SQL", ["Read SQL"])] },
-				{ splittable: false },
-				{ splittable: false },
+				LEAF,
+				LEAF,
 			],
 		});
 		await ctx.session.prompt("Build app");
@@ -708,11 +711,16 @@ describe("modules extension", () => {
 				id: "M1",
 				status: "completed",
 				summary: "Greeting is 'hello'.",
-				validation: [{ criterion: "Know the current greeting", met: true }],
+				validation: [{ criterion: "Know the current greeting", met: true, evidence: "greet.txt says hello" }],
 			}),
 			call("start_module", { id: "M2" }),
 			call("write", { path: "hello.txt", content: "hi" }),
-			call("finish_module", { id: "M2", status: "completed", summary: "Wrote hello.txt." }),
+			call("finish_module", {
+				id: "M2",
+				status: "completed",
+				summary: "Wrote hello.txt.",
+				validation: checked("hello.txt exists"),
+			}),
 			fauxAssistantMessage(fauxText("All done.")),
 		]);
 		writeFileSync(join(ctx.dir, "greet.txt"), "hello\n");
@@ -1016,7 +1024,12 @@ describe("modules extension", () => {
 				call("start_module", { id: "M1" }),
 				batch(
 					fauxToolCall("write", { path: "early.txt", content: "x" }),
-					fauxToolCall("finish_module", { id: "M1", status: "completed", summary: "x" }),
+					fauxToolCall("finish_module", {
+						id: "M1",
+						status: "completed",
+						summary: "x",
+						validation: checked("Know the current greeting"),
+					}),
 				),
 				AFTER,
 			]);
@@ -1046,7 +1059,12 @@ describe("modules extension", () => {
 				call("plan_modules", PLAN),
 				call("start_module", { id: "M1" }),
 				batch(
-					fauxToolCall("finish_module", { id: "M1", status: "completed", summary: "x" }),
+					fauxToolCall("finish_module", {
+						id: "M1",
+						status: "completed",
+						summary: "x",
+						validation: checked("Know the current greeting"),
+					}),
 					fauxToolCall("start_module", { id: "M2" }),
 				),
 				AFTER,
@@ -1121,7 +1139,12 @@ describe("modules extension", () => {
 				call("start_module", { id: "M1" }),
 				batch(
 					fauxToolCall("write", { path: "early.txt", content: "x" }),
-					fauxToolCall("finish_module", { id: "M1", status: "completed", summary: "x" }),
+					fauxToolCall("finish_module", {
+						id: "M1",
+						status: "completed",
+						summary: "x",
+						validation: checked("Know the current greeting"),
+					}),
 				),
 				AFTER,
 			]);
@@ -1237,7 +1260,7 @@ describe("modules extension", () => {
 
 		it("gives the store the knobs' tree limits (nodes = maxNodes, depth = 2 × maxDepth)", () => {
 			const { extension } = recorder({ knobs: { maxDepth: 1, maxNodes: 4 } });
-			const modules = ["M1", "M2", "M3"].map((id) => ({ id, title: id, purpose: id, instructions: id }));
+			const modules = ["M1", "M2", "M3"].map(fixtureModule);
 			const leaf = (id: string) => ({ goal: id, moduleId: id });
 			// depth 2 (twice maxDepth) is allowed
 			expect(() =>
@@ -1264,19 +1287,14 @@ describe("modules extension", () => {
 
 		it("passes the limits to a goal repair's rebuilt subtree", async () => {
 			const { events, extension } = recorder({ knobs: { maxNodes: 3 } });
-			extension.store.plan(
-				["M1", "M2"].map((id) => ({ id, title: id, purpose: id, instructions: id })),
-				"initial",
-				"agent",
-				{
-					id: "root",
-					goal: "Build app",
-					children: [
-						{ id: "M1", goal: "Storage", moduleId: "M1" },
-						{ id: "M2", goal: "Help", moduleId: "M2" },
-					],
-				},
-			);
+			extension.store.plan(["M1", "M2"].map(fixtureModule), "initial", "agent", {
+				id: "root",
+				goal: "Build app",
+				children: [
+					{ id: "M1", goal: "Storage", moduleId: "M1" },
+					{ id: "M2", goal: "Help", moduleId: "M2" },
+				],
+			});
 			ctx = await createFauxSession(extension.factory, [fauxAssistantMessage(fauxText("Ready."))], {
 				planDecisions: [{ splittable: true, children: [spec("Read"), spec("Write"), spec("Index")] }],
 			});
@@ -1513,7 +1531,7 @@ describe("modules extension", () => {
 				registerTool: (tool: Tool) => tools.set(tool.name, tool),
 				on: (name: string, handler: (event: unknown) => unknown) => handlers.set(name, handler),
 			} as unknown as ExtensionAPI);
-			stopping.store.plan([{ id: "M1", title: "M1", purpose: "M1", instructions: "M1" }], "plan", "agent");
+			stopping.store.plan([fixtureModule("M1")], "plan", "agent");
 			let aborts = 0;
 			const toolContext = { abort: () => aborts++ };
 			await expect(
@@ -1544,6 +1562,411 @@ describe("modules extension", () => {
 				resultPreview: HALTED_REASON,
 			});
 			expect(state.actions.w1?.endedAt).toEqual(expect.any(Number));
+		});
+	});
+	describe("done-when criteria and evidence (protocol 2.2)", () => {
+		/** An extension whose trace is collected, with a host that always continues. */
+		function recorder(options?: ModulesExtensionOptions, host: Partial<ModulesHost> = {}) {
+			const events: TraceEvent[] = [];
+			const extension = createModulesExtension(
+				{
+					emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
+					boundary: async () => ({ action: "continue" }),
+					...host,
+				},
+				options,
+			);
+			return { events, extension };
+		}
+
+		function results(session: FauxSession["session"], tool: string) {
+			return session.messages.flatMap((m) => (m.role === "toolResult" && m.toolName === tool ? [m] : []));
+		}
+
+		const textOf = (result: { content: unknown } | undefined) =>
+			((result?.content ?? []) as { type: string; text?: string }[]).map((block) => block.text ?? "").join("\n");
+
+		const toolErrors = (events: TraceEvent[]) => events.flatMap((e) => (e.type === "module_tool_error" ? [e] : []));
+
+		it("finish_module rejects a completed module whose criterion lacks evidence, naming it", async () => {
+			const boundaries: string[] = [];
+			const { events, extension } = recorder(undefined, {
+				checkpoint: async (request) => {
+					boundaries.push(`${request.boundary}:${request.attemptId ?? ""}`);
+					return undefined;
+				},
+			});
+			ctx = await createFauxSession(extension.factory, [
+				call("plan_modules", PLAN),
+				call("start_module", { id: "M1" }),
+				call("finish_module", {
+					id: "M1",
+					status: "completed",
+					summary: "Read it.",
+					validation: checked("Know the current greeting"),
+				}),
+				call("start_module", { id: "M2" }),
+				call("write", { path: "hello.txt", content: "hi" }),
+				call("finish_module", {
+					id: "M2",
+					status: "completed",
+					summary: "Wrote it.",
+					validation: [{ criterion: "hello.txt exists", met: true, evidence: "Done" }],
+				}),
+				// the attempt is still running, so the corrected finish goes through
+				call("finish_module", {
+					id: "M2",
+					status: "completed",
+					summary: "Wrote it.",
+					validation: [{ criterion: "hello.txt exists", met: true, evidence: "cat hello.txt printed hi" }],
+				}),
+				fauxAssistantMessage(fauxText("Done.")),
+			]);
+			await ctx.session.prompt("Change the greeting.");
+
+			const finishes = results(ctx.session, "finish_module");
+			expect(finishes.map((m) => m.isError)).toEqual([false, true, false]);
+			expect(textOf(finishes[1])).toBe(
+				'finish_module for M2 needs one result with evidence per done-when criterion. No evidence: "hello.txt exists". Give each as { criterion, met, evidence }, where evidence is the command you ran and what it printed, or what you checked.',
+			);
+			expect(toolErrors(events)).toEqual([
+				{
+					type: "module_tool_error",
+					tool: "finish_module",
+					toolCallId: finishes[1]?.toolCallId,
+					moduleId: "M2",
+					attemptId: "M2.1",
+					code: "missing_evidence",
+					message: textOf(finishes[1]),
+					seq: expect.any(Number),
+					t: expect.any(Number),
+				},
+			]);
+			// rejected before the checkpoint and the end: one after_finish checkpoint per accepted finish, and M2.1
+			// ended once, by the corrected finish, with no warnings
+			expect(boundaries.filter((b) => b.startsWith("after_finish"))).toEqual([
+				"after_finish:M1.1",
+				"after_finish:M2.1",
+			]);
+			const ended = events.filter((e) => e.type === "attempt_ended" && e.attemptId === "M2.1");
+			expect(ended).toHaveLength(1);
+			expect(ended[0]).not.toHaveProperty("protocolWarnings");
+			const state = reduceTrace(events);
+			expect(state.attemptOrder).toEqual(["M1.1", "M2.1"]);
+			expect(state.modules.M2?.status).toBe("completed");
+		});
+
+		it("after finishRejectLimit rejections the finish is accepted with a warning", async () => {
+			const { events, extension } = recorder({ knobs: { finishRejectLimit: 1 } });
+			const bare = call("finish_module", { id: "M1", status: "completed", summary: "Read it." });
+			ctx = await createFauxSession(extension.factory, [
+				call("plan_modules", PLAN),
+				call("start_module", { id: "M1" }),
+				bare,
+				bare,
+				fauxAssistantMessage(fauxText("Stopping.")),
+			]);
+			await ctx.session.prompt("Change the greeting.");
+
+			const finishes = results(ctx.session, "finish_module");
+			expect(finishes.map((m) => m.isError)).toEqual([true, false]);
+			expect(textOf(finishes[0])).toContain('Missing: "Know the current greeting".');
+			expect(toolErrors(events).map((e) => e.code)).toEqual(["missing_evidence"]);
+			const warnings = ['Finished without a result for "Know the current greeting" after 1 rejected finish'];
+			expect(events.find((e) => e.type === "attempt_ended")).toMatchObject({
+				attemptId: "M1.1",
+				status: "completed",
+				protocolWarnings: warnings,
+			});
+			expect(reduceTrace(events).attempts["M1.1"]?.protocolWarnings).toEqual(warnings);
+		});
+
+		it("finishRejectLimit 0 accepts at once and records the warning", async () => {
+			const { events, extension } = recorder({ knobs: { finishRejectLimit: 0 } });
+			ctx = await createFauxSession(extension.factory, [
+				call("plan_modules", PLAN),
+				call("start_module", { id: "M1" }),
+				call("finish_module", {
+					id: "M1",
+					status: "completed",
+					summary: "Read it.",
+					validation: [{ criterion: "Know the current greeting", met: true, evidence: " n/a " }],
+				}),
+				fauxAssistantMessage(fauxText("Stopping.")),
+			]);
+			await ctx.session.prompt("Change the greeting.");
+			expect(toolErrors(events)).toEqual([]);
+			expect(events.find((e) => e.type === "attempt_ended")).toMatchObject({
+				protocolWarnings: ['Finished without evidence for "Know the current greeting"'],
+			});
+		});
+
+		it("a failed module may leave criteria unreported, but a result it gives needs evidence", async () => {
+			const { events, extension } = recorder();
+			ctx = await createFauxSession(extension.factory, [
+				call("plan_modules", PLAN),
+				call("start_module", { id: "M1" }),
+				call("finish_module", {
+					id: "M1",
+					status: "failed",
+					summary: "Could not read greet.txt.",
+					validation: [{ criterion: "Know the current greeting", met: false, evidence: "-" }],
+				}),
+				call("finish_module", { id: "M1", status: "failed", summary: "Could not read greet.txt." }),
+				fauxAssistantMessage(fauxText("Stopping.")),
+			]);
+			await ctx.session.prompt("Change the greeting.");
+
+			const finishes = results(ctx.session, "finish_module");
+			expect(finishes.map((m) => m.isError)).toEqual([true, false]);
+			expect(textOf(finishes[0])).toContain(
+				'finish_module for M1 needs evidence for each result it reports (a failed module may leave criteria unreported). No evidence: "Know the current greeting".',
+			);
+			expect(events.find((e) => e.type === "attempt_ended")).toMatchObject({ attemptId: "M1.1", status: "failed" });
+			expect(events.find((e) => e.type === "attempt_ended")).not.toHaveProperty("protocolWarnings");
+		});
+
+		it("a criterion edited mid-module is checked against the latest version", async () => {
+			const { events, extension } = recorder();
+			const reported = (...criteria: string[]) => ({
+				id: "M1",
+				status: "completed",
+				summary: "Read it.",
+				validation: criteria.flatMap(checked),
+			});
+			ctx = await createFauxSession(extension.factory, [
+				call("plan_modules", PLAN),
+				call("start_module", { id: "M1" }),
+				// the overseer adds a criterion while M1 runs (the server's Run.edit applies edits to the store)
+				() => {
+					extension.store.applyEdits([
+						{ moduleId: "M1", changes: { validation: ["Know the current greeting", "Know who reads it"] } },
+					]);
+					return call("finish_module", reported("Know the current greeting"));
+				},
+				call("finish_module", reported("Know the current greeting", "Know who reads it")),
+				fauxAssistantMessage(fauxText("Stopping.")),
+			]);
+			await ctx.session.prompt("Change the greeting.");
+
+			const finishes = results(ctx.session, "finish_module");
+			expect(finishes.map((m) => m.isError)).toEqual([true, false]);
+			expect(textOf(finishes[0])).toContain('Missing: "Know who reads it".');
+			// the attempt started on version 1; the check used version 2
+			const state = reduceTrace(events);
+			expect(state.attempts["M1.1"]).toMatchObject({ moduleVersion: 1, status: "completed" });
+			expect(state.modules.M1?.latest.version).toBe(2);
+		});
+
+		it("records every rejected start_module and finish_module call with its code", async () => {
+			const { events, extension } = recorder();
+			const finish = (id: string) => call("finish_module", { id, status: "completed", summary: "x" });
+			ctx = await createFauxSession(extension.factory, [
+				call("plan_modules", PLAN),
+				finish("M1"),
+				call("start_module", { id: "M9" }),
+				call("start_module", { id: "M1" }),
+				call("start_module", { id: "M2" }),
+				finish("M2"),
+				fauxAssistantMessage(fauxText("Stopping.")),
+			]);
+			await ctx.session.prompt("Change the greeting.");
+
+			expect(
+				toolErrors(events).map(({ tool, moduleId, attemptId, code, message }) => [
+					tool,
+					moduleId,
+					attemptId,
+					code,
+					message,
+				]),
+			).toEqual([
+				["finish_module", "M1", undefined, "no_active_module", "No module is active. Call start_module first."],
+				["start_module", "M9", undefined, "unknown_module", 'Unknown module "M9". Known modules: M1, M2.'],
+				[
+					"start_module",
+					"M2",
+					"M1.1",
+					"module_active",
+					"Module M1 is still active. Call finish_module for it before starting M2.",
+				],
+				["finish_module", "M2", "M1.1", "wrong_module", "The active module is M1, not M2."],
+			]);
+			// each error names the call the agent made
+			const ids = [...results(ctx.session, "finish_module"), ...results(ctx.session, "start_module")]
+				.filter((m) => m.isError)
+				.map((m) => m.toolCallId)
+				.sort();
+			expect(
+				toolErrors(events)
+					.map((e) => e.toolCallId)
+					.sort(),
+			).toEqual(ids);
+		});
+
+		it("asks a planner leaf without criteria again, and records a plan that still has none as missing_criteria", async () => {
+			const { events, extension } = recorder();
+			const prompts: string[] = [];
+			ctx = await createFauxSession(
+				extension.factory,
+				[call("plan_modules", { goal: "Build app", rationale: "Plan first" }), fauxAssistantMessage(fauxText("No."))],
+				// the root's output is auto-text ("Fulfill the user's request"), not a criterion
+				{ planDecisions: [{ splittable: false }, { splittable: false, validation: ["TBD"] }], planPrompts: prompts },
+			);
+			await ctx.session.prompt("Build app");
+
+			const reason = 'Leaf "Build app" (root) has no done-when criteria; return {"splittable":false,"validation":[…]}.';
+			expect(prompts[1]).toContain(`Your previous answer was rejected: ${reason}`);
+			expect(events.filter((e) => e.type === "planning_step")).toMatchObject([
+				{ path: "root", outcome: "invalid", error: reason },
+				{ path: "root", outcome: "invalid", error: reason },
+			]);
+			const message = `Planning "Build app" (root) failed after 2 answers: ${reason}`;
+			expect(textOf(results(ctx.session, "plan_modules")[0])).toBe(message);
+			expect(toolErrors(events)).toMatchObject([{ tool: "plan_modules", code: "missing_criteria", message }]);
+			expect(reduceTrace(events).plans).toEqual([]);
+		});
+
+		it("a planner leaf's criteria become the module's, placeholders removed; the prompt asks for them", async () => {
+			const { events, extension } = recorder();
+			const prompts: string[] = [];
+			ctx = await createFauxSession(
+				extension.factory,
+				[call("plan_modules", { goal: "Build app", rationale: "Plan first" }), fauxAssistantMessage(fauxText("Ok."))],
+				{
+					planDecisions: [{ splittable: false, validation: ["Verify Build app", "npm test passes"] }],
+					planPrompts: prompts,
+				},
+			);
+			await ctx.session.prompt("Build app");
+			expect(prompts[0]).toContain('If unsplittable, return {"splittable":false,"validation":["…"]}');
+			expect(reduceTrace(events).modules.M1?.latest.validation).toEqual(["npm test passes"]);
+		});
+
+		it("the store rejects a module without criteria unless it carries over the ones it has", () => {
+			const { extension } = recorder();
+			const { store } = extension;
+			expect(() => store.plan([{ ...fixtureModule("M1"), validation: ["TBD", " "] }], "plan", "agent")).toThrow(
+				new MissingCriteriaError('Module M1 ("M1") has no done-when criteria.'),
+			);
+			expect(store.planVersion).toBe(0);
+			store.plan([fixtureModule("M1")], "plan", "agent");
+			// the overseer clears M1's criteria; a later plan that carries them over unchanged is accepted
+			store.applyEdits([{ moduleId: "M1", changes: { validation: [] } }]);
+			expect(() =>
+				store.plan([{ ...fixtureModule("M1"), validation: [] }, fixtureModule("M2")], "more", "user"),
+			).not.toThrow();
+			expect(() =>
+				store.plan(
+					[
+						{ ...fixtureModule("M1"), validation: [] },
+						{ ...fixtureModule("M3"), validation: [] },
+					],
+					"x",
+					"user",
+				),
+			).toThrow('Module M3 ("M3") has no done-when criteria.');
+		});
+
+		it("a goal edit that stays one module takes its real outputs as criteria, else the planner's", async () => {
+			const { extension } = recorder();
+			extension.store.plan(["M1", "M2"].map(fixtureModule), "initial", "agent", {
+				id: "root",
+				goal: "Build app",
+				children: [
+					{ id: "M1", goal: "Storage", moduleId: "M1" },
+					{ id: "M2", goal: "Help", moduleId: "M2" },
+				],
+			});
+			ctx = await createFauxSession(extension.factory, [fauxAssistantMessage(fauxText("Ready."))], {
+				planDecisions: [
+					{ splittable: false, validation: ["TBD", "help prints the usage line"] },
+					{ splittable: false, validation: ["help prints the usage line"] },
+				],
+			});
+			await ctx.session.prompt("Build app");
+			const edit = { planVersion: 1, nodeId: "M2", goal: "Show help", description: "Usage", input: [] };
+			// the edited goal's only output is a placeholder: the planner's criteria, placeholders removed
+			await extension.reviseGoal({ ...edit, output: ["TBD"] });
+			expect(extension.store.latest("M2")?.validation).toEqual(["help prints the usage line"]);
+			// a real output wins
+			await extension.reviseGoal({ ...edit, planVersion: 2, output: ["help.txt"] });
+			expect(extension.store.latest("M2")?.validation).toEqual(["help.txt"]);
+		});
+
+		it("a goal edit with a real output needs no criteria from the planner; one with neither fails at the leaf", async () => {
+			const { events, extension } = recorder({ knobs: { planNodeRetries: 0 } });
+			extension.store.plan(["M1", "M2"].map(fixtureModule), "initial", "agent", {
+				id: "root",
+				goal: "Build app",
+				children: [
+					{ id: "M1", goal: "Storage", moduleId: "M1" },
+					{ id: "M2", goal: "Help", moduleId: "M2" },
+				],
+			});
+			ctx = await createFauxSession(extension.factory, [fauxAssistantMessage(fauxText("Ready."))], {
+				// the planner leaves both rebuilt goals without criteria
+				planDecisions: [{ splittable: false }, { splittable: false }],
+			});
+			await ctx.session.prompt("Build app");
+			const edit = { planVersion: 1, nodeId: "M2", goal: "Show help", description: "Usage", input: [] };
+			// the edited goal's real output becomes its criterion, so the planner is not asked for one
+			await extension.reviseGoal({ ...edit, output: ["help.txt"] });
+			expect(extension.store.latest("M2")?.validation).toEqual(["help.txt"]);
+			// no output and no criterion: the rebuilt leaf is rejected (retries 0), and the plan stays as it was
+			await expect(extension.reviseGoal({ ...edit, planVersion: 2, goal: "Show usage", output: [] })).rejects.toThrow(
+				'Planning "Show usage" (root) failed after 1 answer: Leaf "Show usage" (root) has no done-when criteria',
+			);
+			expect(extension.store.planVersion).toBe(2);
+			// a goal repair is not a module tool call
+			expect(toolErrors(events)).toEqual([]);
+		});
+
+		it("records no module_tool_error for a plan_modules call whose planning was aborted", async () => {
+			const { events, extension } = recorder();
+			let enter!: () => void;
+			const entered = new Promise<void>((resolve) => {
+				enter = resolve;
+			});
+			ctx = await createFauxSession(
+				extension.factory,
+				[call("plan_modules", { goal: "Build app", rationale: "Plan first" }), fauxAssistantMessage(fauxText("Ok."))],
+				{
+					planDecisions: [
+						(_prompt, signal) =>
+							new Promise<never>((_resolve, reject) => {
+								enter();
+								signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+							}),
+					],
+				},
+			);
+			const prompt = ctx.session.prompt("Build app").catch(() => undefined);
+			await entered;
+			await ctx.session.abort();
+			await prompt;
+			expect(events.filter((e) => e.type === "planning_ended")).toMatchObject([{ status: "aborted" }]);
+			expect(toolErrors(events)).toEqual([]);
+		});
+
+		it("knobs requireCriteria and requireEvidence false restore the 2.1 behaviour", async () => {
+			const { events, extension } = recorder({ knobs: { requireCriteria: false, requireEvidence: false } });
+			ctx = await createFauxSession(
+				extension.factory,
+				[
+					call("plan_modules", { goal: "Build app", rationale: "Plan first" }),
+					call("start_module", { id: "M1" }),
+					call("finish_module", { id: "M1", status: "completed", summary: "Built." }),
+					fauxAssistantMessage(fauxText("Done.")),
+				],
+				{ planDecisions: [{ splittable: false }] },
+			);
+			await ctx.session.prompt("Build app");
+			const state = reduceTrace(events);
+			// the old fallback: the root's output
+			expect(state.modules.M1?.latest.validation).toEqual(["Fulfill the user's request"]);
+			expect(state.modules.M1?.status).toBe("completed");
+			expect(toolErrors(events)).toEqual([]);
 		});
 	});
 });
