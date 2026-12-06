@@ -283,7 +283,10 @@ function policy(variant: string | undefined): FauxResponseFactory {
 		const say = (text?: string) => [ack, text].filter(Boolean).join("\n\n") || undefined;
 		const halfUp = !misled || HALF_UP.test(overseer);
 
-		const planned = calls.some((c) => c.name === "plan_modules" && succeeded(c));
+		// The plan stands even when the overseer held the run after it and stopped or revised it there (the
+		// tool then returns PAUSED): after a goal change the server's prompt says the repaired plan is
+		// authoritative and names the module to start. Planning again would replace the overseer's change.
+		const planned = calls.some((c) => c.name === "plan_modules" && c.result !== undefined && !c.isError);
 		if (!planned) {
 			const n = calls.length;
 			if (n === 0)

@@ -567,7 +567,7 @@ describe("scripted demo agent", () => {
 	const python = join(repo, "tasks", ".venv", "bin");
 	const hasPython = existsSync(join(python, "pytest"));
 
-	async function demoRun(variant: string | undefined, name: string) {
+	async function demoRun(variant: string | undefined, name: string, options: { pauseAfterPlan?: boolean } = {}) {
 		if (!process.env.PATH?.startsWith(python)) process.env.PATH = `${python}:${process.env.PATH}`;
 		const root = mkdtempSync(join(tmpdir(), "vcm-demo-"));
 		cleanups.push(() => rmSync(root, { recursive: true, force: true }));
@@ -578,10 +578,44 @@ describe("scripted demo agent", () => {
 			task,
 			variant: task.variants.find((v) => v.id === variant),
 			createSession: demoSessionFactory(1_000_000),
+			...options,
 		});
 		cleanups.push(() => run.dispose());
 		return run;
 	}
+
+	it("keeps a goal change made at the hold after the plan: it starts M1 instead of planning again", async () => {
+		const run = await demoRun(undefined, "demo-goal", { pauseAfterPlan: true });
+		run.start();
+		await waitFor(run.trace.events, run, (e) => e.type === "boundary_paused" && e.boundary === "after_plan");
+		const afterPlan = run.gate.current?.boundaryId;
+		const node = run.store.currentPlan?.tree?.children.find((child) => child.moduleId === "M2");
+		expect(node).toBeDefined();
+		const description = `${node?.description} Also reject an expired code with a clear error.`;
+		await run.handle({
+			type: "edit_goal",
+			runId: run.runId,
+			edit: {
+				planVersion: 1,
+				nodeId: node?.id ?? "M2",
+				goal: node?.goal ?? "",
+				description,
+				input: node?.input ?? [],
+				output: node?.output ?? [],
+			},
+		});
+		// the next hold is the repaired plan's review before the first module, not a second plan's hold
+		await waitFor(run.trace.events, run, (e) => e.type === "boundary_paused" && e.boundaryId !== afterPlan);
+		const state = reduceTrace(run.trace.events);
+		expect(run.gate.current).toMatchObject({ boundary: "before_start", moduleId: "M1" });
+		expect(state.plans.map((plan) => plan.author)).toEqual(["agent", "user"]);
+		expect(run.trace.events.filter((e) => e.type === "planning_started").map((e) => e.kind)).toEqual([
+			"plan",
+			"repair",
+		]);
+		expect(state.plans.at(-1)?.tree?.children.find((child) => child.moduleId === "M2")?.description).toBe(description);
+		await run.stop();
+	});
 
 	it.skipIf(!hasPython)("plants an unverified M3 with misleading-doc, and a redo with guidance fixes it", async () => {
 		const run = await demoRun("misleading-doc", "demo-misled");
