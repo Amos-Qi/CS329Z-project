@@ -214,7 +214,9 @@ export class RunManager implements RunBackend {
 			variant,
 			createSession,
 			pauseAfterPlan: pauseAfterPlan ?? this.config.pauseAfterPlan,
-			gateEdits: this.config.gateEdits,
+			// VCM_GATE, VCM_PLAN_* and VCM_PREPLAN_* (config.ts); run_started records them
+			knobs: this.config.knobs,
+			settings: { agent, thinking: agent === "model" ? this.config.thinkingLevel : undefined },
 		});
 		this.creating.add(creating);
 		let run: Run;

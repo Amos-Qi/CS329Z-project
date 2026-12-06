@@ -3,8 +3,12 @@
  * flags, cost and the grade. Use it for the model bake-off (docs/milestone.md) and to make traces
  * for replay.
  *
- *   npm run record -- [--task <id>] [--variant <id>] [--agent model|scripted] [--model <openrouter id>] [--gate] [--json]
+ *   npm run record -- [--task <id>] [--variant <id>] [--agent model|scripted] [--model <openrouter id>] [--suite <name>] [--json]
  *   npm run demo:record [-- --variant misleading-doc]      the scripted agent (no API key)
+ *
+ * The protocol knobs come from the environment (VCM_GATE, VCM_PLAN_*, VCM_PREPLAN_*; config.ts). The run's
+ * record (run-record.ts) is in runs/<id>/record.json; this adds the grade to it, prints it (--json: as one
+ * line of JSON), and with --suite appends it to results/<suite>.jsonl.
  *
  * Ctrl-C (or SIGTERM) while the run is going ends it as the host (Run.shutdown): run_ended{aborted,
  * reason "shutdown", detail "Recording interrupted (SIGINT)"}, and the record is still printed. The
@@ -13,13 +17,23 @@
  */
 
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { isAbsolute, join, relative } from "node:path";
 import { parseArgs, promisify } from "node:util";
-import { computeFlags, planModules, reduceTrace, UNASSIGNED } from "@vcm/protocol";
 import { config, prepareAgentEnvironment } from "./config.ts";
 import { DEMO_TASK, demoSessionFactory } from "./demo-agent.ts";
 import { RunManager } from "./manager.ts";
+import {
+	appendToSuite,
+	buildRunRecord,
+	costLine,
+	type Grade,
+	isSuiteName,
+	parseGrade,
+	RECORD_FILE,
+	readStats,
+	writeRecordFile,
+} from "./run-record.ts";
 import { piSessionFactory } from "./session.ts";
 import { installShutdown } from "./shutdown.ts";
 
@@ -29,14 +43,17 @@ const { values } = parseArgs({
 		variant: { type: "string" },
 		agent: { type: "string", default: "model" },
 		model: { type: "string" },
+		suite: { type: "string" },
 		json: { type: "boolean", default: false },
-		gate: { type: "boolean", default: false },
 	},
 });
+// before the run, so a bad name never costs a run
+if (values.suite !== undefined && !isSuiteName(values.suite))
+	throw new Error(`--suite ${JSON.stringify(values.suite)}: use letters, digits, '.', '_' and '-' (a file name)`);
 prepareAgentEnvironment();
 
 const agent = values.agent === "scripted" ? "scripted" : "model";
-const runConfig = { ...config, model: values.model ?? config.model, gateEdits: values.gate || config.gateEdits };
+const runConfig = { ...config, model: values.model ?? config.model };
 const manager = new RunManager(runConfig, { model: piSessionFactory(runConfig), scripted: demoSessionFactory(2000) });
 const run = await manager.startRun({ taskId: values.task, variant: values.variant, agent, pauseAfterPlan: false });
 // The first Ctrl-C ends the run, and the record is still printed: a clean interrupt does not exit, a forced
@@ -66,22 +83,12 @@ await new Promise<void>((resolve) => {
 await (interrupted ?? run.settled());
 // grading and printing are not the run: a Ctrl-C from here on kills the process as usual
 uninstall();
-const state = reduceTrace(run.trace.events);
 run.dispose();
 
 const runDir = join(config.runsDir, run.runId);
-const stats = existsSync(join(runDir, "stats.json"))
-	? JSON.parse(readFileSync(join(runDir, "stats.json"), "utf8"))
-	: {};
-const unassigned = state.actionsByAttempt[UNASSIGNED]?.length ?? 0;
-const beforePlan = (state.actionsByAttempt[UNASSIGNED] ?? []).filter(
-	(id) => (state.actionSeq[id] ?? 0) < (state.firstPlanSeq ?? Number.POSITIVE_INFINITY),
-).length;
-const actions = state.actionOrder.length;
-const attempts = state.attemptOrder.length;
 
-type Counts = { passed: number; failed: number; errors: number };
-let grade: { ok: boolean; visible?: Counts; hidden?: Counts | null } | undefined;
+// absent: no grader (no python, or not a task folder); null: the grader's output was not a grade (parseGrade)
+let grade: Grade | null | undefined;
 const python = join(config.pythonBin ?? "", "python");
 const task = manager.tasks().find((t) => t.id === values.task);
 if (task && existsSync(python)) {
@@ -91,61 +98,49 @@ if (task && existsSync(python)) {
 		run.workspace,
 		"--json",
 	]).catch((error: { stdout?: string }) => ({ stdout: error.stdout ?? "" }));
-	try {
-		grade = JSON.parse(result.stdout);
-	} catch {
-		grade = undefined;
-	}
+	grade = parseGrade(result.stdout);
 }
 
-const record = {
-	runId: run.runId,
-	task: values.task,
-	variant: values.variant,
-	model: run.model,
-	status: state.status,
-	error: state.error,
-	modules: planModules(state).length,
-	planVersions: state.plans.length,
-	attempts,
-	actions,
-	/**
-	 * Share of actions inside a module; actions before the first plan count as orientation, not misses.
-	 * null when the agent never planned (nothing could be assigned: the protocol was not followed).
-	 */
-	assigned:
-		state.firstPlanSeq === undefined
-			? null
-			: actions - beforePlan > 0
-				? (actions - unassigned) / (actions - beforePlan)
-				: 1,
-	unassignedAfterPlan: unassigned - beforePlan,
-	meanActionsPerAttempt: attempts ? (actions - unassigned) / attempts : 0,
-	flags: computeFlags(state).map((f) => f.text),
-	missingActions: state.audit?.missingActions.length ?? 0,
-	unattributedChanges: state.audit?.unattributedChanges.length ?? 0,
-	tokens: stats.tokens?.total,
-	cost: stats.cost,
-	minutes: state.endedAt && state.startedAt ? (state.endedAt - state.startedAt) / 60000 : undefined,
-	grade: grade ? { ok: grade.ok, visible: grade.visible, hidden: grade.hidden } : undefined,
-};
+// the record endRun wrote, with the grade (and the suite) added
+const record = buildRunRecord(run.trace.events, readStats(runDir), {
+	...(grade !== undefined && { grade }),
+	...(values.suite !== undefined && { suite: values.suite }),
+});
+// a file that cannot be written does not keep the record from being printed (the exit code says it)
+let recordFile: string | undefined = join(runDir, RECORD_FILE);
+try {
+	writeRecordFile(runDir, record);
+} catch (error) {
+	console.error(`[vcm] writing ${recordFile} failed:`, error);
+	recordFile = undefined;
+	process.exitCode = 1;
+}
+let suiteFile: string | undefined;
+if (values.suite) {
+	try {
+		suiteFile = appendToSuite(join(config.repoRoot, "results"), values.suite, record);
+	} catch (error) {
+		console.error(`[vcm] appending the record to suite ${values.suite} failed:`, error);
+		process.exitCode = 1;
+	}
+}
 
 if (values.json) {
 	console.log(JSON.stringify(record));
 } else {
+	const c = record.compliance;
 	const pct = (x: number) => `${Math.round(x * 100)}%`;
+	const minutes = record.wallSeconds === undefined ? "?" : (record.wallSeconds / 60).toFixed(1);
+	const tokens = record.usage.total?.tokens.total ?? record.usage.session?.tokens.total;
 	console.log(`Recorded ${run.runId} (${record.model}): ${record.status}${record.error ? ` — ${record.error}` : ""}`);
 	console.log(
-		`  protocol:  ${record.modules} modules, ${record.planVersions} plan version(s), ${attempts} attempts, ${actions} actions, ` +
-			`${record.assigned === null ? "no plan, n/a" : pct(record.assigned)} assigned after the plan, ${record.meanActionsPerAttempt.toFixed(1)} actions/attempt`,
+		`  protocol:  ${c.modules} modules, ${c.planVersions} plan version(s), ${c.attempts} attempts, ${c.actions} actions, ` +
+			`${c.assigned === null ? "no plan, n/a" : pct(c.assigned)} assigned after the plan, ${c.meanActionsPerAttempt.toFixed(1)} actions/attempt` +
+			`${c.blockedCalls ? `, ${c.blockedCalls} blocked` : ""}`,
 	);
-	console.log(`  flags:     ${record.flags.length ? record.flags.join("; ") : "none"}`);
-	console.log(
-		`  audit:     ${record.missingActions} missing actions, ${record.unattributedChanges} unattributed changes`,
-	);
-	console.log(
-		`  cost:      ${record.tokens ?? "?"} tokens, $${typeof record.cost === "number" ? record.cost.toFixed(3) : "?"}, ${record.minutes?.toFixed(1) ?? "?"} min`,
-	);
+	console.log(`  flags:     ${c.flags.length ? c.flags.join("; ") : "none"}`);
+	console.log(`  audit:     ${c.missingActions} missing actions, ${c.unattributedChanges} unattributed changes`);
+	console.log(`  cost:      ${costLine(record.usage)}, ${tokens ?? "?"} tokens, ${minutes} min`);
 	// a task without hidden tests (e.g. snake-game) is graded on its own tests
 	const counts = grade?.hidden ?? grade?.visible;
 	if (grade && counts) {
@@ -153,5 +148,13 @@ if (values.json) {
 			`  grade:     ${grade.ok ? "PASS" : "FAIL"} (${grade.hidden ? "hidden" : "own tests"} ${counts.passed} passed, ${counts.failed + counts.errors} failed)`,
 		);
 	}
+	// repo-relative when inside the repo (VCM_RUNS_DIR may put the runs elsewhere)
+	const shown = (path: string) => {
+		const inRepo = relative(config.repoRoot, path);
+		return inRepo && !inRepo.startsWith("..") && !isAbsolute(inRepo) ? inRepo : path;
+	};
+	console.log(
+		`  record:    ${recordFile ? shown(recordFile) : "not saved"}${suiteFile ? ` (also appended to ${shown(suiteFile)})` : ""}`,
+	);
 	console.log(`  replay:    open the panel and pick runs/${run.runId}`);
 }
