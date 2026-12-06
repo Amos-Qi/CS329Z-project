@@ -11,8 +11,9 @@
  * the first key that exists (else a fallback: the selected station / the card title / the log
  * list), then ensureVisible(). This keeps the mockup's focus-return rules. DOM contract the
  * components keep: stations are `.st` with `data-k="st-<id>"`, log rows are `.lr` holding a
- * `.lrb` with `data-k="lr-<rowId>"`, the card title is `#cardT`, the log list `#logList`, the
- * evidence column `#evCol`, editors `.ed`/`.redo`, popovers `.pop` inside `#now`.
+ * `.lrb` with `data-k="lr-<rowId>"` (an end-summary row with nothing to expand is a `div.lrb.lrs`
+ * with no `data-k`: never toggled, current or focused), the card title is `#cardT`, the log list
+ * `#logList`, the evidence column `#evCol`, editors `.ed`/`.redo`, popovers `.pop` inside `#now`.
  */
 
 import type { GoalEdit, ModuleId } from "@vcm/protocol";

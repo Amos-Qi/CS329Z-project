@@ -2507,6 +2507,12 @@ button.frow[aria-disabled="true"]:hover {
 .lrb:hover {
 	background: var(--muted);
 }
+/* an end-summary row with nothing to expand is no control (div.lrb.lrs): the row's grid and cells, but
+   no answer to the pointer (no hover fill, nor a skin's hover drift) */
+.lrb.lrs:hover {
+	background: none;
+	translate: none;
+}
 /* the list clips overflow, so the ring is drawn inside the row */
 .lrb:focus-visible {
 	outline-offset: -2px;

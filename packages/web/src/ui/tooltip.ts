@@ -176,7 +176,10 @@ export function installTooltips(): () => void {
 		const el = target?.closest ? target.closest("[data-tip]") : null;
 		if (el) {
 			clearTimeout(hideTimer);
-			if (el !== tipEl) showTip(el, "hover");
+			// a part inside the hovered trigger that shows the same tip (an end-summary row's flag mark,
+			// there for keyboard focus) keeps the tip where it is
+			const same = tipSrc === "hover" && !!tipEl?.contains(el) && el.getAttribute("data-tip") === tipText;
+			if (el !== tipEl && !same) showTip(el, "hover");
 		} else if (tipEl && tipSrc === "hover") {
 			clearTimeout(hideTimer);
 			hideTimer = window.setTimeout(() => {
