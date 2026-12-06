@@ -7,7 +7,8 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./cli": "./src/cli.ts",
-		"./testing": "./src/testing.ts"
+		"./testing": "./src/testing.ts",
+		"./*": "./src/*.ts"
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit -p ."

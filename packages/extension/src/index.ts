@@ -22,6 +22,7 @@ import {
 import { Type } from "typebox";
 import { captureArgs, contentText, fileChangesFor, parseTestRun, preview, stripAnsi } from "./capture.ts";
 import { goalEditIsUnchanged, repairGoalPlan } from "./goal-repair.ts";
+import { fillHaltedResults, HALTED_REASON, labelHaltedMessage, MODULE_TOOLS, PAUSED_TEXT } from "./halt.ts";
 import type { BoundaryDecision, ModulesExtensionOptions, ModulesHost } from "./host.ts";
 import { buildLivePlan } from "./live-plan.ts";
 import type { PlanNodeDecision } from "./plan-tree.ts";
@@ -30,6 +31,7 @@ import { formatModule, ModuleStore, type PlannedGoalInput } from "./store.ts";
 
 export { captureArgs, contentText, preview, stripAnsi } from "./capture.ts";
 export { goalEditIsUnchanged } from "./goal-repair.ts";
+export { MODULE_TOOLS } from "./halt.ts";
 export type {
 	BoundaryDecision,
 	BoundaryRequest,
@@ -50,7 +52,6 @@ export {
 export { MODULE_PROTOCOL } from "./prompt.ts";
 export { formatModule, ModuleStore, type PlannedGoalInput, type PlannedModuleInput } from "./store.ts";
 
-export const MODULE_TOOLS = new Set(["plan_modules", "start_module", "finish_module"]);
 const EDIT_TOOLS = new Set(["edit", "write"]);
 
 const UNASSIGNED_REMINDER =
@@ -61,10 +62,6 @@ const COMMAND_REMINDER =
 	"[modules] Note: change files with the edit and write tools, not with shell commands, so the overseer can review the diff.";
 const GATE_REASON =
 	"[modules] Blocked: no module is active. Call plan_modules (if you have no plan yet) and start_module first; then retry this change.";
-const PAUSED_TEXT =
-	"[modules] The overseer stopped the run at this boundary. Do not call any more tools; wait for further instructions.";
-const HALTED_REASON =
-	"[modules] Not run: the overseer stopped the run at a module boundary earlier in this step. Wait for further instructions.";
 
 const ModuleInput = Type.Object({
 	id: Type.Optional(
@@ -220,7 +217,8 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 	let boundaryCounter = 0;
 	// pi ends a run after a tool batch only if every call in it terminates, and keeps going for queued
 	// messages, so a boundary that stops the run aborts it (as the server does) and blocks whatever is
-	// left of the batch; cleared when the next run starts
+	// left of the batch (halt.ts tidies what the stop leaves in the conversation); cleared when the next
+	// run starts
 	let halted = false;
 	let directCalls = 0;
 	let userRequest: string | undefined;
@@ -457,7 +455,17 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			return changed ? { content } : undefined;
 		});
 
+		// The other calls of a batch that a boundary stopped never ran: they read HALTED_REASON, not pi-ai's
+		// "No result provided", if the conversation goes on (stateless, never in the trace)
+		pi.on("context", (event) => {
+			const filled = fillHaltedResults(event.messages);
+			return filled ? { messages: filled } : undefined;
+		});
+
 		pi.on("message_end", (event) => {
+			// the empty message pi stores when it streams once more after a halt is our stop, not a model error
+			const labelled = halted ? labelHaltedMessage(event.message) : undefined;
+			if (labelled) return { message: labelled };
 			const message = event.message as { role?: string; content?: unknown };
 			if (message.role !== "assistant" || !Array.isArray(message.content)) return;
 			const said = contentText(message.content).trim();
