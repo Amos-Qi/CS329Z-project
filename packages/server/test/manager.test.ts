@@ -2,9 +2,10 @@
  * RunManager's recorded runs (manager.ts): app runs in runsDir, Harbor trials listed in place from
  * runsDir/harbor/<job>/<trial>/agent/vcm/trace.jsonl (hand-written fixtures in the layout of
  * evals/harbor/README.md; no Docker, no model), and a run list that one unreadable trace cannot break.
+ * Then the shutdown: every run ended and disposed, and no run started once it began (faux agents).
  */
 
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/compat";
@@ -12,7 +13,9 @@ import type { RunSummary, TraceEvent } from "@vcm/protocol";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { config } from "../src/config.ts";
 import { RunManager } from "../src/manager.ts";
-import { fauxFactory, makeTask, waitFor } from "./helpers.ts";
+import type { Run } from "../src/run.ts";
+import type { SessionFactory } from "../src/session.ts";
+import { call, fauxFactory, makeTask, PLAN, untilAborted, waitFor } from "./helpers.ts";
 
 const APP_RUN = "20261205-120000-toy";
 
@@ -302,5 +305,118 @@ describe("a run list that one bad trace cannot break", () => {
 		expect(listed()).toHaveLength(3);
 		expect(warn).toHaveBeenCalledTimes(4);
 		expect(m.trace("20261205-130000-torn")).toEqual(events("torn", "toy", 2000, false));
+	});
+});
+
+describe("shutdown", () => {
+	const cleanups: (() => void)[] = [];
+	afterEach(() => {
+		vi.restoreAllMocks();
+		while (cleanups.length) cleanups.pop()?.();
+	});
+
+	const REASON = "The server shut down (SIGINT)";
+
+	/** A manager over the toy task: `model` agents plan, start M1 and think until aborted; `scripted` ones end at once. */
+	function shutdownManager(over: Partial<Record<"model" | "scripted", SessionFactory>> = {}) {
+		const root = makeTask(cleanups);
+		const thinking: Promise<void>[] = [];
+		const model: SessionFactory = (args) => {
+			const step = untilAborted();
+			thinking.push(step.called);
+			const responses = [call("plan_modules", PLAN), call("start_module", { id: "M1" }), step.step];
+			return fauxFactory([...responses, fauxAssistantMessage(fauxText("never"))], cleanups)(args);
+		};
+		const scripted = fauxFactory([fauxAssistantMessage(fauxText("Done."))], cleanups);
+		const runsDir = join(root, "runs");
+		const m = new RunManager({ ...config, runsDir, tasksDir: join(root, "tasks") }, { model, scripted, ...over });
+		return { m, runsDir, thinking };
+	}
+
+	/** Resolves once `run` has ended and settled. */
+	async function ended(run: Run): Promise<void> {
+		await waitFor(run.trace.events, run, (e) => e.type === "run_ended");
+		await run.settled();
+	}
+
+	it("ends the live runs, leaves the ended one, and disposes all of them", async () => {
+		const { m, thinking } = shutdownManager();
+		const done = await m.startRun({ taskId: "toy", agent: "scripted" });
+		await ended(done);
+		const a = await m.startRun({ taskId: "toy" });
+		const b = await m.startRun({ taskId: "toy" });
+		await Promise.all(thinking);
+		expect(a.runId).not.toBe(b.runId);
+		expect(m.liveRuns()).toBe(2);
+		const disposed = [done, a, b].map((run) => vi.spyOn(run, "dispose"));
+
+		const report = await m.shutdown(REASON, 3000);
+		expect(Object.fromEntries(report.map((r) => [r.runId, r.outcome]))).toEqual({
+			[done.runId]: "already_ended",
+			[a.runId]: "ended",
+			[b.runId]: "ended",
+		});
+		for (const dispose of disposed) expect(dispose).toHaveBeenCalledTimes(1);
+		for (const run of [a, b]) {
+			expect(run.trace.events.at(-1)).toMatchObject({
+				type: "run_ended",
+				status: "aborted",
+				reason: "shutdown",
+				detail: REASON,
+			});
+			expect(run.trace.events.filter((e) => e.type === "intervention")).toEqual([]);
+		}
+		expect(done.trace.events.at(-1)).toMatchObject({ type: "run_ended", status: "completed" });
+		expect(m.liveRuns()).toBe(0);
+		expect(
+			m
+				.listRuns()
+				.map((r) => r.status)
+				.sort(),
+		).toEqual(["aborted", "aborted", "completed"]);
+	});
+
+	it("refuses to start a run once the shutdown began (503 shutting_down), creating nothing", async () => {
+		const { m, runsDir } = shutdownManager();
+		expect(await m.shutdown(REASON, 1000)).toEqual([]);
+		expect(await m.startRun({ taskId: "toy" }).catch((e: unknown) => e)).toMatchObject({
+			status: 503,
+			code: "shutting_down",
+		});
+		expect(existsSync(runsDir) ? readdirSync(runsDir) : []).toEqual([]);
+	});
+
+	it("disposes a run whose start was under way when the shutdown began, and never lists it", async () => {
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let entered!: () => void;
+		const inFactory = new Promise<void>((resolve) => {
+			entered = resolve;
+		});
+		let dispose: ReturnType<typeof vi.fn> | undefined;
+		// the session is made (workspace, snapshots and session done), then the start waits for the gate
+		const slow: SessionFactory = async (args) => {
+			const made = await fauxFactory([fauxAssistantMessage(fauxText("never"))], cleanups)(args);
+			const real = made.session.dispose.bind(made.session);
+			dispose = vi.fn(real);
+			made.session.dispose = dispose as unknown as typeof made.session.dispose;
+			entered();
+			await gate;
+			return made;
+		};
+		const { m } = shutdownManager({ model: slow });
+		const starting = m.startRun({ taskId: "toy" });
+		const refused = starting.catch((e: unknown) => e);
+		await inFactory;
+		const shutdown = m.shutdown(REASON, 3000);
+		release();
+		// the shutdown waited for the start, so its run is disposed before the shutdown resolves (the process exits next)
+		expect(await shutdown).toEqual([]);
+		expect(dispose).toHaveBeenCalledTimes(1);
+		expect(await refused).toMatchObject({ status: 503, code: "shutting_down" });
+		expect(m.listRuns()).toEqual([]);
+		expect(m.liveRuns()).toBe(0);
 	});
 });
