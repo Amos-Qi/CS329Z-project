@@ -35,6 +35,7 @@ import {
 	fileStats,
 	type InterventionKind,
 	type InvalidationCause,
+	interruptedTest,
 	isIncompletePlan,
 	isLive,
 	isTest,
@@ -717,9 +718,13 @@ export type SummaryOutcome =
 	| "stopped"
 	| "pending"
 	| "replaced"
-	| "rerun";
+	| "rerun"
+	| "set_aside";
 
-/** A module's outcome in plain words (the summary's module rows). rerun: a goal change replaced its work (files kept). */
+/**
+ * A module's outcome in plain words (the summary's module rows). rerun: a goal change replaced its work (files
+ * kept); set_aside: the same, in a module the repaired plan dropped (it does not run again).
+ */
 export const SUMMARY_OUTCOME: Record<SummaryOutcome, string> = {
 	verified: "verified by tests",
 	claimed: "claimed by the agent",
@@ -729,6 +734,7 @@ export const SUMMARY_OUTCOME: Record<SummaryOutcome, string> = {
 	pending: "not started",
 	replaced: "replaced by a redo",
 	rerun: "runs again after your goal change",
+	set_aside: "set aside by your goal change",
 };
 
 /** One module of the run summary: how it ended, in plain words and as facts. */
@@ -1317,7 +1323,7 @@ class Builder {
 				queued: i.deliveredAt === undefined,
 				id: i.interventionId,
 				attemptN: replaced ? this.state.attempts[replaced]?.n : undefined,
-				...(replaced && this.state.attempts[replaced]?.invalidatedBy === "goal_edit"
+				...(replaced && this.keptByGoalEdit(this.state.attempts[replaced])
 					? { attemptCause: "goal_edit" as const }
 					: {}),
 			});
@@ -1382,8 +1388,15 @@ class Builder {
 		const latest = module.latest;
 		const attempt = this.shownAttempt(id);
 		const status = displayStatus(state, id);
-		// replaced: by a redo (rewound) or by your goal change (its files stay, it runs again)
-		const replacedBy = status === "replaced" ? attemptsOf(state, id).at(-1)?.invalidatedBy : undefined;
+		// replaced: by a redo (rewound) or by your goal change (its files stay, it runs again); a goal change's
+		// attempt that a later redo rewound past lost its files too, as a redo's would
+		const last = attemptsOf(state, id).at(-1);
+		const replacedBy =
+			status === "replaced" && last
+				? last.invalidatedBy === "goal_edit" && !this.keptByGoalEdit(last)
+					? "redo"
+					: last.invalidatedBy
+				: undefined;
 		// the agent left it open: the unverified shape, but not "done"
 		// (one the repaired plan dropped does not run again)
 		const statusLabel =
@@ -1404,7 +1417,16 @@ class Builder {
 		const deps = latest.dependsOn.filter((d) => plan.includes(d) && d !== id);
 		const dependents = plan.filter((other) => state.modules[other]?.latest.dependsOn.includes(id) && other !== id);
 		const versions = module.versions.map((v) => this.version(v));
-		const tests = this.tests(actions);
+		// a test run an abort killed before it printed counts is no result (derive leaves it out too); the steps
+		// still list it
+		const tests = this.tests(
+			attempt
+				? actions.filter((a) => {
+						const action = state.actions[a.id];
+						return !action || !interruptedTest(attempt, action);
+					})
+				: actions,
+		);
 		const files = attempt ? this.files(attempt) : [];
 		const looked: string[] = [];
 		for (const a of actions) if (a.type === "read" && a.path && !looked.includes(a.path)) looked.push(a.path);
@@ -1460,7 +1482,7 @@ class Builder {
 				status: a.status,
 				...(a.status === "abandoned" && a.closedBy ? { closedBy: a.closedBy } : {}),
 				replaced: a.status === "invalidated",
-				...(a.status === "invalidated" && a.invalidatedBy === "goal_edit" ? { cause: "goal_edit" as const } : {}),
+				...(this.keptByGoalEdit(a) ? { cause: "goal_edit" as const } : {}),
 				current: a.attemptId === attempt?.attemptId,
 			})),
 			attemptId: attempt?.attemptId,
@@ -2423,11 +2445,18 @@ class Builder {
 		};
 		addFiles(PRE, this.files(null));
 		// every module whose work stays, also one a re-plan dropped after it ran; and the attempts a goal change
-		// invalidated: nothing was rewound, so their changes are still on disk
+		// invalidated or a failed goal repair closed: nothing was rewound, so their changes are still on disk
 		for (const m of Object.values(byId)) {
 			if (m.isPre) continue;
 			if (m.status !== "replaced") addFiles(m.id, m.files);
-			for (const a of attemptsOf(state, m.id)) if (this.keptByGoalEdit(a)) addFiles(m.id, this.files(a));
+			for (const a of attemptsOf(state, m.id)) {
+				const repairClosed =
+					a.status === "abandoned" &&
+					a.closedBy === "goal_revision" &&
+					a.attemptId !== m.attemptId &&
+					!discarded(state, state.attemptSeq[a.attemptId]?.start);
+				if (this.keptByGoalEdit(a) || repairClosed) addFiles(m.id, this.files(a));
+			}
 		}
 		const audit = state.audit;
 		// files commands changed outside any module (the audit's final diff)
@@ -2440,11 +2469,12 @@ class Builder {
 		const ids = planModules(state);
 		// the summary describes the result: the final plan's modules (one a redo replaced and that never ran
 		// again stays, as `replaced`), then a module a re-plan dropped after it ran, marked, since its changes
-		// are still in the workspace (as the whole-run files count them); one dropped before it ran, or whose
-		// work a redo took back, left nothing behind and is left out
+		// are still in the workspace (as the whole-run files count them), also one a goal change set aside;
+		// one dropped before it ran, or whose work a redo took back, left nothing behind and is left out
 		const dropped = state.moduleOrder.filter((id) => {
-			const st = byId[id]?.status;
-			return !ids.includes(id) && !!st && st !== "pending" && st !== "replaced";
+			const m = byId[id];
+			const st = m?.status;
+			return !ids.includes(id) && !!st && st !== "pending" && (st !== "replaced" || m?.replacedBy === "goal_edit");
 		});
 		const modules = [...ids, ...dropped].flatMap((id) => {
 			const m = byId[id];
@@ -2466,6 +2496,7 @@ class Builder {
 			pending: count("pending"),
 			replaced: count("replaced"),
 			rerun: count("rerun"),
+			set_aside: count("set_aside"),
 			// redos that happened (each discarded a span of work), not redo requests; a goal change discards none
 			redos: state.discarded.length,
 			// goal changes whose repair applied (one that failed or was stopped changed nothing)
@@ -2528,8 +2559,9 @@ class Builder {
 	 * An attempt a goal change invalidated whose work is still in the workspace (no later redo rewound past its
 	 * start): its files count, and what it read and wrote still links modules.
 	 */
-	private keptByGoalEdit(attempt: Attempt): boolean {
+	private keptByGoalEdit(attempt: Attempt | undefined): boolean {
 		return (
+			!!attempt &&
 			attempt.status === "invalidated" &&
 			attempt.invalidatedBy === "goal_edit" &&
 			!discarded(this.state, this.state.attemptSeq[attempt.attemptId]?.start)
@@ -2558,9 +2590,12 @@ class Builder {
 						: m.status === "stopped"
 							? "stopped"
 							: m.status === "replaced"
-								? // a goal change kept its files and runs it again; a redo threw its work away
+								? // a goal change kept its files and runs it again (or, dropped, set it aside for good);
+									// a redo threw its work away
 									m.replacedBy === "goal_edit"
-									? "rerun"
+									? dropped
+										? "set_aside"
+										: "rerun"
 									: "replaced"
 								: "pending";
 		const by = (st: CriterionStatus) => m.criteria.filter((c) => c.st === st).length;
@@ -2574,7 +2609,7 @@ class Builder {
 		// a module a redo replaced (and that never ran again) left nothing: its card shows the thrown-away
 		// attempt's evidence, the summary does not count it as what the run came to; nor an earlier attempt a
 		// goal change set aside (its files stay, in the whole-run files)
-		const replaced = outcome === "replaced" || outcome === "rerun";
+		const replaced = outcome === "replaced" || outcome === "rerun" || outcome === "set_aside";
 		const tests = m.tests && !replaced ? { pass: m.tests.pass, fail: m.tests.fail } : null;
 		// your interventions about it: a correction, a change or a redo from it, and each goal change on a goal
 		// above it (counted for the leaves under the goal you changed, not for the modules that merely run again)
@@ -2836,14 +2871,20 @@ function changeMods(change: GoalChangeView): ModuleId[] {
 
 /**
  * A parent goal's status from its leaves' statuses (the overview, the Metro's top-level stations and
- * the log's goal tree). Leaves a re-plan replaced do not count. A branch with some leaves finished and
+ * the log's goal tree). Leaves a redo replaced do not count. A branch with some leaves finished and
  * the rest not started is under way while the run goes on (`ended` false), and was left unfinished
- * once the run ended, so it never reads as not started.
+ * once the run ended, so it never reads as not started. A leaf a goal change set aside (ModView.replacedBy
+ * `goal_edit`) ran and runs again: next to other leaves, its goal is under way (or was left unfinished) too.
  */
-export function rollUpStatus(statuses: StationStatus[], ended = false): StationStatus {
-	const kept = statuses.filter((status) => status !== "replaced");
-	if (!kept.length) return statuses.length ? "replaced" : "pending";
+export function rollUpStatus(
+	leaves: readonly { status: StationStatus; replacedBy?: InvalidationCause }[],
+	ended = false,
+): StationStatus {
+	const kept = leaves.map((leaf) => leaf.status).filter((status) => status !== "replaced");
+	if (!kept.length) return leaves.length ? "replaced" : "pending";
 	for (const status of ["working", "failed", "stopped"] as const) if (kept.includes(status)) return status;
+	if (leaves.some((leaf) => leaf.status === "replaced" && leaf.replacedBy === "goal_edit"))
+		return ended ? "stopped" : "working";
 	if (kept.every((status) => status === "verified")) return "verified";
 	if (kept.every((status) => status === "verified" || status === "unverified")) return "unverified";
 	if (kept.some((status) => status === "verified" || status === "unverified")) return ended ? "stopped" : "working";
@@ -2869,10 +2910,7 @@ function goalView(
 	}
 	// as goalRow: a leaf with no module view does not count
 	const views = leaves.flatMap((id) => live.byId[id] ?? []);
-	const status = rollUpStatus(
-		views.map((view) => view.status),
-		live.ended,
-	);
+	const status = rollUpStatus(views, live.ended);
 	return { ...node, status, statusLabel: rollUpLabel(status, views), leaves, children };
 }
 

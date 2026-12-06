@@ -67,6 +67,18 @@ export function readProtocolKnobs(source: NodeJS.ProcessEnv): ProtocolKnobs {
 	return resolveKnobs(partial as Partial<ProtocolKnobs>);
 }
 
+/** The longest delay setTimeout keeps (2^31 - 1 ms); Node fires a longer one after 1 ms. */
+export const MAX_TIMEOUT_MS = 2_147_483_647;
+
+/**
+ * Why a VCM_SHUTDOWN_MS value cannot be used, or undefined: the run budget is the total less 1.5 s (app.close
+ * keeps 0.5 s, and 1 s for the study log and sockets), and the deadline is a setTimeout.
+ */
+export function shutdownMsProblem(ms: number): string | undefined {
+	if (Number.isFinite(ms) && ms >= 2000 && ms <= MAX_TIMEOUT_MS) return undefined;
+	return `VCM_SHUTDOWN_MS must be a number of milliseconds, from 2000 to ${MAX_TIMEOUT_MS}`;
+}
+
 /**
  * The git HEAD of the code in `cwd` and whether tracked files differ from it. Both are absent outside a git
  * checkout (e.g. a Harbor container) or before the first commit; `dirty` alone is absent when git status fails.

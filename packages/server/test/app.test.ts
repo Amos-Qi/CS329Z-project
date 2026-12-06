@@ -807,6 +807,24 @@ describe("close (shutdown)", () => {
 		expectError(await call(app, { url: "/api/info" }), 503, "shutting_down");
 	});
 
+	it("refuses every message but subscribe on a WebSocket that is already open, before the runs are told", async () => {
+		const pending = deferred<RunShutdown[]>();
+		const run = liveRun();
+		const app = makeApp({ backend: fakeBackend({ shutdown: () => pending.promise }, { r1: run }).backend });
+		const sent: ServerMessage[] = [];
+		const client = app.connect((m) => sent.push(m));
+		const closing = app.close("x", 2000);
+		await client.message(JSON.stringify({ type: "resume", runId: "r1", boundaryId: "b1" }));
+		expect(run.handled).toEqual([]);
+		expect(sent).toEqual([{ type: "error", code: "shutting_down", message: expect.any(String), request: "resume" }]);
+		sent.length = 0;
+		// the panel still gets the run's last events
+		await client.message(JSON.stringify({ type: "subscribe", runId: "r1" }));
+		expect(sent.map((m) => m.type)).toEqual(["events", "control"]);
+		pending.resolve([]);
+		await closing;
+	});
+
 	it("waits for the study log to drain", async () => {
 		const drained = deferred();
 		let draining = false;

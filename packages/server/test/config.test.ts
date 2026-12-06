@@ -1,7 +1,14 @@
 import { join } from "node:path";
 import { DEFAULT_KNOBS } from "@vcm/protocol";
 import { describe, expect, it } from "vitest";
-import { codeVersion, config, readCodeVersion, readProtocolKnobs } from "../src/config.ts";
+import {
+	codeVersion,
+	config,
+	MAX_TIMEOUT_MS,
+	readCodeVersion,
+	readProtocolKnobs,
+	shutdownMsProblem,
+} from "../src/config.ts";
 
 describe("readProtocolKnobs", () => {
 	it("gives DEFAULT_KNOBS for an empty environment (gate all, 2 calls before a plan, limits 8/200/200)", () => {
@@ -94,5 +101,19 @@ describe("codeVersion", () => {
 
 	it("reports nothing outside a git checkout", () => {
 		expect(readCodeVersion(join(config.repoRoot, "no-such-directory"))).toEqual({});
+	});
+});
+
+describe("shutdownMsProblem", () => {
+	it("takes 2000 ms up to the longest delay setTimeout keeps", () => {
+		expect(shutdownMsProblem(5000)).toBeUndefined();
+		expect(shutdownMsProblem(2000)).toBeUndefined();
+		expect(shutdownMsProblem(MAX_TIMEOUT_MS)).toBeUndefined();
+	});
+
+	it("refuses too short, not a number, and a delay Node would cut to 1 ms", () => {
+		for (const ms of [1999, Number.NaN, Number.POSITIVE_INFINITY, MAX_TIMEOUT_MS + 1, 3e9, 1e10])
+			expect(shutdownMsProblem(ms)).toMatch(/VCM_SHUTDOWN_MS/);
+		expect(MAX_TIMEOUT_MS).toBe(2 ** 31 - 1);
 	});
 });

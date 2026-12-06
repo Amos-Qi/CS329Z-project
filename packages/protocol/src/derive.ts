@@ -137,15 +137,19 @@ export const isTest = (a: Action): boolean => a.isTest === true || a.test !== un
 const ABORTED_COMMAND = "Command aborted";
 
 /**
- * A test command an abort killed, in an attempt the host closed (a Stop or shutdown during pytest): it reports
- * no result, so it neither passes nor fails the module. The extension parses its partial output as a failed run.
+ * A test command an abort killed before it printed any counts, in an attempt the host closed (a Stop or shutdown
+ * during pytest): it reports no result, so it neither passes nor fails the module. The extension parses its partial
+ * output as a failed run. One that printed counts first (a chained command killed in its second run) keeps them.
  */
-function interruptedTest(attempt: Attempt, a: Action): boolean {
+export function interruptedTest(attempt: Attempt, a: Action): boolean {
 	return (
 		!!attempt.closedBy &&
 		HOST_CLOSED.has(attempt.closedBy) &&
 		a.isError === true &&
-		!!a.resultPreview?.trimEnd().endsWith(ABORTED_COMMAND)
+		!!a.resultPreview?.trimEnd().endsWith(ABORTED_COMMAND) &&
+		a.test?.passed === undefined &&
+		a.test?.failed === undefined &&
+		a.test?.errors === undefined
 	);
 }
 

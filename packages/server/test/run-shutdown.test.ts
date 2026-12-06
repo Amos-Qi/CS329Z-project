@@ -421,6 +421,93 @@ describe("Run.shutdown", () => {
 		expect(run.store.currentPlan?.version).toBe(1);
 		expect(stoppedByYou(reduceTrace(events))).toBe(false);
 	});
+
+	it("still waits for a goal repair after a second goal change was refused", async () => {
+		let entered!: () => void;
+		const reviewing = new Promise<void>((resolve) => {
+			entered = resolve;
+		});
+		const { run } = await midModule("goal-repair-refused", {
+			goalReviews: [
+				(_prompt: string, signal: AbortSignal) =>
+					new Promise((_resolve, reject) => {
+						entered();
+						signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+					}),
+			],
+		});
+		const edit = {
+			planVersion: 1,
+			nodeId: "M1",
+			goal: "New draft",
+			description: "New contract",
+			input: [],
+			output: [],
+		};
+		const repair = run.editGoal(edit);
+		await reviewing;
+		// another tab's goal change is refused while the repair runs: it must not hide the repair from the shutdown
+		await expect(run.editGoal(edit)).rejects.toThrow(/already in progress/);
+		expect(await run.shutdown(REASON)).toBe("ended");
+		await repair;
+
+		const events = run.trace.events;
+		expect(events.slice(-4).map((e) => e.type)).toEqual(["checkpoint", "attempt_ended", "audit", "run_ended"]);
+		const close = ofType(events, "attempt_ended").find((e) => e.attemptId === "M1.1");
+		expect(close).toMatchObject({ cause: "shutdown" });
+		expect(close?.endCheckpoint).toBe(runEnds(events)[0]?.checkpoint.commit);
+		expect(events.at(-1)).toMatchObject({ type: "run_ended", detail: REASON });
+	});
+
+	it("still waits for a redo's setup after a second redo was refused", async () => {
+		const root = makeTask(cleanups);
+		const run = await Run.create({
+			runId: "redo-refused",
+			runDir: join(root, "runs", "redo-refused"),
+			task: loadTask(join(root, "tasks", "toy")),
+			createSession: fauxFactory(
+				[
+					call("plan_modules", { rationale: "One step.", modules: [PLAN.modules[0]] }),
+					call("start_module", { id: "M1" }),
+					call("write", { path: "a.txt", content: "draft" }),
+					call("finish_module", { id: "M1", status: "completed", summary: "Draft written" }),
+					fauxAssistantMessage(fauxText("Done.")),
+					call("start_module", { id: "M1" }),
+					fauxAssistantMessage(fauxText("Redone.")),
+				],
+				cleanups,
+			),
+		});
+		run.start();
+		await waitFor(run.trace.events, run, (e) => e.type === "run_ended");
+		await run.settled();
+
+		const restore = run.checkpointer.restore.bind(run.checkpointer);
+		const entered = deferred();
+		const gate = deferred();
+		run.checkpointer.restore = async (commit) => {
+			entered.resolve();
+			await gate.promise;
+			return restore(commit);
+		};
+		const redo = run.revise("M1.1", [], "again");
+		await entered.promise;
+		await expect(run.revise("M1.1", [], "again")).rejects.toThrow();
+		const shutdown = run.shutdown(REASON, 4000);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		// the redo is still rewinding: nothing may end the run under it
+		expect(ofType(run.trace.events, "run_ended")).toHaveLength(1);
+		gate.resolve();
+		expect(await shutdown).toBe("ended");
+		await redo;
+
+		const events = run.trace.events;
+		expect(ofType(events, "run_ended").map((e) => `${e.status}:${e.reason}`)).toEqual([
+			"completed:done",
+			"aborted:shutdown",
+		]);
+		expect(events.at(-2)?.type).toBe("audit");
+	});
 });
 
 describe("benchmark interrupts", () => {

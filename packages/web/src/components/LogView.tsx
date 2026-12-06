@@ -702,7 +702,7 @@ function LogSummary({ panel, ui, summary }: { panel: Panel; ui: Ui; summary: Sum
 				</>
 			),
 			detail:
-				card?.criteria.length && m.outcome !== "replaced" && m.outcome !== "rerun" ? (
+				card?.criteria.length && m.outcome !== "replaced" && m.outcome !== "rerun" && m.outcome !== "set_aside" ? (
 					<CriteriaList criteria={card.criteria} tests={card.tests} />
 				) : undefined,
 			flags: card?.flags.map((f) => f.text),

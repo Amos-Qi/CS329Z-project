@@ -81,10 +81,7 @@ export function goalRow(node: PlanGoalNode, rows: Map<string, OverviewRow>, ende
 	const leaf = node.moduleId ? rows.get(node.moduleId) : undefined;
 	if (leaf) return leaf;
 	const children = goalLeaves(node).flatMap((id) => rows.get(id) ?? []);
-	const status = rollUpStatus(
-		children.map((row) => row.status),
-		ended,
-	);
+	const status = rollUpStatus(children, ended);
 	const statusLabel = rollUpLabel(status, children);
 	return {
 		id: node.id,
@@ -117,10 +114,7 @@ export function topLevelPlan(panel: Panel): Panel {
 		if (node.moduleId) continue;
 		const leaves = goalLeaves(node).flatMap((id) => panel.byId[id] ?? []);
 		const sample = leaves[0] ?? panel.pre;
-		const status = rollUpStatus(
-			leaves.map((leaf) => leaf.status),
-			!!panel.summary,
-		);
+		const status = rollUpStatus(leaves, !!panel.summary);
 		const statusLabel = rollUpLabel(status, leaves);
 		// a leaf the agent left open draws the unverified shape but was never completed
 		const complete = leaves.filter(

@@ -97,8 +97,11 @@ export class Run {
 	private baseline = "";
 	private running: Promise<void> | undefined;
 	private revising = false;
-	/** A redo or goal revision in flight (revise, editGoal), from its first line to its last; never rejects. */
-	private revision: Promise<void> | undefined;
+	/**
+	 * The redos and goal revisions in flight (revise, editGoal), each from its first line to its last; they never
+	 * reject. A set, so a call that is refused while another runs cannot hide the one still running.
+	 */
+	private readonly revisions = new Set<Promise<void>>();
 	private goalRepairAbort: AbortController | undefined;
 	private readonly extension: ReturnType<typeof createModulesExtension>;
 	/** What the extension calls back into: the trace, the boundary gate and the checkpointer. */
@@ -466,18 +469,15 @@ export class Run {
 	/** Whether anything is running (a prompt, a redo or goal revision) or the trace has not ended. */
 	private busyOrLive(): boolean {
 		return (
-			this.running !== undefined ||
-			this.revision !== undefined ||
-			this.revising ||
-			isLive(reduceTrace(this.trace.events))
+			this.running !== undefined || this.revisions.size > 0 || this.revising || isLive(reduceTrace(this.trace.events))
 		);
 	}
 
 	/** Resolves when no prompt and no redo or goal revision is in flight. */
 	private async quiet(): Promise<void> {
-		while (this.running || this.revision) {
+		while (this.running || this.revisions.size) {
 			await this.running;
-			await this.revision;
+			await Promise.all(this.revisions);
 		}
 	}
 
@@ -508,16 +508,14 @@ export class Run {
 		}
 	}
 
-	/** Keeps `work` (a redo or goal revision) as the revision in flight until it settles. */
+	/** Keeps `work` (a redo or goal revision) among the revisions in flight until it settles. */
 	private tracked(work: Promise<void>): Promise<void> {
 		const revision = work.then(
 			() => undefined,
 			() => undefined,
 		);
-		this.revision = revision;
-		void revision.then(() => {
-			if (this.revision === revision) this.revision = undefined;
-		});
+		this.revisions.add(revision);
+		void revision.then(() => this.revisions.delete(revision));
 		return work;
 	}
 

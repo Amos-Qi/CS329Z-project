@@ -25,6 +25,7 @@ import {
 	type PlanGoalNode,
 	type PlanVersion,
 	type RunControlState,
+	redoRestoreRationale,
 	reduceTrace,
 	type TraceEvent,
 	type TraceEventBody,
@@ -293,6 +294,11 @@ function trace() {
 		},
 		end(status: "completed" | "aborted", reason?: "done" | "stopped") {
 			push({ type: "run_ended", status, ...(reason ? { reason } : {}) });
+			return b;
+		},
+		/** Any other event. */
+		raw(body: TraceEventBody) {
+			push(body);
 			return b;
 		},
 	};
@@ -890,6 +896,38 @@ describe("review fixes: what a goal change set aside, in every place that names 
 		});
 	});
 
+	it("lists a module the repaired plan dropped after it ran under 'Dropped from the plan', with its files", () => {
+		for (const shape of ["new", "legacy"] as const) {
+			const b = droppedChange(shape)
+				.begin("M2.3")
+				.edit("M2.3.1", "shop/cart.py")
+				.finish("M2.3")
+				.begin("M2.2", 1, 2)
+				.finish("M2.2")
+				.begin("M3", 1, 2)
+				.finish("M3")
+				.audit()
+				.end("completed", "done");
+			const panel = panelOf(b.events);
+			const s = panel.summary!;
+			expect(s.modules.map((m) => m.id)).toEqual(["M1", "M2.3", "M2.2", "M3", "M2.1"]);
+			expect(s.modules.at(-1)).toMatchObject({
+				id: "M2.1",
+				dropped: true,
+				outcome: "set_aside",
+				words: "set aside by your goal change, dropped from the plan",
+				tests: null,
+			});
+			// only the final plan's modules count
+			expect(s.counts.modules).toBe(4);
+			expect(s.outcome).not.toMatch(/run again/);
+			expect(s.files.find((f) => f.path === "shop/cart.py")?.by.toSorted()).toEqual(["M2.1", "M2.3"]);
+			const html = text(renderToStaticMarkup(createElement(RunSummary, { panel, ui: ui(), summary: s })));
+			expect(html).toContain("Dropped from the plan · changes kept");
+			expect(html).toContain("set aside by your goal change");
+		}
+	});
+
 	it("names a module once in the invalidation's words, however many of its attempts were set aside", () => {
 		const b = upToChange().editGoal().repairPlan("new");
 		// a second open attempt of M2.1 (synthetic): both are set aside, one module runs again
@@ -977,5 +1015,203 @@ describe("review fixes: carried items", () => {
 		expect(topLevelPlan(panel).byId.M1!.tip).toContain(`— ${NEVER_FINISHED_LABEL}.`);
 		const html = renderToStaticMarkup(createElement(Metro, { panel, ui: ui() }));
 		expect(html).toContain(`aria-label="M1 Module M1, ${NEVER_FINISHED_LABEL}`);
+	});
+});
+
+describe("integration review fixes", () => {
+	const ORDER = ["M1", "M2.1", "M2.2", "M3"];
+	/** The review hold the host starts after an applied repair, left open. */
+	const held = (b: ReturnType<typeof trace>) =>
+		b.raw({ type: "boundary_paused", boundaryId: "bh", boundary: "after_plan", cause: "goal_repair" });
+	/** A Stop at that hold, then the run's end. */
+	const stopAtHold = (b: ReturnType<typeof trace>) =>
+		b.stop().raw({ type: "boundary_resumed", boundaryId: "bh", decision: "stop" }).audit().end("aborted", "stopped");
+
+	it("keeps the part of a long field that changed in the change's words", () => {
+		const long =
+			"Add Cart.code and Cart.apply_code (case-insensitive, ValueError on unknown codes), then apply it in total_cents.";
+		const files = ["shop/cart.py", "shop/codes.py", "shop/money.py", "shop/discounts.py", "shop/registry/lookup.py"];
+		const before = { ...BEFORE, description: long, input: files };
+		const after = {
+			...before,
+			description: `${long} Also reject an expired code with a clear error.`,
+			input: [...files, "shop/expiry.py"],
+		};
+		const b = upToChange()
+			.editGoal("M2", before, after)
+			.repairPlan("new")
+			.invalidate("new", ["M2.1.1"])
+			.repairEnded("applied", { affected: ["M2.1"] });
+		const words = changeWords(panelOf(b.events, true).goalChanges[0]!) ?? "";
+		const [description, inputs] = words.split("; ");
+		const [was, now] = (description ?? "").replace(/^description: /, "").split(" → ");
+		expect(was).not.toBe(now);
+		expect(now).toContain("Also reject an expired code with a clear error.");
+		expect(inputs).toBe("inputs: + shop/expiry.py");
+	});
+
+	it("rolls a goal with one leaf a goal change set aside up as under way, then stopped: never done", () => {
+		const M21 = TREE1.children[1]!.children[0]!;
+		const changedLeaf = node("M2.1", "Apply code", [], { description: "Apply a code, case-insensitively." });
+		const LEAF = node("root", TREE1.goal, [
+			TREE1.children[0]!,
+			node("M2", "Cart integration", [changedLeaf, TREE1.children[1]!.children[1]!], { input: ["shop/cart.py"] }),
+			TREE1.children[2]!,
+		]);
+		const b = trace()
+			.start()
+			.plan(TREE1, ORDER)
+			.begin("M1")
+			.edit("M1.1", "shop/discounts.py")
+			.finish("M1")
+			.begin("M2.1")
+			.edit("M2.1.1", "shop/cart.py")
+			.finish("M2.1")
+			.begin("M2.2")
+			.edit("M2.2.1", "shop/money.py")
+			.finish("M2.2")
+			.editGoal("M2.1", contract(M21), contract(changedLeaf))
+			.repairPlan("new", "M2.1", LEAF, ORDER)
+			.invalidate("new", ["M2.1.1"], "M2.1")
+			.repairEnded("applied", { affected: ["M2.1"] });
+		held(b);
+		const m2 = (panel: Panel) => {
+			const rows = new Map(panel.overview!.rows.map((r) => [r.id, r]));
+			const plan = row(panel, "plan:2");
+			if (plan?.detail.kind !== "plan") throw new Error("no plan detail");
+			return [
+				topLevelPlan(panel).byId.M2!.status,
+				goalRow(LEAF.children[1]!, rows, !!panel.summary).status,
+				plan.detail.tree?.children[1]?.status,
+			];
+		};
+		const live = panelOf(b.events, true);
+		expect(live.byId["M2.1"]).toMatchObject({ status: "replaced", statusLabel: GOAL_EDIT_LABEL });
+		expect(m2(live)).toEqual(["working", "working", "working"]);
+		expect(m2(panelOf(stopAtHold(b).events))).toEqual(["stopped", "stopped", "stopped"]);
+
+		// the set-aside leaf ran: with the other leaves not started, its goal was left unfinished, not "not started"
+		const fresh = panelOf(stopAtHold(held(applied("new", { end: false }))).events);
+		expect(topLevelPlan(fresh).byId.M2!.status).toBe("stopped");
+	});
+
+	it("calls a goal change's attempt a later redo rewound past replaced by the redo (its files are gone)", () => {
+		const b = held(applied("new", { end: false }))
+			.redo("M1", ["M1.1"])
+			.plan(TREE1, ORDER, { version: 3, author: "user", rationale: redoRestoreRationale("M1") }, [])
+			.begin("M1", 2)
+			.stop()
+			.close("M1.2", "stop")
+			.audit()
+			.end("aborted", "stopped");
+		const panel = panelOf(b.events);
+		const m = panel.byId["M2.1"]!;
+		expect(m).toMatchObject({ status: "replaced", replacedBy: "redo", statusLabel: STATUS_LABEL.replaced });
+		expect(m.attempts.find((a) => a.attemptId === "M2.1.1")).not.toHaveProperty("cause");
+		const s = panel.summary!;
+		expect(s.modules.find((x) => x.id === "M2.1")?.outcome).toBe("replaced");
+		expect(s.counts.rerun).toBe(0);
+		expect(s.files.some((f) => f.path === "shop/cart.py")).toBe(false);
+	});
+
+	it("keeps the files of an attempt a failed goal repair closed, once its module ran again", () => {
+		for (const shape of ["new", "legacy"] as const) {
+			const b = upToChange();
+			if (shape === "new") b.editGoal();
+			b.close("M2.1.1", "goal_revision", GOAL_REVISION_SUMMARY);
+			if (shape === "new") b.repairEnded("failed", { error: "The planner failed" });
+			b.begin("M2.1", 2)
+				.edit("M2.1.2", "shop/other.py")
+				.finish("M2.1", 2)
+				.begin("M2.2")
+				.finish("M2.2")
+				.begin("M3")
+				.finish("M3")
+				.audit()
+				.end("completed", "done");
+			const files = panelOf(b.events).summary!.files;
+			expect(files.find((f) => f.path === "shop/cart.py")?.by).toEqual(["M2.1"]);
+			expect(files.find((f) => f.path === "shop/other.py")?.by).toEqual(["M2.1"]);
+		}
+	});
+
+	it("says on the goal card when the plan shown no longer has your change", () => {
+		const b = held(applied("new", { end: false }));
+		const card = (panel: Panel, goal: PlanGoalNode) =>
+			text(renderToStaticMarkup(createElement(GoalDetails, { panel, node: goal, ui: ui() })));
+		expect(card(panelOf(b.events, true), TREE2.children[1]!)).not.toContain("no longer in the current plan");
+		// a redo from M1 restores plan v1's tree as plan v3: M2's contract is the one from before your change
+		b.redo("M1", ["M1.1"]).plan(
+			TREE1,
+			ORDER,
+			{ version: 3, author: "user", rationale: redoRestoreRationale("M1") },
+			[],
+		);
+		const panel = panelOf(b.events, true);
+		expect(panel.overview?.version).toBe(3);
+		expect(card(panel, panel.overview!.tree.children[1]!)).toContain(
+			`Changed by you at ${panel.goalChanges[0]!.t} · plan v2 · no longer in the current plan`,
+		);
+	});
+
+	it("does not count the request's own input, which follows a new request, as a change of its own", () => {
+		const R1: PlanGoalNode = { ...TREE1, input: [TREE1.goal] };
+		const goal = "Add stacking discount codes to the cart";
+		const R2: PlanGoalNode = { ...TREE2, goal, input: [goal] };
+		for (const shape of ["new", "legacy"] as const) {
+			const b = trace().start().plan(R1, ORDER).begin("M1").finish("M1");
+			if (shape === "new")
+				b.editGoal("root", contract(R1), contract(R2))
+					.repairPlan("new", "root", R2)
+					.repairEnded("applied", { affected: [] });
+			else b.repairPlan("legacy", "root", R2).legacyNote("root");
+			const panel = panelOf(b.events, true);
+			const change = panel.goalChanges[0]!;
+			expect(change.changed).toEqual(["goal"]);
+			expect(changeWords(change)).toBe(`goal: ${TREE1.goal} → ${goal}`);
+		}
+	});
+
+	it("shows the test run before one a Stop killed, with no counts, as the module's tests", () => {
+		const PYTEST = "python -m pytest -q";
+		const b = trace()
+			.start()
+			.plan(TREE1, ORDER)
+			.begin("M1")
+			.edit("M1.1", "shop/a.py")
+			.raw({
+				type: "action_started",
+				action: { actionId: "t1", attemptId: "M1.1", tool: "bash", args: { command: PYTEST }, startedAt: T0 },
+			})
+			.raw({
+				type: "action_ended",
+				actionId: "t1",
+				isError: false,
+				resultPreview: "...\n3 passed in 0.1s",
+				test: { command: PYTEST, passed: 3, ok: true },
+			})
+			.raw({
+				type: "action_started",
+				action: { actionId: "t2", attemptId: "M1.1", tool: "bash", args: { command: PYTEST }, startedAt: T0 },
+			})
+			.raw({
+				type: "action_ended",
+				actionId: "t2",
+				isError: true,
+				resultPreview: "..F\n\nCommand aborted",
+				test: { command: PYTEST, ok: false },
+			})
+			.stop()
+			.close("M1.1", "stop")
+			.audit()
+			.end("aborted", "stopped");
+		const panel = panelOf(b.events);
+		const m = panel.byId.M1!;
+		expect(m.tests).toMatchObject({ pass: 3, fail: 0 });
+		expect(m.tests?.act.id).toBe("t1");
+		expect(m.evidenceText).toContain("tests 3 passed, 0 failed");
+		expect(panel.summary!.modules.find((x) => x.id === "M1")?.tests).toEqual({ pass: 3, fail: 0 });
+		// the steps still list the killed run
+		expect(m.actions.map((a) => a.id)).toContain("t2");
 	});
 });

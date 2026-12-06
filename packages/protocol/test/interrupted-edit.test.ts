@@ -262,6 +262,23 @@ describe("a test command a Stop killed (pi appends 'Command aborted' to its part
 		expect(computeFlags(state).map((f) => f.rule)).toEqual([]);
 	});
 
+	it("still counts when it printed counts before the abort (a chained command killed in its second run)", () => {
+		const CHAINED = `${PYTEST} tests/test_cart.py; ${PYTEST}`;
+		const chained: Call = {
+			id: "t2",
+			tool: "bash",
+			arg: CHAINED,
+			result: {
+				isError: true,
+				text: "...F\n1 failed, 3 passed in 0.12s\n.......\n\nCommand aborted",
+				test: { command: CHAINED, passed: 3, failed: 1, ok: false },
+			},
+		};
+		for (const cause of ["stop", "shutdown"] as const) {
+			expect(testFlags(closedAttempt([edit, passing, chained], { cause })).map((f) => f.actionId)).toEqual(["t2"]);
+		}
+	});
+
 	it("still counts when the agent left the attempt open (no host close)", () => {
 		const state = closedAttempt([edit, killed("t2")], { cause: "unfinished", changed: [] });
 		expect(computeFlags(state).map((f) => f.rule)).toEqual(["unverified"]);

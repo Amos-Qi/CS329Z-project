@@ -30,7 +30,7 @@
 
 import { isAbsolute, relative } from "node:path";
 import { createApp } from "./app.ts";
-import { config, prepareAgentEnvironment } from "./config.ts";
+import { config, prepareAgentEnvironment, shutdownMsProblem } from "./config.ts";
 import { demoSessionFactory } from "./demo-agent.ts";
 import { exposureProblem, exposures, isSpecificAddress, loopbackPolicy, PANEL_PORTS, urlHost } from "./guard.ts";
 import { RunManager } from "./manager.ts";
@@ -44,9 +44,9 @@ if (problem) {
 	console.error(`[vcm] not starting: ${problem}`);
 	process.exit(1);
 }
-// the run budget is the total less 1.5 s (app.close keeps 0.5 s, and 1 s for the study log and sockets)
-if (!Number.isFinite(config.shutdownMs) || config.shutdownMs < 2000) {
-	console.error("[vcm] not starting: VCM_SHUTDOWN_MS must be a number of milliseconds, at least 2000");
+const shutdownProblem = shutdownMsProblem(config.shutdownMs);
+if (shutdownProblem) {
+	console.error(`[vcm] not starting: ${shutdownProblem}`);
 	process.exit(1);
 }
 const exposed = exposures(exposure);

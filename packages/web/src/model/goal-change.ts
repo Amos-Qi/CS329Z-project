@@ -82,9 +82,20 @@ function goalChange(
 	const toTree = r.outcome === "applied" ? treeOf(state, r.planVersion) : undefined;
 	const before = r.before ?? contractOf(findNode(fromTree, r.nodeId));
 	const after = r.after ?? contractOf(findNode(toTree, r.nodeId));
-	const changed = before && after ? FIELDS.filter((f) => JSON.stringify(before[f]) !== JSON.stringify(after[f])) : [];
 	const node = findNode(toTree, r.nodeId) ?? findNode(fromTree, r.nodeId);
 	const tree = fromTree ?? toTree ?? state.plans.at(-1)?.tree;
+	const root = tree ? tree.id === r.nodeId : r.nodeId === "root";
+	// the planner's root has the request itself as its one input, which follows a new request (the editor sends
+	// it along): not a change of its own
+	const follows = (c: GoalContract) => c.input.length === 1 && c.input[0] === c.goal;
+	const changed =
+		before && after
+			? FIELDS.filter(
+					(f) =>
+						JSON.stringify(before[f]) !== JSON.stringify(after[f]) &&
+						!(f === "input" && root && follows(before) && follows(after)),
+				)
+			: [];
 	const outcome = r.outcome ?? "pending";
 	const end = r.endSeq ?? r.seq;
 	// what runs again is what the repaired plan still has (unknown plan: all of it)
@@ -96,7 +107,7 @@ function goalChange(
 	return {
 		interventionId: r.interventionId,
 		nodeId: r.nodeId,
-		root: tree ? tree.id === r.nodeId : r.nodeId === "root",
+		root,
 		seq: r.seq,
 		t: rel(r.at),
 		...(before ? { before } : {}),
@@ -151,11 +162,59 @@ export function fieldText(contract: GoalContract | undefined, field: GoalField):
 	return value.trim() ? value : "(empty)";
 }
 
-/** A field's value on one line, for the summary's note (`Cart integration`, `a.py, b.py`, `none`). */
+/** How long one side of a field's change may be in the summary's note. */
+const LINE_MAX = 80;
+/** How much unchanged text a cut side keeps around the part that differs. */
+const CONTEXT = 24;
+
+/** A field's value on one line, for the summary's note (`Cart integration`, `a.py, b.py`, `none`), uncut. */
 function fieldLine(contract: GoalContract, field: GoalField): string {
 	const value = contract[field];
-	if (Array.isArray(value)) return value.length ? oneLine(value.join(", "), 80) : "none";
-	return value.trim() ? oneLine(value, 80) : "empty";
+	if (Array.isArray(value)) return value.length ? oneLine(value.join(", "), Number.POSITIVE_INFINITY) : "none";
+	return value.trim() ? oneLine(value, Number.POSITIVE_INFINITY) : "empty";
+}
+
+/**
+ * One field's change: `before → after` when both fit; else a list names what was added and removed
+ * (`+ shop/codes.py`), and a text keeps the part that differs, cut around it (`…total_cents. → …total_cents.
+ * Also reject …`), so a change past the first 80 characters still shows.
+ */
+function fieldChange(before: GoalContract, after: GoalContract, field: GoalField): string {
+	const was = fieldLine(before, field);
+	const now = fieldLine(after, field);
+	if (was.length <= LINE_MAX && now.length <= LINE_MAX) return `${was} → ${now}`;
+	const old = before[field];
+	const next = after[field];
+	if (typeof old !== "string" || typeof next !== "string") {
+		const parts = [
+			...[next]
+				.flat()
+				.filter((item) => !old.includes(item))
+				.map((item) => `+ ${item}`),
+			...[old]
+				.flat()
+				.filter((item) => !next.includes(item))
+				.map((item) => `− ${item}`),
+		];
+		return parts.length ? oneLine(parts.join(", "), LINE_MAX * 2) : "the same items in another order";
+	}
+	if (!old.trim() || !next.trim()) return `${oneLine(was, LINE_MAX)} → ${oneLine(now, LINE_MAX)}`;
+	// the common start and end of both sides; what lies between is the change
+	let start = 0;
+	while (start < was.length && start < now.length && was[start] === now[start]) start++;
+	let end = 0;
+	while (end < was.length - start && end < now.length - start && was.at(-1 - end) === now.at(-1 - end)) end++;
+	// (a word boundary, where one is near)
+	let from = Math.max(0, start - CONTEXT);
+	const space = was.indexOf(" ", from);
+	if (from > 0 && space >= 0 && space < start) from = space + 1;
+	const cut = (text: string) => {
+		const to = Math.min(text.length, text.length - end + CONTEXT);
+		const part = text.slice(from, to);
+		const body = part.length > LINE_MAX ? `${part.slice(0, LINE_MAX - 1)}…` : `${part}${to < text.length ? "…" : ""}`;
+		return `${from > 0 ? "…" : ""}${body}`;
+	};
+	return `${cut(was)} → ${cut(now)}`;
 }
 
 /**
@@ -165,9 +224,7 @@ function fieldLine(contract: GoalContract, field: GoalField): string {
 export function changeWords(change: GoalChangeView): string | undefined {
 	const { before, after } = change;
 	if (!before || !after || !change.changed.length) return undefined;
-	return change.changed
-		.map((field) => `${FIELD_WORDS[field]}: ${fieldLine(before, field)} → ${fieldLine(after, field)}`)
-		.join("; ");
+	return change.changed.map((field) => `${FIELD_WORDS[field]}: ${fieldChange(before, after, field)}`).join("; ");
 }
 
 /**

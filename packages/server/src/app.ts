@@ -355,6 +355,8 @@ export function createApp(options: AppOptions): App {
 						}
 						return;
 					}
+					// a socket opened before the shutdown: it may still watch, but starts nothing (a resume, a redo)
+					if (closing) throw new ApiError(503, "shutting_down", SHUTTING_DOWN);
 					if (!run) {
 						out({
 							type: "error",

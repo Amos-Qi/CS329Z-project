@@ -39,8 +39,11 @@ export function GoalDetails({
 	}, [requested, edit, overview, panel.busy]);
 	if (!overview) return null;
 	const canEdit = panel.live && !panel.busy;
-	// the latest change of yours to this goal that the repair applied (a failed or stopped one changed nothing)
+	// the latest change of yours to this goal that the repair applied (a failed or stopped one changed nothing),
+	// and whether the plan shown still has it (a later re-plan, or a redo that restored an earlier plan, may not)
 	const changed = panel.goalChanges.findLast((c) => c.nodeId === node.id && c.outcome === "applied");
+	const after = changed?.after;
+	const holds = !after || !!changed?.changed.every((f) => JSON.stringify(node[f]) === JSON.stringify(after[f]));
 	// the tree's root is the user's request, whatever its id (as goalChangeCost decides it)
 	const editsRoot = edit?.nodeId === overview.tree.id;
 	const beginEdit = (node: PlanGoalNode) => {
@@ -87,6 +90,7 @@ export function GoalDetails({
 					<span>
 						Changed by you at <span className="mono">{changed.t}</span>
 						{changed.planVersion ? ` · plan v${changed.planVersion}` : ""}
+						{holds ? "" : " · no longer in the current plan"}
 					</span>
 				</p>
 			) : null}
