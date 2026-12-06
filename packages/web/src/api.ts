@@ -1,9 +1,15 @@
 /**
  * Talking to the server: REST for tasks/runs/info and starting runs, one WebSocket per open run
- * for its trace and control state (packages/server/src/main.ts).
+ * for its trace and control state (packages/server/src/main.ts, app.ts).
+ *
+ * A server started with VCM_TOKEN needs its token on every request: open the panel once with
+ * `?token=<token>`. The token is kept for the tab (sessionStorage) and taken out of the address, then
+ * sent as `Authorization: Bearer` on REST calls and as `?token=` where no header can be set (the
+ * WebSocket, sendBeacon).
  */
 
 import type {
+	ApiErrorCode,
 	ClientMessage,
 	RunControlState,
 	RunSummary,
@@ -17,10 +23,88 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 export type { ServerInfo, StartRunRequest };
 
-async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
-	const res = await fetch(path, init);
-	const body = await res.json();
-	if (!res.ok) throw new Error(body?.error ?? res.statusText);
+/** sessionStorage key of the server token. */
+export const TOKEN_KEY = "vcm.token";
+
+let token: string | undefined;
+
+/**
+ * Reads the server token: `?token=` in the address (stored for the tab and removed from the address,
+ * keeping the other parameters), else the one stored for the tab. Runs once at load; returns the token.
+ */
+export function readToken(): string | undefined {
+	if (typeof location === "undefined") return token;
+	const params = new URLSearchParams(location.search);
+	const given = params.get("token");
+	if (given) {
+		token = given;
+		try {
+			sessionStorage.setItem(TOKEN_KEY, given);
+		} catch {
+			// private mode: the token lasts until the page reloads
+		}
+		params.delete("token");
+		const query = params.toString();
+		try {
+			history.replaceState(history.state, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
+		} catch {
+			// browsers throttle history updates; the token then just stays visible
+		}
+		return token;
+	}
+	try {
+		token = sessionStorage.getItem(TOKEN_KEY) ?? token;
+	} catch {
+		// no storage: no stored token
+	}
+	return token;
+}
+
+readToken();
+
+/** The server token for this tab, if the panel was opened with one. */
+export function apiToken(): string | undefined {
+	return token;
+}
+
+/** `path` with `?token=` (or `&token=`) added when there is a token, for requests that cannot carry a header. */
+export function withToken(path: string): string {
+	return token ? `${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}` : path;
+}
+
+/** The WebSocket address of the server (through the page's own host, as Vite proxies it). */
+export function wsUrl(): string {
+	const protocol = location.protocol === "https:" ? "wss" : "ws";
+	return withToken(`${protocol}://${location.host}/ws`);
+}
+
+/** A non-2xx answer: the server's message, its HTTP status, and its machine-readable code when it sent one. */
+export class ApiRequestError extends Error {
+	readonly status: number;
+	readonly code: ApiErrorCode | undefined;
+
+	constructor(status: number, code: ApiErrorCode | undefined, message: string) {
+		super(message);
+		this.name = "ApiRequestError";
+		this.status = status;
+		this.code = code;
+	}
+}
+
+async function getJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+	const headers = new Headers(init.headers);
+	if (token) headers.set("authorization", `Bearer ${token}`);
+	const res = await fetch(path, { ...init, headers });
+	// a proxy error (Vite answers 502 text/plain while the server restarts) has no JSON body
+	const body: unknown = await res.json().catch(() => undefined);
+	if (!res.ok) {
+		// an error body is ApiErrorBody when the server sent it; anything else falls back to the status
+		const fields: { error?: unknown; code?: unknown } = typeof body === "object" && body !== null ? body : {};
+		const message = typeof fields.error === "string" ? fields.error : res.statusText || `HTTP ${res.status}`;
+		const code = typeof fields.code === "string" ? (fields.code as ApiErrorCode) : undefined;
+		throw new ApiRequestError(res.status, code, message);
+	}
+	if (body === undefined) throw new ApiRequestError(res.status, undefined, "The server's answer is not JSON");
 	return body as T;
 }
 
@@ -76,12 +160,11 @@ export function useRun(runId: string | undefined): RunConnection {
 		setControl(undefined);
 		setError(undefined);
 		if (!runId) return;
-		const protocol = location.protocol === "https:" ? "wss" : "ws";
 		let closed = false;
 		let attempt = 0;
 		let timer = 0;
 		const connect = () => {
-			const socket = new WebSocket(`${protocol}://${location.host}/ws`);
+			const socket = new WebSocket(wsUrl());
 			socketRef.current = socket;
 			socket.onopen = () => {
 				attempt = 0;
