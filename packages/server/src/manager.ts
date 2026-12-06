@@ -13,13 +13,15 @@ import { join, sep } from "node:path";
 import {
 	type AgentKind,
 	type BenchmarkInfo,
+	isLive,
 	isRunId,
 	type RunSummary,
+	reduceTrace,
 	type StartRunRequest,
 	type TaskSummary,
 	type TraceEvent,
 } from "@vcm/protocol";
-import type { RunBackend } from "./app.ts";
+import type { RunBackend, RunShutdown } from "./app.ts";
 import type { Config } from "./config.ts";
 import { DEMO_TASK } from "./demo-agent.ts";
 import { ApiError } from "./errors.ts";
@@ -172,6 +174,10 @@ export class RunManager implements RunBackend {
 	private harbor = new Map<string, HarborTrial>();
 	/** Unreadable entries listRuns has warned about (once each). */
 	private readonly warned = new Set<string>();
+	/** shutdown() began: startRun refuses (503), and a run whose creation finishes after it is disposed. */
+	private closing = false;
+	/** Run.create calls in flight: shutdown waits a moment for them, so their runs are disposed, not leaked. */
+	private readonly creating = new Set<Promise<Run>>();
 
 	/** `agents.model` runs the configured model; `agents.scripted` is the scripted demo agent. */
 	constructor(config: Config, agents: Partial<Record<AgentKind, SessionFactory>>) {
@@ -188,6 +194,7 @@ export class RunManager implements RunBackend {
 	}
 
 	async startRun({ taskId, variant: variantId, agent = "model", pauseAfterPlan }: StartRunRequest): Promise<Run> {
+		if (this.closing) throw shuttingDown();
 		const createSession = Object.hasOwn(this.agents, agent) ? this.agents[agent] : undefined;
 		if (!createSession) throw new ApiError(400, "agent_unavailable", `No ${agent} agent is configured`);
 		const task = this.tasks().find((t) => t.id === taskId);
@@ -200,19 +207,28 @@ export class RunManager implements RunBackend {
 			(id) => this.runs.has(id) || this.starting.has(id) || existsSync(join(this.config.runsDir, id)),
 		);
 		this.starting.add(runId);
+		const creating = Run.create({
+			runId,
+			runDir: join(this.config.runsDir, runId),
+			task,
+			variant,
+			createSession,
+			pauseAfterPlan: pauseAfterPlan ?? this.config.pauseAfterPlan,
+			gateEdits: this.config.gateEdits,
+		});
+		this.creating.add(creating);
 		let run: Run;
 		try {
-			run = await Run.create({
-				runId,
-				runDir: join(this.config.runsDir, runId),
-				task,
-				variant,
-				createSession,
-				pauseAfterPlan: pauseAfterPlan ?? this.config.pauseAfterPlan,
-				gateEdits: this.config.gateEdits,
-			});
+			run = await creating;
 		} finally {
 			this.starting.delete(runId);
+			this.creating.delete(creating);
+		}
+		// the server began shutting down while the run was set up: it never starts (its folder holds no
+		// run_started, so listRuns skips it)
+		if (this.closing) {
+			run.dispose();
+			throw shuttingDown();
 		}
 		this.runs.set(runId, run);
 		run.start();
@@ -221,6 +237,42 @@ export class RunManager implements RunBackend {
 
 	live(runId: string): Run | undefined {
 		return this.runs.get(runId);
+	}
+
+	/** How many runs have not ended yet. */
+	liveRuns(): number {
+		return [...this.runs.values()].filter((run) => isLive(reduceTrace(run.trace.events))).length;
+	}
+
+	/**
+	 * Ends every run within about `budgetMs` (Run.shutdown: run_ended{aborted, reason "shutdown", detail
+	 * `reason`}) and disposes all of them, ended ones too (their sessions hold timers and sockets). From the
+	 * first call on, startRun refuses with 503.
+	 */
+	async shutdown(reason: string, budgetMs: number): Promise<RunShutdown[]> {
+		this.closing = true;
+		const started = Date.now();
+		// a start in flight finishes first: startRun then disposes its run itself
+		if (this.creating.size) {
+			const wait = delay(Math.min(1000, budgetMs));
+			await Promise.race([Promise.allSettled([...this.creating]), wait.done]);
+			wait.cancel();
+		}
+		const left = Math.max(0, budgetMs - (Date.now() - started));
+		return Promise.all(
+			[...this.runs.values()].map(async (run): Promise<RunShutdown> => {
+				const outcome = await run.shutdown(reason, left).catch((error: unknown) => {
+					console.error(`[vcm] shutting down ${run.runId} failed:`, error);
+					return "timed_out" as const;
+				});
+				try {
+					run.dispose();
+				} catch (error) {
+					console.warn(`[vcm] disposing ${run.runId} failed:`, error);
+				}
+				return { runId: run.runId, outcome };
+			}),
+		);
 	}
 
 	/**
@@ -349,6 +401,25 @@ export class RunManager implements RunBackend {
 		console.warn(message);
 	}
 }
+
+/** Resolves after `ms`, or when `cancel` is called (so a finished wait leaves no timer behind). */
+function delay(ms: number): { done: Promise<void>; cancel(): void } {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let finish!: () => void;
+	const done = new Promise<void>((resolve) => {
+		finish = resolve;
+		timer = setTimeout(resolve, Math.max(0, ms));
+	});
+	return {
+		done,
+		cancel: () => {
+			clearTimeout(timer);
+			finish();
+		},
+	};
+}
+
+const shuttingDown = () => new ApiError(503, "shutting_down", "The server is shutting down");
 
 /** Callers check ids already; this keeps a bad one from ever reaching a path. */
 function checkRunId(runId: string): void {

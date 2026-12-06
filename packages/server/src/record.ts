@@ -5,6 +5,11 @@
  *
  *   npm run record -- [--task <id>] [--variant <id>] [--agent model|scripted] [--model <openrouter id>] [--gate] [--json]
  *   npm run demo:record [-- --variant misleading-doc]      the scripted agent (no API key)
+ *
+ * Ctrl-C (or SIGTERM) while the run is going ends it as the host (Run.shutdown): run_ended{aborted,
+ * reason "shutdown", detail "Recording interrupted (SIGINT)"}, and the record is still printed. The
+ * duplicate SIGINT npm forwards right after the terminal's is ignored; a second Ctrl-C a second or more
+ * later exits at once (130).
  */
 
 import { execFile } from "node:child_process";
@@ -16,6 +21,7 @@ import { config, prepareAgentEnvironment } from "./config.ts";
 import { DEMO_TASK, demoSessionFactory } from "./demo-agent.ts";
 import { RunManager } from "./manager.ts";
 import { piSessionFactory } from "./session.ts";
+import { installShutdown } from "./shutdown.ts";
 
 const { values } = parseArgs({
 	options: {
@@ -33,6 +39,22 @@ const agent = values.agent === "scripted" ? "scripted" : "model";
 const runConfig = { ...config, model: values.model ?? config.model, gateEdits: values.gate || config.gateEdits };
 const manager = new RunManager(runConfig, { model: piSessionFactory(runConfig), scripted: demoSessionFactory(2000) });
 const run = await manager.startRun({ taskId: values.task, variant: values.variant, agent, pauseAfterPlan: false });
+// The first Ctrl-C ends the run, and the record is still printed: a clean interrupt does not exit, a forced
+// (second Ctrl-C) or overdue one does. Under `npm run`, npm forwards the terminal's SIGINT, so the process
+// gets it twice within milliseconds; installShutdown ignores such repeats. The shutdown resolves within its
+// budget even when the aborted work hangs, where settled() would wait for it.
+let interrupted: Promise<unknown> | undefined;
+const uninstall = installShutdown({
+	signals: ["SIGINT", "SIGTERM"],
+	deadlineMs: 10_000,
+	shutdown: async (signal) => {
+		interrupted = run.shutdown(`Recording interrupted (${signal})`);
+		await interrupted;
+	},
+	exit: (code) => {
+		if (code !== 0) process.exit(code);
+	},
+});
 await new Promise<void>((resolve) => {
 	const off = run.trace.subscribe((event) => {
 		if (event.type === "run_ended") {
@@ -41,7 +63,9 @@ await new Promise<void>((resolve) => {
 		}
 	});
 });
-await run.settled();
+await (interrupted ?? run.settled());
+// grading and printing are not the run: a Ctrl-C from here on kills the process as usual
+uninstall();
 const state = reduceTrace(run.trace.events);
 run.dispose();
 

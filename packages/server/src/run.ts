@@ -41,9 +41,12 @@ import {
 	reduceTrace,
 	type TraceEventBody,
 } from "@vcm/protocol";
+import type { ShutdownOutcome } from "./app.ts";
 import { BoundaryGate } from "./boundary-gate.ts";
 import { Checkpointer } from "./checkpointer.ts";
+import { ApiError } from "./errors.ts";
 import type { SessionFactory } from "./session.ts";
+import { settlesWithin } from "./shutdown.ts";
 import { makeRewriter, prepareWorkspace, type TaskSpec, type Variant } from "./tasks.ts";
 import { TraceStore } from "./trace-store.ts";
 
@@ -94,6 +97,8 @@ export class Run {
 	private baseline = "";
 	private running: Promise<void> | undefined;
 	private revising = false;
+	/** A redo or goal revision in flight (revise, editGoal), from its first line to its last; never rejects. */
+	private revision: Promise<void> | undefined;
 	private goalRepairAbort: AbortController | undefined;
 	private readonly extension: ReturnType<typeof createModulesExtension>;
 	/** What the extension calls back into: the trace, the boundary gate and the checkpointer. */
@@ -104,10 +109,19 @@ export class Run {
 	 * ended: run_ended is written. runPrompt and a redo reopen it, so a redo after the end gets its own run_ended.
 	 */
 	private endState: "open" | "ending" | "ended" = "open";
-	/** Hook (H-shutdown's Run.shutdown sets it): endRun then closes attempts and ends the run as "shutdown". */
+	/** Run.shutdown sets it: endRun then closes attempts and ends the run as "shutdown". */
 	private shuttingDown = false;
-	/** Hook (H-shutdown): the host's words for why it ended the run, e.g. "The server shut down (SIGTERM)". */
+	/** Run.shutdown: the host's words for why it ended the run, e.g. "The server shut down (SIGTERM)". */
 	private hostDetail: string | undefined;
+	/** Shutdown began: handle() refuses every message. */
+	private closed = false;
+	/** The first shutdown() call's result, returned to later calls. */
+	private shutdownResult: Promise<ShutdownOutcome> | undefined;
+	/** Shutdown's fallback is ending the run: nothing ends it again, and an endRun under way writes nothing more. */
+	private finalized = false;
+	/** The fallback's run_ended is written: work that hung and resumes late adds nothing to the trace. */
+	private sealed = false;
+	private disposed = false;
 	private readonly promptOverride: string | undefined;
 	private interventions = 0;
 	/** Steered notes and corrections not yet delivered to the agent: intervention id → steered text. */
@@ -147,7 +161,10 @@ export class Run {
 		// The extension needs the host before the Run exists, so route its calls through a late-bound reference.
 		let run: Run | undefined;
 		const host: ModulesHost = {
-			emit: (event) => trace.append(event),
+			// after shutdown's fallback wrote run_ended, work that hung and resumes late adds nothing to the trace
+			emit: (event) => {
+				if (!run?.sealed) trace.append(event);
+			},
 			boundary: (request, signal) => (run as Run).gate.wait(request, signal),
 			checkpoint: async (request) => {
 				// boundary checkpoints keep their label and shape; the others (run_end, …) are labelled by kind
@@ -211,7 +228,7 @@ export class Run {
 				run.rawToolCalls.add(event.toolCallId);
 				const start = rawStarts.get(event.toolCallId);
 				rawStarts.delete(event.toolCallId);
-				if (traced.has(event.toolCallId)) return;
+				if (traced.has(event.toolCallId) || run.sealed) return;
 				const content = event.result?.content;
 				const text = stripAnsi(Array.isArray(content) ? contentText(content) : String(event.result ?? ""));
 				trace.append({
@@ -270,6 +287,7 @@ export class Run {
 	}
 
 	private runPrompt(text: string): void {
+		if (this.finalized) return;
 		// a new prompt (the first, a redo's, the one after a goal repair) ends the run again when it is done
 		this.endState = "open";
 		const work = (async () => {
@@ -308,30 +326,30 @@ export class Run {
 	 * Order (plan X8); the numbered hooks are where later batches add their step:
 	 *   1 drop queued notes · 2 run_end checkpoint + close open attempts · 3 reason · 4 audit · 5 stats ·
 	 *   6 run_ended · 7 record.json · 8 disarm
+	 * When Run.shutdown's fallback ends the run while this one waits for git, it stops at the next step.
 	 */
 	private async endRun(failure?: RunFailure): Promise<void> {
-		if (this.endState !== "open") return;
+		if (this.finalized || this.endState !== "open") return;
 		this.endState = "ending";
-		const stopped = this.stopRequested || this.shuttingDown;
+		// a shutdown that begins while this end is being written does not change it
+		const shutdown = this.shuttingDown;
+		const stopped = this.stopRequested || shutdown;
 		// 1. hook (K-note-queue): this.notes.dropAll(stopped ? "stop" : "run_ended")
 		// 2. one run_end checkpoint (also with nothing open); every open attempt ends as abandoned at it
-		const cause: AttemptCloseCause = this.shuttingDown
-			? "shutdown"
-			: stopped
-				? "stop"
-				: failure
-					? "error"
-					: "unfinished";
+		const cause: AttemptCloseCause = shutdown ? "shutdown" : stopped ? "stop" : failure ? "error" : "unfinished";
 		// the plan's first unfinished module, read before the close: nextUnfinishedModule skips abandoned attempts,
 		// so a module the agent finished, started again and left open would read as finished after it
 		const next = this.store.nextUnfinishedModule();
 		const closed = await closeOpenAttempts(this.store, this.host, cause, this.session.sessionManager.getLeafId());
 		if (closed.error) console.error(`[vcm] run-end checkpoint failed for ${this.runId}: ${closed.error}`);
+		if (this.finalized) return;
 		// 3. why it ended
-		const ending = this.ending(stopped, failure, next);
+		const ending = this.ending(stopped, shutdown, failure, next);
 		// 4. the audit diffs against the run_end commit (it takes no snapshot of its own)
 		try {
-			this.trace.append({ type: "audit", report: await this.audit(closed.checkpoint?.commit) });
+			const report = await this.audit(closed.checkpoint?.commit);
+			if (this.finalized) return;
+			this.trace.append({ type: "audit", report });
 		} catch (e) {
 			console.error(`[vcm] audit failed for ${this.runId}:`, e);
 		}
@@ -348,9 +366,14 @@ export class Run {
 	 * run_ended's fields. A Stop (or shutdown) wins over the error an aborted model call reports. `next`: the plan's
 	 * first unfinished module before the open attempts were closed.
 	 */
-	private ending(stopped: boolean, failure: RunFailure | undefined, next: string | undefined): RunEnding {
-		const detail = this.hostDetail ? { detail: this.hostDetail } : {};
-		if (this.shuttingDown) return { status: "aborted", reason: "shutdown", ...detail };
+	private ending(
+		stopped: boolean,
+		shutdown: boolean,
+		failure: RunFailure | undefined,
+		next: string | undefined,
+	): RunEnding {
+		const detail = shutdown && this.hostDetail ? { detail: this.hostDetail } : {};
+		if (shutdown) return { status: "aborted", reason: "shutdown", ...detail };
 		if (stopped) return { status: "aborted", reason: "stopped", ...detail };
 		if (failure) return { status: "error", error: failure.message, reason: failure.reason, ...detail };
 		if (next) {
@@ -365,9 +388,9 @@ export class Run {
 		return { status: "completed", reason: "done", ...detail };
 	}
 
-	/** Appends run_ended unless this opening already has one (H-shutdown's timed-out fallback may write it). */
+	/** Appends run_ended unless this opening already has one (shutdown's fallback may have written it). */
 	private appendRunEnded(ending: RunEnding): void {
-		if (this.endState === "ended") return;
+		if (this.finalized || this.endState === "ended") return;
 		this.trace.append({ type: "run_ended", ...ending });
 		this.endState = "ended";
 	}
@@ -395,6 +418,112 @@ export class Run {
 		this.gate.pauseAtBoundary = false;
 		this.gate.pauseAfterPlan = false;
 		this.notifyControl();
+	}
+
+	// ---- shutdown -------------------------------------------------------------------------------
+
+	/**
+	 * The host ends the run: a server shutdown, an interrupted recording, a benchmark interrupt or time limit.
+	 * Like stop(), but no overseer intervention is recorded (the overseer did not stop it), run_ended says
+	 * reason "shutdown" with `detail` (the host's words), and it always finishes within `budgetMs`. When nothing
+	 * ended the run in time (the abort or the run-end snapshot hung), or nothing was running that would end it,
+	 * it writes run_ended itself, without git. From the first call on, handle() refuses every message. Later
+	 * calls return the first call's promise. It does not dispose the session (the caller does).
+	 *
+	 * ended: the run ended during this call · already_ended: nothing was live · timed_out: the fallback ended it.
+	 */
+	shutdown(detail: string, budgetMs = 4000): Promise<ShutdownOutcome> {
+		if (!this.shutdownResult) {
+			this.closed = true;
+			this.shutdownResult = this.shutDown(detail, budgetMs);
+		}
+		return this.shutdownResult;
+	}
+
+	private async shutDown(detail: string, budgetMs: number): Promise<ShutdownOutcome> {
+		if (!this.busyOrLive()) return "already_ended";
+		this.shuttingDown = true;
+		this.hostDetail = detail;
+		this.goalRepairAbort?.abort(new Error(detail));
+		this.gate.pauseAtBoundary = false;
+		this.gate.pauseAfterPlan = false;
+		// held at a boundary: boundary_resumed(stop), as an abort does
+		const pending = this.gate.current;
+		if (pending) this.gate.decide(pending.boundaryId, { action: "stop" });
+		this.notifyControl();
+		const settled = await settlesWithin(
+			(async () => {
+				await this.session.abort();
+				await this.quiet();
+			})(),
+			budgetMs,
+		);
+		if (settled && !isLive(reduceTrace(this.trace.events))) return "ended";
+		await this.finalize(settled ? detail : `${detail} (timed out)`);
+		return settled ? "ended" : "timed_out";
+	}
+
+	/** Whether anything is running (a prompt, a redo or goal revision) or the trace has not ended. */
+	private busyOrLive(): boolean {
+		return (
+			this.running !== undefined ||
+			this.revision !== undefined ||
+			this.revising ||
+			isLive(reduceTrace(this.trace.events))
+		);
+	}
+
+	/** Resolves when no prompt and no redo or goal revision is in flight. */
+	private async quiet(): Promise<void> {
+		while (this.running || this.revision) {
+			await this.running;
+			await this.revision;
+		}
+	}
+
+	/**
+	 * Shutdown's fallback for a run nothing else ended: no git (the snapshot may be what hung), so the open
+	 * attempts close without an end state, then stats and run_ended. Once it starts, endRun writes nothing more.
+	 */
+	private async finalize(detail: string): Promise<void> {
+		if (this.finalized || this.endState === "ended") return;
+		this.finalized = true;
+		// hook (K-note-queue): this.notes.dropAll("stop")
+		const closed = await closeOpenAttempts(this.store, this.host, "shutdown", this.leafId(), { snapshot: false });
+		if (closed.closed.length)
+			console.warn(`[vcm] ${this.runId}: closed ${closed.closed.join(", ")} without a snapshot`);
+		this.writeStats();
+		this.trace.append({ type: "run_ended", status: "aborted", reason: "shutdown", detail });
+		this.endState = "ended";
+		this.sealed = true;
+		this.disarm();
+	}
+
+	/** The session's current entry, or undefined when the session cannot say (it is being torn down). */
+	private leafId(): string | null | undefined {
+		try {
+			return this.session.sessionManager.getLeafId();
+		} catch {
+			return undefined;
+		}
+	}
+
+	/** Keeps `work` (a redo or goal revision) as the revision in flight until it settles. */
+	private tracked(work: Promise<void>): Promise<void> {
+		const revision = work.then(
+			() => undefined,
+			() => undefined,
+		);
+		this.revision = revision;
+		void revision.then(() => {
+			if (this.revision === revision) this.revision = undefined;
+		});
+		return work;
+	}
+
+	/** A Stop or a shutdown: a redo or goal revision being set up then ends the run instead of prompting. */
+	private get halted(): boolean {
+		return this.stopRequested || this.shuttingDown;
 	}
 
 	// ---- interventions -------------------------------------------------------------------------
@@ -437,6 +566,7 @@ export class Run {
 	}
 
 	async handle(message: ClientMessage): Promise<void> {
+		if (this.closed) throw new ApiError(503, "shutting_down", "The server is shutting down");
 		switch (message.type) {
 			case "subscribe":
 				return;
@@ -498,12 +628,16 @@ export class Run {
 	}
 
 	/** Replan contracts, retaining files and unrelated completed work rather than rewinding everything. */
-	async editGoal(edit: GoalEdit): Promise<void> {
+	editGoal(edit: GoalEdit): Promise<void> {
+		return this.tracked(this.reviseGoal(edit));
+	}
+
+	private async reviseGoal(edit: GoalEdit): Promise<void> {
 		const plan = this.store.currentPlan;
 		if (this.revising) throw new Error("A revision is already in progress.");
 		// a run that is ending (run_ended not yet written) or being stopped takes no goal change: the repair would
 		// plan after run_ended and prompt the agent again, undoing the Stop
-		if (this.endState !== "open" || this.stopRequested || !isLive(reduceTrace(this.trace.events)))
+		if (this.endState !== "open" || this.halted || !isLive(reduceTrace(this.trace.events)))
 			throw new Error("Goal changes require a live run.");
 		if (!plan || plan.version !== edit.planVersion) throw new Error("The plan changed. Reopen the goal before saving.");
 		if (plan.tree && goalEditIsUnchanged(plan.tree, edit)) return;
@@ -528,22 +662,22 @@ export class Run {
 			failure = error;
 		} finally {
 			// A repair that did not apply leaves the interrupted module open: close it (its definition and files are
-			// kept). After a Stop, endRun closes it instead, with cause "stop".
+			// kept). After a Stop or a shutdown, endRun closes it instead, with cause "stop" or "shutdown".
 			const active = this.store.activeAttempt;
-			if (active && !this.session.isStreaming && !this.stopRequested)
+			if (active && !this.session.isStreaming && !this.halted)
 				this.store.endAttempt(active.attemptId, {
 					status: "abandoned",
 					cause: "goal_revision",
 					summary: GOAL_REVISION_SUMMARY,
 				});
 			this.goalRepairAbort = undefined;
-			// after a Stop it stays busy until the run has ended (endWhileBusy)
-			if (!this.stopRequested) {
+			// after a Stop or a shutdown it stays busy until the run has ended (endWhileBusy)
+			if (!this.halted) {
 				this.revising = false;
 				this.notifyControl();
 			}
 		}
-		if (this.stopRequested) {
+		if (this.halted) {
 			await this.endWhileBusy();
 			return;
 		}
@@ -565,7 +699,11 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 	 * Conservative revision: rewind the conversation and workspace to just before `attemptId`
 	 * started, invalidate it and everything after it, apply the edits, and re-run from there.
 	 */
-	async revise(attemptId: string, edits: ModuleEdit[], note: string | undefined): Promise<void> {
+	revise(attemptId: string, edits: ModuleEdit[], note: string | undefined): Promise<void> {
+		return this.tracked(this.redo(attemptId, edits, note));
+	}
+
+	private async redo(attemptId: string, edits: ModuleEdit[], note: string | undefined): Promise<void> {
 		const attempt = this.store.attempt(attemptId);
 		if (!attempt) throw new Error(`Unknown attempt ${attemptId}`);
 		// a stale redo panel (another tab redid an earlier module) must not rewind to discarded work
@@ -586,6 +724,8 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 			if (pending) this.gate.decide(pending.boundaryId, { action: "revise" });
 			if (this.session.isStreaming) await this.session.abort();
 			await this.settled();
+			// shutdown's fallback ended the run while this waited: rewind nothing
+			if (this.finalized) return;
 			// the redo continues this run: it ends with its own run_ended, also when a Stop cancels it below
 			this.endState = "open";
 
@@ -617,8 +757,8 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 			]
 				.filter(Boolean)
 				.join("\n\n");
-			// Stop pressed while the redo was set up: nothing is prompted, the run ends as stopped
-			if (this.stopRequested) await this.endWhileBusy();
+			// Stop pressed (or a shutdown began) while the redo was set up: nothing is prompted, the run ends
+			if (this.halted) await this.endWhileBusy();
 			else {
 				this.revising = false;
 				this.runPrompt(message);
@@ -722,7 +862,10 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 		};
 	}
 
+	/** Idempotent (the manager disposes every run on shutdown; benchmark.ts disposes its own). */
 	dispose(): void {
+		if (this.disposed) return;
+		this.disposed = true;
 		this.goalRepairAbort?.abort();
 		this.session.dispose();
 	}

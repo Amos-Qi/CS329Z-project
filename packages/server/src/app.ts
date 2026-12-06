@@ -8,6 +8,10 @@
  * paths gets 403, not 404. The server never sends CORS headers. Every WebSocket frame is checked
  * (checkClientMessage) and handled inside one try/catch, so a malformed frame gets an error back and
  * never takes the process down.
+ *
+ * `close` is the shutdown (shutdown.ts calls it on a signal): new requests and handshakes get 503, the
+ * backend ends its runs, the study log is drained, and the WebSockets close only after the runs ended,
+ * so subscribers get the final run_ended.
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -31,6 +35,7 @@ import { type WebSocket, WebSocketServer } from "ws";
 import { ApiError, toServerError } from "./errors.ts";
 import { type AccessPolicy, checkAccess, type Verdict } from "./guard.ts";
 import { hasBody, readJson, rejectUpgrade, sendError, sendJson, WS_MAX_BYTES } from "./http.ts";
+import { settlesWithin } from "./shutdown.ts";
 
 /** What the HTTP/WS layer needs from a live run. Run implements it. */
 export interface LiveRunHandle {
@@ -39,6 +44,21 @@ export interface LiveRunHandle {
 	controlState(): RunControlState;
 	onControl(listener: (state: RunControlState) => void): () => void;
 	handle(message: ClientMessage): Promise<void>;
+}
+
+/** How a shutdown left one run: ended by it, already over, or ended by the timed-out fallback (no git). */
+export type ShutdownOutcome = "ended" | "already_ended" | "timed_out";
+
+export interface RunShutdown {
+	runId: string;
+	outcome: ShutdownOutcome;
+}
+
+/** What App.close did. `forced`: connections still open at the end of the budget were cut. */
+export interface ShutdownReport {
+	runs: RunShutdown[];
+	ms: number;
+	forced: boolean;
 }
 
 /** What the HTTP/WS layer needs from runs. RunManager implements it; phase 3's guest server supplies its own. */
@@ -52,10 +72,18 @@ export interface RunBackend {
 	/** Host mode only: absent → GET /api/tasks answers [] and POST /api/runs answers 405. */
 	listTasks?(): TaskSummary[];
 	startRun?(request: StartRunRequest): Promise<{ summary(): RunSummary }>;
+	/**
+	 * Ends every live run within about `budgetMs`, each with run_ended{aborted, reason "shutdown", detail
+	 * `reason`} (the host's words, e.g. "The server shut down (SIGINT)"), and refuses new runs from then on.
+	 * Called once, by App.close.
+	 */
+	shutdown(reason: string, budgetMs: number): Promise<RunShutdown[]>;
 }
 
-/** The study log's handler (study-log.ts): it reads the body and answers itself. */
-export type StudyLogRoute = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+/** The study log's handler (study-log.ts): it reads the body and answers itself; `drain` waits for its writes. */
+export type StudyLogRoute = ((req: IncomingMessage, res: ServerResponse) => Promise<void>) & {
+	drain?(): Promise<void>;
+};
 
 export interface AppOptions {
 	backend: RunBackend;
@@ -66,8 +94,8 @@ export interface AppOptions {
 	log?: Pick<Console, "log" | "warn" | "error">;
 }
 
-/** Why a WebSocket handshake is refused: access (401/403), or no WebSocket at that path (404). */
-export type UpgradeVerdict = Verdict | { ok: false; status: 404; code: ApiErrorCode; error: string };
+/** Why a WebSocket handshake is refused: access (401/403), no WebSocket at that path (404), or shutting down (503). */
+export type UpgradeVerdict = Verdict | { ok: false; status: 404 | 503; code: ApiErrorCode; error: string };
 
 /** One WebSocket client's logic, without the socket. */
 export interface ClientSession {
@@ -88,6 +116,13 @@ export interface App {
 	connect(send: (message: ServerMessage) => void): ClientSession;
 	/** Listens on host:port; rejects on a listen error (EADDRINUSE, …). */
 	listen(host: string, port: number): Promise<AddressInfo>;
+	/**
+	 * The shutdown, within about `budgetMs`: refuse new requests and handshakes (503 shutting_down), end the
+	 * runs (the backend gets the budget less 1 s, at least 500 ms), drain the study log, close the WebSockets
+	 * (1001) once the runs ended, then wait for the server to close, cutting any connection still open when the
+	 * budget runs out. Idempotent: later calls return the first call's promise. Never rejects.
+	 */
+	close(reason: string, budgetMs: number): Promise<ShutdownReport>;
 }
 
 type Method = "GET" | "POST";
@@ -99,6 +134,15 @@ interface Route {
 
 /** At most this many distinct refusals are logged (a client cycling Host values cannot grow the set forever). */
 const MAX_LOGGED_REFUSALS = 100;
+
+/** How long WebSocket clients get to answer the close frame before they are cut off. */
+const WS_CLOSE_GRACE_MS = 250;
+/** What the backend's share of the close budget leaves for the study log, the sockets and the server. */
+const CLOSE_RESERVE_MS = 1000;
+/** The least time the backend gets to end its runs. */
+const MIN_RUN_BUDGET_MS = 500;
+
+const SHUTTING_DOWN = "The server is shutting down";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -118,6 +162,10 @@ function runIdParam(raw: string): string {
 export function createApp(options: AppOptions): App {
 	const { backend, policy, info, studyLog } = options;
 	const log = options.log ?? console;
+
+	/** close() was called: new requests and handshakes get 503. */
+	let closing = false;
+	let closed: Promise<ShutdownReport> | undefined;
 
 	const startRun = backend.startRun?.bind(backend);
 	const routes: Route[] = [
@@ -201,6 +249,8 @@ export function createApp(options: AppOptions): App {
 				noteRefusal(req, verdict.code);
 				throw new ApiError(verdict.status, verdict.code, verdict.error);
 			}
+			// any body is left unread: the answer closes the connection
+			if (closing) throw new ApiError(503, "shutting_down", SHUTTING_DOWN, true);
 			try {
 				path = new URL(req.url ?? "/", "http://x").pathname;
 			} catch {
@@ -244,7 +294,9 @@ export function createApp(options: AppOptions): App {
 			path = undefined;
 		}
 		if (path !== "/ws") return { ok: false, status: 404, code: "not_found", error: "The WebSocket endpoint is /ws" };
-		return checkAccess(req, policy);
+		const verdict = checkAccess(req, policy);
+		if (verdict.ok && closing) return { ok: false, status: 503, code: "shutting_down", error: SHUTTING_DOWN };
+		return verdict;
 	}
 
 	function connect(send: (message: ServerMessage) => void): ClientSession {
@@ -349,12 +401,62 @@ export function createApp(options: AppOptions): App {
 		socket.on("error", () => {});
 		const verdict = upgradeVerdict(req);
 		if (!verdict.ok) {
-			if (verdict.status !== 404) noteRefusal(req, verdict.code);
+			if (verdict.status === 401 || verdict.status === 403) noteRefusal(req, verdict.code);
 			rejectUpgrade(socket, verdict.status, { error: verdict.error, code: verdict.code });
 			return;
 		}
 		wss.handleUpgrade(req, socket, head, onConnection);
 	});
+
+	/** Closes every WebSocket with 1001, waits a moment for the close handshakes, then cuts the rest off. */
+	async function closeSockets(timeLeft: () => number): Promise<void> {
+		const clients = [...wss.clients];
+		const gone = Promise.all(
+			clients.map(
+				(ws) =>
+					new Promise<void>((resolve) => {
+						if (ws.readyState === ws.CLOSED) resolve();
+						else ws.once("close", () => resolve());
+					}),
+			),
+		);
+		for (const ws of clients) ws.close(1001, "server shutting down");
+		if (!(await settlesWithin(gone, Math.min(WS_CLOSE_GRACE_MS, timeLeft()))))
+			for (const ws of clients) if (ws.readyState !== ws.CLOSED) ws.terminate();
+		wss.close();
+	}
+
+	async function shutDown(reason: string, budgetMs: number): Promise<ShutdownReport> {
+		const started = Date.now();
+		const timeLeft = () => Math.max(0, budgetMs - (Date.now() - started));
+		// 1. no new connections (since Node 19 this also drops idle keep-alive sockets); awaited at step 5
+		const serverClosed = server.listening
+			? new Promise<void>((resolve) => server.close(() => resolve()))
+			: Promise.resolve();
+		// 2. the runs end in parallel; their subscribers still get run_ended
+		let runs: RunShutdown[] = [];
+		try {
+			runs = await backend.shutdown(reason, Math.max(MIN_RUN_BUDGET_MS, budgetMs - CLOSE_RESERVE_MS));
+		} catch (error) {
+			log.error("[vcm] ending the runs failed:", error);
+		}
+		// 3. study entries already accepted reach their file
+		if (studyLog?.drain && !(await settlesWithin(studyLog.drain(), timeLeft())))
+			log.warn("[vcm] the study log did not finish writing before shutdown");
+		// 4. only now: the panels have the final events
+		try {
+			await closeSockets(timeLeft);
+		} catch (error) {
+			log.warn(`[vcm] closing the websockets: ${errorText(error)}`);
+		}
+		// 5. connections still open when the budget runs out are cut
+		let forced = false;
+		if (!(await settlesWithin(serverClosed, timeLeft()))) {
+			server.closeAllConnections();
+			forced = true;
+		}
+		return { runs, ms: Date.now() - started, forced };
+	}
 
 	return {
 		server,
@@ -362,6 +464,13 @@ export function createApp(options: AppOptions): App {
 		handle,
 		upgradeVerdict,
 		connect,
+		close: (reason, budgetMs) => {
+			if (!closed) {
+				closing = true;
+				closed = shutDown(reason, budgetMs);
+			}
+			return closed;
+		},
 		listen: (host, port) =>
 			new Promise<AddressInfo>((resolve, reject) => {
 				const onError = (error: Error) => {

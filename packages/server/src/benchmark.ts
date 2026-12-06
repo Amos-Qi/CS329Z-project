@@ -43,8 +43,12 @@ export async function runBenchmark(options: BenchmarkOptions) {
 		},
 		createSession: options.createSession,
 	});
+	// An interrupt or the time limit ends the run as the host (no overseer Stop), naming why in run_ended.detail.
+	// The shutdown resolves within its budget even when the aborted work hangs, where settled() would wait for it.
+	let interrupted: Promise<unknown> | undefined;
 	const stop = () => {
-		void run.stop();
+		const reason = options.signal?.reason;
+		interrupted ??= run.shutdown(reason instanceof Error && reason.message ? reason.message : "Benchmark interrupted");
 	};
 	options.signal?.addEventListener("abort", stop, { once: true });
 	try {
@@ -59,7 +63,7 @@ export async function runBenchmark(options: BenchmarkOptions) {
 		});
 		run.start();
 		await ended;
-		await run.settled();
+		await (interrupted ?? run.settled());
 		const state = reduceTrace(run.trace.events);
 		const plan = run.store.currentPlan;
 		const summary = {
