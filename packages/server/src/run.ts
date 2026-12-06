@@ -92,7 +92,10 @@ export class Run {
 		this.rawFile = join(options.runDir, "raw.jsonl");
 		this.trace = trace;
 		this.store = extension.store;
-		this.checkpointer = new Checkpointer(join(options.runDir, "snapshots.git"), this.workspace);
+		this.checkpointer = new Checkpointer(join(options.runDir, "snapshots.git"), this.workspace, {
+			excludes: options.task.snapshotExclude,
+			ownsWorkspace: !options.workspace,
+		});
 		this.gate = new BoundaryGate(
 			(e) => this.trace.append(e),
 			() => this.notifyControl(),
