@@ -1254,9 +1254,11 @@ textarea.field {
 		outline-offset: 0;
 	}
 }
-/* narrow: the rows drop the goal column, so module titles keep their width (a skin's own @media rule
-   wins; the run summary's module list reuses these rows with its own, more specific, layout) */
-@media (max-width: 768px) {
+/* narrow: the rows drop the goal column, so module titles keep their width (a skin's own rule wins;
+   the run summary's module list reuses these rows with its own, more specific, layout). The overview is
+   in the workflow column (WorkflowSplitView), so the column's width decides: the window's, until the 3D
+   pane takes part of it */
+@container workflow (max-width: 768px) {
 	.ov-l {
 		grid-template-columns: 34px auto minmax(0, 1fr) 0 auto auto auto 0 32px;
 		column-gap: 8px;
@@ -1269,7 +1271,7 @@ textarea.field {
    (beside them the goal would keep two or three words), and the glyph spans the lines. Every row is as
    tall as the tallest (a version chip is taller than a line of text), so each glyph sits at the same
    place in its row and the rail between them still meets both */
-@media (max-width: 480px) {
+@container workflow (max-width: 480px) {
 	.ov-l {
 		grid-auto-rows: 1fr;
 	}
@@ -3599,7 +3601,8 @@ select.field {
 	gap: 16px 40px;
 	margin: 0;
 }
-@media (max-width: 600px) {
+/* (by the workflow column's width, as the plan overview's rows) */
+@container workflow (max-width: 600px) {
 	.goal-contract {
 		grid-template-columns: minmax(0, 1fr);
 	}
@@ -3676,38 +3679,76 @@ select.field {
 	flex-shrink: 0;
 }
 
+/* ---------- 3D workflow tree: the toggle, the pane card and the split (WorkflowSplitView.tsx) ---------- */
+/* the toggle sits on a slim row under the line, at its start, so it stays put when the pane opens and
+   the column narrows (a second click lands on it again); the chevron points where the pane goes, as the
+   plan overview's does (transform, which reduced motion keeps) */
+.workflow-3d-bar {
+	display: flex;
+	justify-content: flex-start;
+	padding: 8px 20px 0;
+}
+.workflow-3d-toggle[aria-expanded="true"] {
+	background: var(--muted);
+}
+.workflow-3d-chev {
+	transition: transform 300ms var(--ease);
+}
+.workflow-3d-toggle[aria-expanded="true"] .workflow-3d-chev {
+	transform: scaleY(-1);
+}
+/* the pane is a card like the plan overview beside it (each skin gives it its own card surface): the
+   heading, one row of small tools, a line of help, then the renderer's canvas, legend and caption */
 .workflow-3d {
-	margin: 14px 0;
-	padding: 14px;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+	padding: 12px 16px 14px;
+	background: var(--card);
 	border: 1px solid var(--hair-2);
 	border-radius: 8px;
-	background: var(--card);
-	min-width: 0;
+}
+.workflow-3d-h {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 600;
+	line-height: 1.3;
 }
 .workflow-3d-tools {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
-	gap: 10px;
-	margin-top: 12px;
-}
-.workflow-3d-tools p {
+	gap: 6px 8px;
 	margin: 0;
-	flex: 1 1 240px;
 }
-.workflow-3d-tools label {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
+.workflow-3d-tools .btn {
+	height: 28px;
+	padding: 0 10px;
+	font-size: 13px;
 }
-.workflow-3d-help,
-.workflow-3d-tools {
-	color: var(--muted-fg);
+/* Freeze layout pressed: the check, a heavier edge and the hover fill (as a picked filter chip), so the
+   state is not colour alone */
+.workflow-3d-tools .btn[aria-pressed="true"] {
+	background: var(--muted);
+	color: var(--fg);
+	border-color: var(--fg-2);
+	box-shadow: inset 0 0 0 1px var(--fg-2);
+}
+.workflow-3d-tools .check {
+	min-height: 28px;
+	padding-inline: 4px;
+	font-size: 13px;
+	color: var(--fg-2);
+}
+.workflow-3d-help {
+	margin: 0;
 	font-size: 12px;
+	line-height: 1.45;
+	color: var(--muted-fg);
 }
 .workflow-3d-canvas {
 	width: 100%;
-	height: clamp(320px, 52vh, 560px);
 	position: relative;
 	overflow: hidden;
 	border-radius: 8px;
@@ -3716,87 +3757,332 @@ select.field {
 .workflow-split {
 	min-width: 0;
 }
-.workflow-split.is-split {
-	display: grid;
-	grid-template-columns: minmax(360px, var(--workflow-left, 55fr)) 12px minmax(300px, var(--workflow-right, 45fr));
-	align-items: start;
-}
+/* the column (the line and the toggle above, the overview and the card below) is a container, so the
+   cards pick their layout by the column's width, not the window's, when the pane takes part of it */
+.workflow-head,
 .workflow-primary {
+	container: workflow / inline-size;
 	min-width: 0;
 }
-.workflow-3d-launch {
-	padding: 12px 20px;
+/* the Log and Raw views share the card's narrow rules (the Log's end summary has a card header): their
+   page is the workflow container there, as wide as the window, as the column is with the pane closed */
+#main:not(.home) {
+	container: workflow / inline-size;
 }
+/* in the flow (a narrow or short screen): the pane sits under the toggle, never sticky. The canvas takes
+   what is left between the toggle and the harness bar once the card's heading, tools, key and caption
+   (about 340px with the toggle row) have theirs, at most 260px, so on a phone the whole card shows above
+   the harness bar after the reveal. Rotating and zooming take two fingers there (the renderer leaves one
+   finger to the page) */
 .workflow-secondary {
-	position: sticky;
-	top: calc(var(--now-h, 64px) + 12px);
-	height: calc(100dvh - var(--now-h, 64px) - var(--harness-h, 56px) - 32px);
-	min-height: 360px;
-	padding: 12px 12px 12px 0;
 	min-width: 0;
-}
-.workflow-secondary .workflow-3d {
-	display: flex;
-	flex-direction: column;
-	height: 100%;
-	margin: 0;
-	overflow: auto;
-}
-.workflow-secondary #workflow3d {
-	display: flex;
-	flex-direction: column;
-	flex: 1;
-	min-height: 260px;
+	padding: 12px 20px 0;
 }
 .workflow-secondary .workflow-3d-canvas {
-	flex: 1;
-	min-height: 200px;
-	height: auto;
+	height: clamp(180px, calc(100dvh - var(--now-h, 64px) - var(--harness-h, 56px) - 340px), 260px);
+}
+/* a short screen (a phone held sideways) has no line to spare for the help */
+@media (height <= 500px) {
+	.workflow-secondary .workflow-3d-help {
+		display: none;
+	}
 }
 .workflow-divider {
-	cursor: col-resize;
-	touch-action: none;
-	align-self: stretch;
-	min-height: 360px;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	outline-offset: -2px;
+	display: none;
 }
-.workflow-divider span {
-	position: sticky;
-	top: 50vh;
-	align-self: start;
-	margin-top: 160px;
-	width: 4px;
-	height: 48px;
-	border-radius: 4px;
-	background: var(--hair-2);
-}
-.workflow-divider:hover span,
-.workflow-divider:focus-visible span,
-.is-resizing .workflow-divider span {
-	background: var(--act);
+/* side by side: the column, the divider and the pane, which stays in view as the page scrolls (between
+   the Now bar and the harness bar). --workflow-pane-h is the pane card's height, which centres the grip on it */
+@media (width >= 760px) and (height > 500px) {
+	.workflow-split.is-split {
+		--workflow-gap: 16px;
+		--workflow-pane-h: max(344px, calc(100dvh - var(--now-h, 64px) - var(--harness-h, 56px) - 2 * var(--workflow-gap)));
+		display: grid;
+		grid-template-columns: minmax(400px, var(--workflow-left, 55fr)) 12px minmax(300px, var(--workflow-right, 45fr));
+		grid-template-rows: auto 1fr;
+		align-items: start;
+	}
+	.is-split > .workflow-head {
+		grid-area: 1 / 1;
+	}
+	.is-split > .workflow-primary {
+		grid-area: 2 / 1;
+	}
+	.is-split > .workflow-secondary {
+		grid-area: 1 / 3 / 3 / 4;
+		position: sticky;
+		top: var(--now-h, 64px);
+		height: calc(var(--workflow-pane-h) + var(--workflow-gap));
+		padding: var(--workflow-gap) 20px 0 0;
+	}
+	/* the canvas is the only part that gives up height, so the key and the caption stay in the card on a
+	   short window (the card scrolls only below the canvas's minimum) */
+	.is-split > .workflow-secondary .workflow-3d {
+		height: 100%;
+		overflow: auto;
+	}
+	.is-split > .workflow-secondary .workflow-3d > * {
+		flex: none;
+	}
+	.is-split > .workflow-secondary .workflow-3d-canvas {
+		flex: 1 1 0;
+		min-height: 120px;
+		height: auto;
+	}
+	/* a view that cannot run: the card wraps its message */
+	.is-split > .workflow-secondary .workflow-3d[data-state="failed"] {
+		height: auto;
+	}
+	.is-split > .workflow-divider {
+		display: block;
+		grid-area: 1 / 2 / 3 / 3;
+		align-self: stretch;
+		cursor: col-resize;
+		touch-action: none;
+		outline-offset: -2px;
+	}
+	/* focused: a --fg edge inside the --focus ring, which keeps 3:1 over any page backdrop (vaporwave's
+	   light gradient and grid take the ring alone below it) and next to the grip in the working colour */
+	.is-split > .workflow-divider:focus-visible {
+		box-shadow: inset 0 0 0 4px var(--fg);
+	}
+	/* the grip: --muted-fg keeps 3:1 against the page at rest; it takes the working colour while used */
+	.workflow-divider span {
+		position: sticky;
+		top: calc(var(--now-h, 64px) + var(--workflow-gap) + var(--workflow-pane-h) / 2 - 24px);
+		display: block;
+		width: 4px;
+		height: 48px;
+		margin-inline: auto;
+		border-radius: 4px;
+		background: var(--muted-fg);
+	}
+	.workflow-divider:hover span,
+	.workflow-divider:focus-visible span,
+	.is-resizing .workflow-divider span {
+		width: 6px;
+		background: var(--act);
+	}
+	.workflow-3d-chev {
+		transform: rotate(-90deg);
+	}
+	.workflow-3d-toggle[aria-expanded="true"] .workflow-3d-chev {
+		transform: rotate(90deg);
+	}
 }
 .workflow-split.is-resizing {
 	cursor: col-resize;
 	user-select: none;
 }
-@media (max-width: 760px) {
-	.workflow-split.is-split {
-		display: flex;
-		flex-direction: column;
+@media (max-width: 768px) {
+	.workflow-secondary {
+		padding-inline: 16px;
 	}
-	.workflow-primary {
-		width: 100%;
+}
+@container workflow (max-width: 768px) {
+	.workflow-3d-bar {
+		padding-inline: 16px;
 	}
-	.workflow-divider {
+}
+@media (height <= 640px) {
+	.is-split .workflow-3d-help {
 		display: none;
 	}
-	.workflow-secondary {
-		position: static;
-		width: 100%;
-		height: 560px;
-		padding: 12px 16px;
+}
+@media (forced-colors: active) {
+	.workflow-divider span {
+		forced-color-adjust: none;
+		background: CanvasText;
+	}
+	.is-split > .workflow-divider:focus-visible {
+		box-shadow: none;
+	}
+	.workflow-divider:hover span,
+	.workflow-divider:focus-visible span,
+	.is-resizing .workflow-divider span {
+		background: Highlight;
+	}
+	/* the open toggle's fill is all that marks it besides the chevron, as for a pressed icon button */
+	:root .workflow-3d-toggle[aria-expanded="true"],
+	:root .workflow-3d-tools .btn[aria-pressed="true"] {
+		forced-color-adjust: none;
+		background: SelectedItem;
+		border-color: SelectedItem;
+		color: SelectedItemText;
+		box-shadow: none;
+	}
+	/* (forced-color-adjust: none keeps the skin's --focus for the ring, which a light system palette loses) */
+	:root .workflow-3d-toggle[aria-expanded="true"]:focus-visible,
+	:root .workflow-3d-tools .btn[aria-pressed="true"]:focus-visible {
+		outline-color: Highlight;
+	}
+}
+
+/* 3D renderer: canvas, tooltip, labels, legend, caption */
+/* the library's boxes fill the canvas host, so the host's size comes from the pane alone (the renderer
+   follows it); the WebGL canvas is transparent over the pane card, and one finger scrolls the page over
+   it (two fingers rotate, pinch zooms) */
+.workflow-3d-canvas > div {
+	position: absolute !important;
+	inset: 0;
+}
+.workflow-3d-canvas canvas {
+	display: block;
+	touch-action: pan-y !important;
+}
+.workflow-3d-canvas .graph-info-msg,
+.workflow-3d-canvas .scene-nav-info {
+	display: none;
+}
+/* the hover tooltip, dressed as the panel's own (#tip); ids and titles are escaped text */
+.workflow-3d-canvas .float-tooltip-kap {
+	z-index: 2;
+	width: max-content;
+	max-width: min(280px, 85%);
+	padding: 6px 9px;
+	border-radius: 6px;
+	background: var(--tip-bg);
+	color: var(--fg);
+	border: 1px solid var(--hair-2);
+	box-shadow: var(--shadow);
+	font: 12px / 1.4 var(--font-ui);
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+/* after a touch the caption shows the goal: a tooltip would stay up over the tree; Escape hides it
+   until another node is pointed at */
+.workflow-3d-canvas:is([data-pointer="touch"], [data-tip="off"]) .float-tooltip-kap {
+	display: none !important;
+}
+.w3d-tip-t b {
+	font-family: var(--font-mono);
+	font-weight: 600;
+	margin-right: 2px;
+}
+.w3d-tip-s {
+	color: var(--fg-2);
+	font-weight: 500;
+}
+.w3d-tip-d {
+	color: var(--muted-fg);
+	margin-top: 2px;
+}
+/* the key: each status on screen as its glyph and words, the selected ring, the two kinds of link */
+.w3d-legend ul {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: 12px;
+	line-height: 1.4;
+	color: var(--fg-2);
+}
+.w3d-legend li {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+/* the selection as the canvas marks it besides the ring: the id's outlined plate, here with a neutral
+   bar for the id (a shape no status uses, so it is not told from "Not started" or "Working" by colour) */
+.w3d-key-sel {
+	display: inline-grid;
+	place-items: center;
+	width: 18px;
+	height: 12px;
+	border-radius: 3px;
+	border: 2px solid var(--focus);
+	box-sizing: border-box;
+}
+.w3d-key-sel::after {
+	content: "";
+	width: 8px;
+	height: 2px;
+	border-radius: 1px;
+	background: var(--fg-2);
+}
+.w3d-key-line {
+	width: 18px;
+	border-top: 2px solid var(--muted-fg);
+}
+.w3d-key-dep {
+	border-top-style: dashed;
+	border-top-color: var(--fg-2);
+}
+/* the hovered or selected goal in words (for touch and keyboard as well as the mouse): two lines at
+   most and always two lines tall, so pointing at nodes never resizes the canvas above */
+.w3d-caption {
+	margin: 0;
+	min-height: calc(2 * 1.45em);
+	font-size: 13px;
+	line-height: 1.45;
+	color: var(--fg-2);
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+}
+.w3d-caption .g {
+	display: inline-block;
+	vertical-align: -2px;
+	margin-right: 5px;
+}
+.w3d-cap-id {
+	font-family: var(--font-mono);
+	font-weight: 600;
+	color: var(--fg);
+	margin-right: 2px;
+}
+.w3d-cap-st,
+.w3d-cap-d {
+	color: var(--muted-fg);
+}
+/* loading, and why the view cannot run (only the heading and this show then) */
+.w3d-msg {
+	margin: 0;
+	padding: 10px 12px;
+	border: 1px dashed var(--hair-2);
+	border-radius: 6px;
+	font-size: 13px;
+	line-height: 1.45;
+	color: var(--fg-2);
+}
+@media (forced-colors: active) {
+	/* the renderer draws in system colours too (CanvasText shapes, Highlight for the selected node) */
+	.workflow-3d-canvas {
+		forced-color-adjust: none;
+		background: Canvas;
+	}
+	.workflow-3d-canvas .float-tooltip-kap {
+		forced-color-adjust: auto;
+		border-color: CanvasText;
+	}
+	/* the key's and the caption's glyphs as the canvas draws them: CanvasText shapes, marks cut in Canvas */
+	:is(.w3d-legend, .w3d-caption) .g [fill]:not([fill="none"]) {
+		fill: CanvasText;
+	}
+	:is(.w3d-legend, .w3d-caption) .g [stroke] {
+		stroke: CanvasText;
+	}
+	:is(.w3d-legend, .w3d-caption) .g [stroke^="var(--on-"] {
+		stroke: Canvas;
+	}
+	:is(.w3d-legend, .w3d-caption) .g [stroke="var(--pend-line)"] {
+		stroke: GrayText;
+	}
+	.w3d-key-sel {
+		border-color: Highlight;
+	}
+	.w3d-key-sel::after {
+		forced-color-adjust: none;
+		background: CanvasText;
+	}
+	.w3d-key-line {
+		border-top-color: GrayText;
+	}
+	.w3d-key-dep {
+		border-top-color: CanvasText;
 	}
 }

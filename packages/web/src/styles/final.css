@@ -25,7 +25,9 @@
 	translate: none !important;
 	rotate: none !important;
 }
-@media (max-width: 1100px) {
+/* the card's layouts follow the workflow column (a container: WorkflowSplitView), which is the window's
+   width until the 3D pane takes part of it */
+@container workflow (max-width: 1100px) {
 	.card.noev .cbody {
 		grid-template-columns: minmax(0, 1fr);
 	}
@@ -37,7 +39,7 @@
 		border-top: 1px solid var(--hair-2);
 	}
 }
-@media (max-width: 900px) {
+@container workflow (max-width: 900px) {
 	.card,
 	.card.sum {
 		grid-template-columns: minmax(0, 1fr);
@@ -217,8 +219,19 @@
 		font-size: max(16px, 1em);
 	}
 }
-/* a phone: a module's title wraps onto a second line instead of losing its end */
-@media (max-width: 480px) {
+/* the phone's gutters in a workflow column as narrow (beside the 3D pane) */
+@container workflow (max-width: 768px) {
+	.work {
+		padding-left: 16px;
+		padding-right: 16px;
+	}
+	.metro {
+		padding-left: 16px;
+		padding-right: 16px;
+	}
+}
+/* a phone (or as narrow a workflow column): a module's title wraps onto a second line instead of losing its end */
+@container workflow (max-width: 480px) {
 	.ch h2 {
 		white-space: normal;
 		overflow-wrap: anywhere;

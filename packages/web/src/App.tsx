@@ -395,7 +395,7 @@ function RunPanel({ runId, initialView, initialT, study, probe, log: logSetup, o
 			<NowBar panel={panel} ui={ui} />
 			<main id="main">
 				{view === "modules" ? (
-					<WorkflowSplitView panel={panel} ui={ui} header={<Metro panel={panel} ui={ui} />}>
+					<WorkflowSplitView panel={panel} ui={ui} study={study} header={<Metro panel={panel} ui={ui} />}>
 						<PlanOverview panel={panel} ui={ui} />
 						<Work panel={panel} ui={ui} />
 					</WorkflowSplitView>

@@ -308,7 +308,8 @@ body:has(.home)::before {
 .home h1,
 .home h2,
 .pop h3,
-.redo-h h3 {
+.redo-h h3,
+.workflow-3d-h {
 	font-family: var(--font-display);
 	font-style: italic;
 	font-weight: 500;
@@ -323,6 +324,7 @@ body:has(.home)::before {
 .home h2,
 .pop h3,
 .redo-h h3,
+.workflow-3d-h,
 .btn,
 .field,
 .search input,
@@ -433,14 +435,16 @@ body:has(.home)::before {
 .card,
 .hcard,
 .ov,
-.ll {
+.ll,
+.workflow-3d {
 	background: var(--card-base);
 	border: 1px solid var(--edge);
 	border-radius: 24px;
 	box-shadow: var(--sh-card);
 }
 .ov,
-.ll {
+.ll,
+.workflow-3d {
 	border-radius: 20px;
 }
 /* the wash card: peach to white to teal on the diagonal, and a teal bloom in the top-right corner;
@@ -634,7 +638,8 @@ body:has(.home)::before {
 	font-weight: 600;
 	letter-spacing: 0.01em;
 }
-.btn.sm {
+.btn.sm,
+.workflow-3d-tools .btn {
 	height: 30px;
 	padding: 0 14px;
 	font-size: 15px;
@@ -1241,6 +1246,10 @@ button.frow:not([aria-disabled="true"]):active,
 	line-height: 1.35;
 	gap: 12px;
 }
+.workflow-3d-h {
+	font-size: 23px;
+	line-height: 1.3;
+}
 .home h2 > .i {
 	padding: 10px;
 }
@@ -1285,6 +1294,14 @@ button.frow:not([aria-disabled="true"]):active,
 	.hcard {
 		padding: 20px;
 	}
+	/* a toast sits above the harness bar, which wraps taller here */
+	.toast {
+		bottom: calc(var(--harness-h, 64px) + 12px);
+	}
+	/* (the open plan overview's rows drop their goal column here, in base.css) */
+}
+/* the card in a narrow workflow column (a phone, or beside the 3D pane): by the column's width */
+@container workflow (max-width: 768px) {
 	/* (at 22px the title is no longer large text: the deeper blue) */
 	.ch h2 {
 		font-size: 22px;
@@ -1293,15 +1310,10 @@ button.frow:not([aria-disabled="true"]):active,
 	.card .cm {
 		padding: 18px 18px 20px;
 	}
-	/* a toast sits above the harness bar, which wraps taller here */
-	.toast {
-		bottom: calc(var(--harness-h, 64px) + 12px);
-	}
-	/* (the open plan overview's rows drop their goal column here, in base.css) */
 }
-/* on a phone the goal comes back on its own line under the title (base.css), across the row, and the
-   facts go under it */
-@media (max-width: 480px) {
+/* on a phone (or as narrow a workflow column, as in base.css) the goal comes back on its own line under
+   the title, across the row, and the facts go under it */
+@container workflow (max-width: 480px) {
 	.ovb > .ov-node {
 		grid-row: 1 / span 3;
 	}
@@ -1370,6 +1382,7 @@ button.frow:not([aria-disabled="true"]):active,
 .hcard,
 .ov,
 .card,
+.workflow-3d,
 .ll {
 	animation: watercolor-soak 700ms var(--ease) backwards;
 }

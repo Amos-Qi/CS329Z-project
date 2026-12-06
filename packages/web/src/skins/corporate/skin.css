@@ -261,7 +261,8 @@ body {
 .card,
 .hcard,
 .ov,
-.ll {
+.ll,
+.workflow-3d {
 	background: var(--card);
 	border: 1px solid var(--edge);
 	border-radius: 12px;
@@ -1041,6 +1042,11 @@ button.goal-folder-select:active {
 	font-weight: 600;
 	gap: 12px;
 }
+.workflow-3d-h {
+	font-size: 18px;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+}
 /* a Home card's icon square: light blue; when the card lifts it fills with the blue and grows 10% */
 .home h2 > .i {
 	box-sizing: content-box;
@@ -1078,12 +1084,6 @@ button.goal-folder-select:active {
 		line-height: 1.2;
 		gap: 16px;
 	}
-	.ch h2 {
-		font-size: 18px;
-	}
-	.card .cm {
-		padding: 16px;
-	}
 	/* fields at 16px, so a phone does not zoom into them */
 	.field,
 	.search {
@@ -1095,6 +1095,15 @@ button.goal-folder-select:active {
 	}
 	/* (the open plan overview's rows drop their goal column here, and take it back on a second line on
 	   a phone, in base.css) */
+}
+/* the card in a narrow workflow column (a phone, or beside the 3D pane): by the column's width */
+@container workflow (max-width: 768px) {
+	.ch h2 {
+		font-size: 18px;
+	}
+	.card .cm {
+		padding: 16px;
+	}
 }
 
 /* a short landscape screen (a phone held sideways): the sketch is decoration, so it gives its height to the form */

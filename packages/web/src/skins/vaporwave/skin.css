@@ -285,8 +285,9 @@ body::after {
 .ov-level-label {
 	padding-left: 11px;
 }
-/* a phone has no width for a frame inside the overview's frame: the rows get it back */
-@media (max-width: 768px) {
+/* a phone (or as narrow a workflow column) has no width for a frame inside the overview's frame: the
+   rows get it back */
+@container workflow (max-width: 768px) {
 	.ov-level {
 		padding: 0;
 		border: 0;
@@ -459,7 +460,8 @@ body::after {
 .ll,
 .pop,
 .toast,
-.hero {
+.hero,
+.workflow-3d {
 	border-style: solid;
 	border-width: 1px 2px 2px 1px;
 	border-color: var(--edge-a) var(--edge-b) var(--edge-b) var(--edge-a);
@@ -468,12 +470,14 @@ body::after {
 }
 .card,
 .hcard,
-.ll {
+.ll,
+.workflow-3d {
 	transition: box-shadow 700ms var(--ease);
 }
 .card:hover,
 .hcard:hover,
-.ll:hover {
+.ll:hover,
+.workflow-3d:hover {
 	box-shadow:
 		var(--glow-lg),
 		0 0 40px rgba(1, 205, 254, 0.14);
@@ -983,10 +987,15 @@ select.field option {
 		translate: -2px 0;
 	}
 }
-.home h2 {
+.home h2,
+.workflow-3d-h {
 	text-transform: uppercase;
 	letter-spacing: 0.08em;
 	text-shadow: var(--text-glow-sm);
+}
+.workflow-3d-h {
+	font-size: 14px;
+	font-weight: 700;
 }
 .home h2 .i {
 	color: var(--accent-fg);
@@ -1133,6 +1142,7 @@ select.field option {
 .metro,
 .ov,
 .card,
+.workflow-3d,
 .ll,
 .toast,
 .ed,

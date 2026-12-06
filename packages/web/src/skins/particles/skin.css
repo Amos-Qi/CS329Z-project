@@ -335,6 +335,11 @@ body {
 	font-weight: 600;
 	gap: 10px;
 }
+.workflow-3d-h {
+	font-size: 17px;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+}
 .cid {
 	color: var(--accent-fg);
 	font-weight: 500;
@@ -394,7 +399,8 @@ body {
 .card,
 .hcard,
 .ov,
-.ll {
+.ll,
+.workflow-3d {
 	background: var(--glass);
 	border: 1px solid var(--edge);
 	border-radius: 16px;
@@ -408,7 +414,8 @@ body {
 }
 .card:hover,
 .ov:hover,
-.ll:hover {
+.ll:hover,
+.workflow-3d:hover {
 	border-color: var(--edge-h);
 	box-shadow: var(--glow-soft-h);
 }
@@ -1137,12 +1144,15 @@ button.frow,
 		flex-wrap: wrap;
 		font-size: 36px;
 	}
-	.ch h2 {
-		font-size: 17px;
-	}
 	/* a toast sits above the harness bar, which wraps taller here */
 	.toast {
 		bottom: calc(var(--harness-h, 64px) + 12px);
+	}
+}
+/* the card in a narrow workflow column (a phone, or beside the 3D pane): by the column's width */
+@container workflow (max-width: 768px) {
+	.ch h2 {
+		font-size: 17px;
 	}
 }
 
@@ -1206,6 +1216,7 @@ button.frow,
 .hcard,
 .ov,
 .card,
+.workflow-3d,
 .ll,
 .ed,
 .redo {

@@ -289,6 +289,7 @@ The visual system follows UI-UX-Pro-Max "Minimalism & Swiss Style":
     When a live run you are watching ends, a picked card closes once so the summary shows. A **Run summary** button on an ended run's Now bar leads back to it.
 - The card's primary button depends on the module's state: **Change Mk…** (not started), **Correct Mk…** (running, delivered with `steer`), **Redo from Mk…** (finished).
 - Once there is a plan, a **plan overview** sits between the line and the card: the agent's rationale as one lead line, then one row per module with its status on a vertical rail, id, title, purpose, what it needs first and how many done-when criteria check it (named in the row's tooltip). A row selects that module's card, like its station; while a module has not started, its **Change Mk…** opens the card's editor. The overview is open while the plan can still be shaped before its work starts (the hold after the plan, and until its first module starts; also the hold after a re-plan). Continue folds it to its header line, and a toggle at its top right opens it again at any time.
+- **3D workflow tree** (optional, outside study mode). Once there is a plan, a **3D workflow tree** toggle under the line, at its start, opens the whole goal tree in 3D: top-down, each goal with its short id (beside it, or under it in a narrow pane) and its status as the panel's glyph shape and colour (a key under the canvas), the selected goal ringed, and a caption naming the hovered or selected goal. Selecting a node selects its goal, as its overview row does, but leaves focus where it was (the canvas cannot hold it, and on a phone the card is below the pane). On a wide screen the tree opens in a resizable pane beside the column, whose cards then follow the column's width; on a narrow or short screen it opens in the page under the toggle. The toggle keeps focus, and Esc in the pane closes it. The tree shows nothing the plan overview and the goal cards do not, and its renderer loads only when it is opened.
 
 **Redo from a module** opens beside the card. It has three parts:
 - the module's instructions, ready to edit (the result becomes the next version);
@@ -326,29 +327,30 @@ files. The **Run summary** button on the Now bar focuses it.
 
 ### 6.3 Equivalence contract (both conditions)
 
-|                                                                                      | Modular                                           | Log                                                    |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------- | ------------------------------------------------------ |
-| Agent, prompt, module protocol, model, budget                                        | same                                              | same                                                   |
-| Events, diffs, test results, plan & instruction text                                 | same (same reducer)                               | same                                                   |
-| Now bar: state, active module, current action, flags                                 | ✓                                                 | ✓                                                      |
-| Decision card when waiting (Continue / Change / Redo / Stop)                         | ✓                                                 | ✓                                                      |
-| Pause at next boundary, note to agent, Stop                                          | ✓                                                 | ✓                                                      |
-| What you sent (notes, corrections), reviewable later                                 | note popover + the Steps of the module it reached | note popover + its rows                                |
-| Module tag on every action                                                           | station + card                                    | column                                                 |
-| Dependencies (declared/recorded)                                                     | arcs on the line                                  | fields on plan and module rows                         |
-| Change a future module's instructions                                                | its card (also from its plan overview row)        | its plan row                                           |
-| Goal tree: parent goals, leaves mapped to modules, contracts                         | plan overview + goal card                         | the same tree in its plan row, read-only               |
-| Each goal's status: a leaf's module status, a parent's roll-up                       | progress, overview, line, card, goal card         | on each goal in the current plan's row, at once (§6.2) |
-| Change a goal's contract (goal repair)                                               | its goal card, live runs only                     | — (a Modules-only live control; must stay out, Q11)    |
-| Correct the running module                                                           | its card                                          | its rows                                               |
-| Redo from a module (rewind), with consequence preview                                | its card                                          | its start/finish row                                   |
-| End-of-run outcome, module results, interventions, dependencies, flags, audit, files | summary card                                      | end-summary rows                                       |
-| Segmented progress, "next", Metro line, module card, plan overview, optional 3D view | ✓                                                 | — (this is the manipulation; goal statuses excepted)   |
-| Replay scrubber (trace study)                                                        | ✓                                                 | ✓                                                      |
+|                                                                                              | Modular                                           | Log                                                    |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------ |
+| Agent, prompt, module protocol, model, budget                                                | same                                              | same                                                   |
+| Events, diffs, test results, plan & instruction text                                         | same (same reducer)                               | same                                                   |
+| Now bar: state, active module, current action, flags                                         | ✓                                                 | ✓                                                      |
+| Decision card when waiting (Continue / Change / Redo / Stop)                                 | ✓                                                 | ✓                                                      |
+| Pause at next boundary, note to agent, Stop                                                  | ✓                                                 | ✓                                                      |
+| What you sent (notes, corrections), reviewable later                                         | note popover + the Steps of the module it reached | note popover + its rows                                |
+| Module tag on every action                                                                   | station + card                                    | column                                                 |
+| Dependencies (declared/recorded)                                                             | arcs on the line                                  | fields on plan and module rows                         |
+| Change a future module's instructions                                                        | its card (also from its plan overview row)        | its plan row                                           |
+| Goal tree: parent goals, leaves mapped to modules, contracts                                 | plan overview + goal card                         | the same tree in its plan row, read-only               |
+| Each goal's status: a leaf's module status, a parent's roll-up                               | progress, overview, line, card, goal card         | on each goal in the current plan's row, at once (§6.2) |
+| Change a goal's contract (goal repair)                                                       | its goal card, live runs only                     | — (a Modules-only live control; must stay out, Q11)    |
+| Correct the running module                                                                   | its card                                          | its rows                                               |
+| Redo from a module (rewind), with consequence preview                                        | its card                                          | its start/finish row                                   |
+| End-of-run outcome, module results, interventions, dependencies, flags, audit, files         | summary card                                      | end-summary rows                                       |
+| Segmented progress, "next", Metro line, module card, plan overview, the summary's module map | ✓                                                 | — (this is the manipulation; goal statuses excepted)   |
+| Replay scrubber (trace study)                                                                | ✓                                                 | ✓                                                      |
 
-The manipulated factor is organization and navigation: persistent workflow navigation, goal cards,
-and optional 3D exploration in Modules versus a chronological Log. Both show the same goal hierarchy
-and statuses; in the Log these stay inside the plan row's details. Both share end-of-run facts.
+The manipulated factor is organization and navigation: persistent workflow navigation and goal cards
+in Modules versus a chronological Log. Both show the same goal hierarchy and statuses; in the Log these
+stay inside the plan row's details. Both share end-of-run facts. The optional 3D workflow tree is part
+of neither condition: study mode never offers it (§9.1).
 
 Goal repair remains available only in non-study live Modules runs. Study mode always uses read-only
 replay, preserving main's study boundary: it never offers live editing or execution controls.
@@ -446,7 +448,7 @@ revisions and repeated attempts is preserved as the proposal requires.
 - **Harness** (study mode):
   - **URL:** `?run=<id>&view=modules|log&study=1&probe=<seq>&pid=P03&trace=T2[&skin=<id>&theme=light|dark]`.
   - **Clamp:** the replay can't pass the probe event (scrubber, stepping, End, links). Ctrl+Shift+Enter, the facilitator key, continues to the end.
-  - **Pinning:** the skin and theme are pinned. The view switch, skin switch, theme toggle, Home skin chooser and Raw view are hidden.
+  - **Pinning:** the skin and theme are pinned. The view switch, skin switch, theme toggle, Home skin chooser, Raw view and the 3D workflow tree are hidden.
   - **Study strip:** the probe, a timer, an "I think there is an error" button and the 1–5 confidence picker.
   - **Logging:** every event goes to `POST /api/study/log` and becomes one JSON line in `<VCM_STUDY_DIR>/<pid>.jsonl` (default `~/vcm-study-logs`), outside the repository.
 - **Probes**: (a) what is the agent trying to do right now? (b) which changes are done, and why?

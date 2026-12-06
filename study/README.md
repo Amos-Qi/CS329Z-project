@@ -24,8 +24,8 @@ default skin, dark); nothing remembered on the machine applies.
 - The replay opens at the probe and can never go past it: the slider ends there, and Next, End, Play and
   a `t=` in the address all stop at it. The facilitator's **Ctrl+Shift+Enter** lifts the limit and plays
   on to the end; nothing on screen mentions it, and it is logged (`reveal`).
-- Hidden: the view switch (and the Raw view), the theme toggle, the skin switch, the Runs button and, on
-  Home, the skin chooser; the `t` and `v` keys do nothing.
+- Hidden: the view switch (and the Raw view), the theme toggle, the skin switch, the Runs button, the
+  3D workflow tree and, on Home, the skin chooser; the `t` and `v` keys do nothing.
 - The study strip at the bottom shows the probe, the time since the page opened, "I think there is an
   error" and a 1-5 confidence picker. If the address has a pid or trace that does not look like `P03` /
   `T2`, it says "Not logging" and why: check it before handing over. If the server cannot be reached it
