@@ -133,6 +133,22 @@ export function interruptedEdits(state: RunState, attempt: Attempt): Action[] {
 }
 export const isTest = (a: Action): boolean => a.isTest === true || a.test !== undefined;
 
+/** The last line pi's bash tool appends to a command's output when an abort killed it. */
+const ABORTED_COMMAND = "Command aborted";
+
+/**
+ * A test command an abort killed, in an attempt the host closed (a Stop or shutdown during pytest): it reports
+ * no result, so it neither passes nor fails the module. The extension parses its partial output as a failed run.
+ */
+function interruptedTest(attempt: Attempt, a: Action): boolean {
+	return (
+		!!attempt.closedBy &&
+		HOST_CLOSED.has(attempt.closedBy) &&
+		a.isError === true &&
+		!!a.resultPreview?.trimEnd().endsWith(ABORTED_COMMAND)
+	);
+}
+
 export function actionPath(state: RunState, action: Action): string | undefined {
 	const path = action.args.path ?? action.args.file_path;
 	return typeof path === "string" ? normalizePath(state, path) : undefined;
@@ -176,7 +192,7 @@ export function attemptEvidence(state: RunState, attempt: Attempt): AttemptEvide
 		const writing = commands.filter(({ a }) => writesFiles(String(a.args.command ?? "")));
 		lastEditIndex = Math.max(lastEditIndex, (writing.length ? writing : commands).at(-1)?.i ?? -1);
 	}
-	const tests = actions.map((a, i) => ({ a, i })).filter(({ a }) => isTest(a));
+	const tests = actions.map((a, i) => ({ a, i })).filter(({ a }) => isTest(a) && !interruptedTest(attempt, a));
 	const testAfterEdit = tests.filter(({ a, i }) => i > lastEditIndex && a.endedAt !== undefined).at(-1)?.a;
 	const changedFiles = lastEditIndex >= 0 || (attempt.fileChanges?.length ?? 0) > 0;
 	return {
