@@ -11,7 +11,7 @@
  */
 
 import type { Flag, ModuleId } from "@vcm/protocol";
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { joinAnd, plural } from "../model/format.ts";
 import { FIELD_WORDS, fieldText, type GoalChangeView, goalTarget, rerunWords } from "../model/goal-change.ts";
 import {
@@ -28,7 +28,10 @@ import {
 	type PlanningView,
 	PRE,
 	STATUS_LABEL,
+	type SummaryModule,
 	type SummaryView,
+	startsLeafGoal,
+	summaryRows,
 } from "../model/panel.ts";
 import { defaultRow, type EditorKind, LOG_TYPES, type PanelProps, type Ui, visibleEvents } from "../state/ui.ts";
 import { Icon, type IconName } from "../ui/icons.tsx";
@@ -280,24 +283,30 @@ function RowActions({ panel, ui, e, working, labelled }: RowActionsProps) {
 		ui.openEditor(kind, id, { row, opener: k });
 	const buttons: ReactNode[] = [];
 
-	// Change Mk… on the latest plan row, for every module that has not started (while the agent is live)
+	// Change Mk… on the latest plan row, for every module that has not started (while the agent is live); past
+	// CHANGE_MENU_AT of them (a large goal tree), one menu of their ids and one Change… button
 	if (e.kind === "plan" && e.current) {
-		for (const m of panel.modules) {
-			if (!m.canChange) continue;
-			const k = `la-${e.id}-${m.id}`;
-			buttons.push(
-				<button
-					type="button"
-					key={k}
-					className="btn sm"
-					data-k={k}
-					{...expanded("change", m.id, e.id)}
-					onClick={open("change", m.id, e.id, k)}
-				>
-					<Icon name="edit" size={14} />
-					Change {m.id}…
-				</button>,
-			);
+		const changeable = panel.modules.filter((m) => m.canChange);
+		if (changeable.length > CHANGE_MENU_AT) {
+			buttons.push(<ChangeMenu key="change" ui={ui} row={e.id} mods={changeable} expanded={expanded} open={open} />);
+		} else {
+			for (const m of changeable) {
+				const k = `la-${e.id}-${m.id}`;
+				buttons.push(
+					<button
+						type="button"
+						key={k}
+						className="btn sm"
+						data-k={k}
+						data-tip={changeTip(m.id)}
+						{...expanded("change", m.id, e.id)}
+						onClick={open("change", m.id, e.id, k)}
+					>
+						<Icon name="edit" size={14} />
+						Change {m.id}…
+					</button>,
+				);
+			}
 		}
 	}
 
@@ -352,6 +361,68 @@ function RowActions({ panel, ui, e, working, labelled }: RowActionsProps) {
 	}
 
 	return <div className="lra">{buttons}</div>;
+}
+
+/** Past this many modules you can still change, the latest plan row offers one menu instead of a button each. */
+const CHANGE_MENU_AT = 5;
+
+/** A plan row's Change tooltip: the Log's Change edits a module's instructions (the Log has no goal repair). */
+const changeTip = (id: ModuleId) => `Change ${id}’s instructions (used when it starts)`;
+
+interface ChangeMenuProps {
+	ui: Ui;
+	/** The plan row it sits on (the editor opens under it). */
+	row: string;
+	/** The modules you can change, in plan order. */
+	mods: ModView[];
+	expanded: (kind: EditorKind, id: ModuleId, row: string) => { "aria-expanded": boolean; "aria-controls"?: string };
+	open: (kind: EditorKind, id: ModuleId, row: string, k: string) => () => void;
+}
+
+/**
+ * The latest plan row's Change for many modules: a native menu of their ids and one `Change…` button that opens
+ * the chosen module's editor under the row. It shows what you picked while the editor now under the row was open
+ * (so you can move on to another module from an open editor), else the module whose editor is open there
+ * (opened here or from its card: a Change editor sits under the latest plan row), else the one you picked last,
+ * else the first. A module that started meanwhile leaves the menu.
+ */
+function ChangeMenu({ ui, row, mods, expanded, open }: ChangeMenuProps) {
+	/* your pick, with the module whose editor was open under the row when you made it */
+	const [pick, setPick] = useState<{ id: ModuleId; at?: ModuleId }>();
+	const ed = ui.s.editor;
+	const editing = ed?.kind === "change" && ed.row === row ? ed.id : undefined;
+	const listed = (x: ModuleId | undefined): x is ModuleId => !!x && mods.some((m) => m.id === x);
+	const id = [pick?.at === editing ? pick?.id : undefined, editing, pick?.id].find(listed) ?? mods[0]?.id;
+	if (!id) return null;
+	const k = `la-${row}-change`;
+	return (
+		<>
+			<select
+				className="field"
+				aria-label="Module to change"
+				data-k={`ls-${row}`}
+				value={id}
+				onChange={(ev) => setPick({ id: ev.target.value, ...(editing ? { at: editing } : {}) })}
+			>
+				{mods.map((m) => (
+					<option key={m.id} value={m.id}>
+						{m.id}
+					</option>
+				))}
+			</select>
+			<button
+				type="button"
+				className="btn sm"
+				data-k={k}
+				data-tip={changeTip(id)}
+				{...expanded("change", id, row)}
+				onClick={open("change", id, row, k)}
+			>
+				<Icon name="edit" size={14} />
+				Change…
+			</button>
+		</>
+	);
 }
 
 /** Whether a row has anything to expand into (rows without details still toggle, as in the mockup). */
@@ -676,12 +747,17 @@ interface SumRowData {
 	filter?: string;
 	/** A flag row: the flagged events are one filter away. */
 	flag?: Flag;
+	/** A goal's header row in the Modules group (a hierarchical plan): the goal's modules follow it. */
+	head?: boolean;
+	/** A top-level leaf's row after another goal's modules: a goal of its own, set apart as a header row is. */
+	gap?: boolean;
 }
 
 /**
  * The end of the run, in the log's own rows, with the same facts as the Modules view's summary card:
  * the outcome line and one row per module (its outcome in words, the criteria marks, tests, attempts
- * and your interventions as badges; it expands into its done-when results), every intervention in time
+ * and your interventions as badges; it expands into its done-when results), grouped under a header row per
+ * top-level goal in a hierarchical plan (summaryRows, as the card groups them), every intervention in time
  * order (expanding into your note), the recorded dependencies the plan did not declare, the flags and
  * what the audit found, and the whole-run files. A module, file or audit row filters the log down to
  * its events; a flag row to the flagged ones.
@@ -696,7 +772,7 @@ function LogSummary({ panel, ui, summary }: { panel: Panel; ui: Ui; summary: Sum
 		text: summary.outcome,
 		line: <OutcomeParts parts={summary.outcomeParts} />,
 	};
-	const modules = summary.modules.map((m): SumRowData => {
+	const moduleRow = (m: SummaryModule): SumRowData => {
 		const card = panel.byId[m.id];
 		return {
 			id: `sum:m:${m.id}`,
@@ -732,7 +808,24 @@ function LogSummary({ panel, ui, summary }: { panel: Panel; ui: Ui; summary: Sum
 			flags: card?.flags.map((f) => f.text),
 			filter: m.id,
 		};
-	});
+	};
+	// a hierarchical plan's modules goal by goal (tree order), each goal with goals under it led by a header row:
+	// its roll-up, title and how many of its modules finished; nothing to expand or filter (its modules' rows have it)
+	const rows = summaryRows(summary);
+	const modules = rows.map(
+		(r, i): SumRowData =>
+			r.kind === "module"
+				? { ...moduleRow(r.module), ...(startsLeafGoal(rows, i) ? { gap: true } : {}) }
+				: {
+						id: `sum:g:${r.goal.id}`,
+						t: "",
+						mod: r.goal.id,
+						glyph: r.goal.status,
+						text: `${r.goal.title} · ${r.goal.finished} of ${plural(r.goal.total, "module")} finished`,
+						srExtra: `, ${r.goal.statusLabel}`,
+						head: true,
+					},
+	);
 	const interventions = summary.interventions.map((iv): SumRowData => {
 		// a note's fate when it is more than delivered as usual: never delivered (and why), or carried into a prompt
 		const fate = iv.undelivered ? (iv.undeliveredWhy ?? "Not delivered") : iv.delivery?.words;
@@ -962,7 +1055,9 @@ function SumRow({ r, ui }: { r: SumRowData; ui: Ui }) {
 	const tip = flagged ? r.flags?.join(" · ") : undefined;
 	const open = !!r.detail && ui.s.lexp === r.id;
 	const cur = !!r.detail && ui.s.lcur === r.id;
-	const cls = ["lr", open ? "open" : "", cur ? "cur" : ""].filter(Boolean).join(" ");
+	const cls = ["lr", open ? "open" : "", cur ? "cur" : "", r.head ? "lgoal" : "", r.gap ? "lgs" : ""]
+		.filter(Boolean)
+		.join(" ");
 	return (
 		<li className={cls}>
 			<div className="lrh">

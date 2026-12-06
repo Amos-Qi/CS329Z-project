@@ -58,6 +58,12 @@ export function GoalDetails({
 	const holds = !after || !!changed?.changed.every((f) => JSON.stringify(node[f]) === JSON.stringify(after[f]));
 	// the tree's root is the user's request, whatever its id (as goalChangeCost decides it)
 	const editsRoot = edit?.nodeId === overview.tree.id;
+	const isRoot = node.id === overview.tree.id;
+	// a leaf is named by its module, as its card's title and the Log's goal tree name it; a parent by its goal id
+	const named = node.moduleId ?? node.id;
+	// a leaf whose card already offers its primary ("Change instructions…") steps back to a plain button: the
+	// goal change is the larger, slower edit (a re-plan); a parent goal's card has nothing else to offer
+	const quiet = !!node.moduleId && !!panel.byId[node.moduleId]?.primary;
 	const beginEdit = (node: PlanGoalNode) => {
 		setRequested(false);
 		const initial: GoalEdit = {
@@ -83,16 +89,16 @@ export function GoalDetails({
 			</nav>
 			<div className="goal-detail-head">
 				<h3 className="lab">Goal contract</h3>
+				{/* its visible words are its name (the card's own primary changes a module's instructions) */}
 				{canEdit ? (
 					<button
 						type="button"
-						className="btn primary"
+						className={quiet ? "btn" : "btn primary"}
 						data-k="goal-change"
-						aria-label={`Change ${node.id} goal`}
 						onClick={() => beginEdit(node)}
 					>
 						<Icon name="edit" size={16} />
-						Change {node.id === "root" ? "root goal" : node.id}…
+						{isRoot ? "Change request…" : `Change goal ${named}…`}
 					</button>
 				) : null}
 			</div>
@@ -233,13 +239,11 @@ export function GoalFolders({ panel, ui, node }: PanelProps & { node: PlanGoalNo
 						aria-current={selected ? "true" : undefined}
 						onClick={() => ui.openGoal(child.id)}
 					>
-						{/* a tag takes room from the title, never from the id; it wraps only between its parts */}
-						<span className="cid" style={{ flexShrink: 0 }}>
-							{child.id}
-						</span>
+						{/* a tag takes room from the title, never from the id; it wraps only between its parts (base.css) */}
+						<span className="cid">{child.id}</span>
 						<span>{child.goal}</span>
 						{tag ? (
-							<span className="tag" style={{ overflowWrap: "normal" }}>
+							<span className="tag">
 								{tag}
 								<span className="sr-only"> after your goal change</span>
 							</span>

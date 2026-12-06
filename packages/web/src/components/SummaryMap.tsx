@@ -1,6 +1,7 @@
 /**
  * The run summary's module map: the run's high-level design at one glance. The final plan's modules in
- * plan order (then any a re-plan dropped after they ran), each a button that opens its card and lists
+ * plan order, or goal by goal in tree order for a hierarchical plan (summaryRows, with each top-level goal's
+ * name over its modules), then any a re-plan dropped after they ran, each a button that opens its card and lists
  * the files it changed, and what links them. Over the modules run the dependencies the plan declared
  * (solid, an arrow into the module that depends); under them run the links the files show (labelled
  * with the file): a module touched a file another one wrote (SummaryView's recorded dependencies), or
@@ -12,7 +13,8 @@
  * label under its lane where no other line crosses it. Where a module would get under MIN_COL px (a
  * phone, a long plan), they stack as rows (ROWS_MAX px wide at most) and the links run in the gutters:
  * the plan's on the left, the files' on the right, a file link's label in the row it points into.
- * Only the column's width is measured; everything else is drawn from fixed sizes.
+ * Only the column's width is measured; everything else is drawn from fixed sizes. A goal's name is a label
+ * over its modules' columns, wide, and a tag before each module's id, stacked.
  *
  * For screen readers the map is a list of buttons, named as the Modules list's rows and described by
  * the files they changed: the only focus stops. The lines and labels are hidden, since the Dependencies
@@ -22,7 +24,7 @@
 import type { ModuleId } from "@vcm/protocol";
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { joinAnd } from "../model/format.ts";
-import type { StationStatus, SummaryView } from "../model/panel.ts";
+import { type StationStatus, type SummaryView, summaryRows } from "../model/panel.ts";
 import { Glyph } from "../ui/primitives.tsx";
 
 // ---- the model -----------------------------------------------------------------------------------
@@ -44,6 +46,8 @@ export interface MapNode {
 	dropped: boolean;
 	/** The files it changed (the whole-run files, in their order). */
 	files: string[];
+	/** The top-level goal it is under, in a hierarchical plan (none for a top-level leaf, or a dropped module). */
+	group?: { id: string; title: string };
 }
 
 /** One line between two modules. */
@@ -88,16 +92,27 @@ function planOrders(declared: readonly [ModuleId, ModuleId][], a: ModuleId, b: M
 	return reach(a, b) || reach(b, a);
 }
 
-/** The map of a run summary: its modules, the declared dependencies and the links the files show. */
+/**
+ * The map of a run summary: its modules (goal by goal in a hierarchical plan, each with its goal), the declared
+ * dependencies and the links the files show.
+ */
 export function mapModel(summary: SummaryView): MapModel {
-	const nodes: MapNode[] = summary.modules.map((m) => ({
-		id: m.id,
-		title: m.title,
-		status: m.status,
-		label: m.label,
-		dropped: m.dropped,
-		files: summary.files.filter((f) => f.by.includes(m.id)).map((f) => f.path),
-	}));
+	const nodes = summaryRows(summary).flatMap((r): MapNode[] => {
+		if (r.kind !== "module") return [];
+		const m = r.module;
+		const group = r.goal && !r.goal.leaf ? { id: r.goal.id, title: r.goal.title } : undefined;
+		return [
+			{
+				id: m.id,
+				title: m.title,
+				status: m.status,
+				label: m.label,
+				dropped: m.dropped,
+				files: summary.files.filter((f) => f.by.includes(m.id)).map((f) => f.path),
+				...(group ? { group } : {}),
+			},
+		];
+	});
 	const at = new Map(nodes.map((n, i) => [n.id, i]));
 	const on = (id: string) => at.has(id);
 	const plan: MapLink[] = summary.declared
@@ -222,6 +237,26 @@ function place(links: MapLink[], index: Map<ModuleId, number>, step: number, fir
 		});
 	}
 	return placed;
+}
+
+/** A top-level goal over the map, wide: the run of neighbouring modules under it (`first`, `count` along the modules). */
+interface GroupSpan {
+	id: string;
+	title: string;
+	first: number;
+	count: number;
+}
+
+/** The goals over the modules: each run of neighbouring nodes under the same goal (nodes come goal by goal). */
+function groupSpans(nodes: readonly MapNode[]): GroupSpan[] {
+	const spans: GroupSpan[] = [];
+	nodes.forEach((n, i) => {
+		const last = spans.at(-1);
+		if (!n.group) return;
+		if (last && last.id === n.group.id && last.first + last.count === i) last.count++;
+		else spans.push({ ...n.group, first: i, count: 1 });
+	});
+	return spans;
 }
 
 /** The number of lanes the placed links use. */
@@ -366,8 +401,24 @@ export function SummaryMap({ summary, onOpen }: SummaryMapProps) {
 		const lf = laneCount(files);
 		const topH = lp ? 16 + PLAN_STEP * (lp - 1) : 0;
 		const botH = lf ? 34 + FILE_STEP * (lf - 1) : 0;
+		/* each top-level goal's name over its modules' columns (fixed geometry: nothing new is measured) */
+		const spans = groupSpans(nodes);
 		figure = (
 			<>
+				{spans.length ? (
+					<div className="smap-goals" aria-hidden="true">
+						{spans.map((g) => (
+							<span
+								key={`${g.id}:${g.first}`}
+								className="smap-g"
+								data-tip={`${g.id} ${g.title}`}
+								style={{ left: g.first * (col + GAP), width: g.count * col + (g.count - 1) * GAP }}
+							>
+								<span className="smap-gi">{g.id}</span> {g.title}
+							</span>
+						))}
+					</div>
+				) : null}
 				{topH ? (
 					<svg className="smap-band" width={width} height={topH} aria-hidden="true">
 						{plan.map((p) => draw(p, cx, topH, topH - 12 - PLAN_STEP * p.lane, -1))}
@@ -529,6 +580,8 @@ function Nodes({ nodes, model, wide, onOpen, setHot }: NodesProps) {
 						>
 							<span className="smap-h">
 								<Glyph status={m.status} size={16} />
+								{/* stacked, the goal it is under (wide, the goal's name runs over its columns) */}
+								{!wide && m.group ? <span className="tag">{m.group.id}</span> : null}
 								<span className="cid">{m.id}</span>
 								<span className="smap-t">{m.title}</span>
 								{m.dropped ? <span className="smap-dr">dropped</span> : null}

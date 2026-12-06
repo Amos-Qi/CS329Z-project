@@ -305,6 +305,17 @@ textarea {
 	font-size: 14px;
 	font-weight: 500;
 }
+/* revising after a goal change, on a phone: the title takes two lines instead of cutting off the goal it
+   names (`Revising the plan · after your change to M2`) */
+@media (max-width: 768px) {
+	.now-title.rev {
+		white-space: normal;
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+	}
+}
 .pill {
 	display: inline-flex;
 	align-items: center;
@@ -1067,6 +1078,11 @@ textarea.field {
 		pointer-events: auto;
 	}
 }
+/* the latest plan row's menu of modules to change (past five of them), at the small buttons' height */
+.lra .field {
+	width: auto;
+	height: 28px;
+}
 /* ---------- Plan overview (Modules view, between the line and the card) ---------- */
 /* flow roots, so the overview's and the rows' margins stay inside the boxes whose height glides as they
    come and go (the overview with the plan, its rows when it opens or folds) */
@@ -1114,6 +1130,10 @@ textarea.field {
 }
 .ov-why .i {
 	flex: none;
+}
+/* what a goal repair dropped, a line under the header: the lead line's look, a little apart from it */
+.ov-drop {
+	margin-top: 4px;
 }
 .ov-wt,
 .ov-t,
@@ -1836,11 +1856,56 @@ button.frow[aria-disabled="true"]:hover {
 	border-left-style: solid;
 	border-color: var(--line-done);
 }
-/* (and stops at the plan's last module) */
+/* (and stops at the plan's last module; in a hierarchical plan it starts again at each top-level goal) */
 .card.sum .ovr:has(+ .sum-drop)::after,
 .card.sum .ovr.dropped::after,
-.card.sum .ovr.dropped::before {
+.card.sum .ovr.dropped::before,
+.card.sum .ovr:has(+ .sum-goal)::after,
+.card.sum .ovr:has(+ .sum-gs)::after,
+.card.sum .ovr.sum-gs::before {
 	content: none;
+}
+/* a hierarchical plan's top-level goal over its modules (SumModules): its roll-up glyph in the rail's column,
+   its id and title where the rows have theirs, then how many of its modules finished; a quiet gap above it
+   and above a top-level leaf (a goal of its own), as the rail starts again there */
+.card.sum .sum-goal {
+	grid-column: 1 / -1;
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	min-width: 0;
+	margin-top: 10px;
+	padding: 5px 0 5px 1px;
+	font-size: 13px;
+	line-height: 20px;
+}
+.card.sum .sum-goal:first-child {
+	margin-top: 0;
+}
+/* (on the title's first line, however many lines it takes) */
+.card.sum .sum-goal > .ov-node {
+	flex: none;
+	width: 34px;
+	height: 20px;
+}
+.card.sum .sum-goal > .cid {
+	flex: none;
+	font-size: 13px;
+}
+.sum-gt {
+	min-width: 0;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+.sum-gn {
+	margin-left: 8px;
+	color: var(--muted-fg);
+	font-size: 12px;
+	font-weight: 400;
+	white-space: nowrap;
+}
+.card.sum .ovr.sum-gs {
+	margin-top: 10px;
 }
 .ov-f .src {
 	display: inline-flex;
@@ -1899,6 +1964,11 @@ button.frow[aria-disabled="true"]:hover {
 	/* the glyph sits on the first line (top 8px, 18px) */
 	.card.sum .ovr {
 		--gc: 17px;
+	}
+	/* a goal's header keeps its glyph over the rows' and its id over theirs (42px in) */
+	.card.sum .sum-goal {
+		gap: 8px;
+		padding-left: 0;
 	}
 }
 /* modules a re-plan dropped after they ran: after the plan's, under their own label and off the rail
@@ -2220,6 +2290,34 @@ button.frow[aria-disabled="true"]:hover {
 	padding: 0 6px;
 	border: 1px dotted currentColor;
 }
+/* wide: each top-level goal's name over its modules' columns (SummaryMap places them: the columns' fixed
+   geometry), under a rule that spans them; stacked: the goal's id as a tag before each module's */
+.smap-goals {
+	position: relative;
+	height: 22px;
+	margin-bottom: 4px;
+}
+.smap-g {
+	position: absolute;
+	top: 0;
+	padding-top: 3px;
+	border-top: 1px solid var(--hair-2);
+	color: var(--muted-fg);
+	font-family: var(--font-ui);
+	font-size: 12px;
+	line-height: 16px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.smap-gi {
+	font-weight: 600;
+}
+.smap-h .tag {
+	flex: none;
+	padding: 0 5px;
+	line-height: 16px;
+}
 .smap-key {
 	list-style: none;
 	margin: 8px 0 0;
@@ -2333,6 +2431,15 @@ button.frow[aria-disabled="true"]:hover {
 /* the end summary's lines are what the run came to: they wrap instead of being cut on a narrow screen */
 .lsum .lrb .sm2 {
 	white-space: normal;
+}
+/* a hierarchical plan's top-level goal, over its modules' rows: its words in the heading weight, a step down
+   from the rows above it (as a top-level leaf's row is: a goal of its own) */
+.lsum .lr.lgoal .sm2 {
+	font-weight: 600;
+}
+.lsum .lr.lgoal:not(:first-child),
+.lsum .lr.lgs {
+	margin-top: 8px;
 }
 .lsum .lrb .bdg {
 	flex-wrap: wrap;
@@ -3726,9 +3833,14 @@ select.field {
 	font-size: 13px;
 	overflow-wrap: anywhere;
 }
-/* ids at the title's size, as in the overview rows */
+/* ids at the title's size, as in the overview rows; a tag takes room from the title, never from the id, and
+   wraps only between its parts (no-break spaces inside each) */
 .goal-folder-select .cid {
+	flex-shrink: 0;
 	font-size: 13px;
+}
+.goal-folder-select .tag {
+	overflow-wrap: normal;
 }
 /* stands in for a leaf's missing toggle, at the toggle's width, so ids line up at each depth */
 .goal-folder-spacer {
