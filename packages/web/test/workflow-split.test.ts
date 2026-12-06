@@ -7,38 +7,33 @@ import type { Panel } from "../src/model/panel.ts";
 import { initialUi, type Ui } from "../src/state/ui.ts";
 
 const lifecycle = vi.hoisted(() => ({ mounts: 0, unmounts: 0 }));
+// the renderer's contract: ({ panel, ui }), mounted only while the pane is open, with its tools inside
 vi.mock("../src/components/WorkflowTree3D.tsx", () => ({
-	WorkflowTree3D: function FakeWorkflowTree3D({
-		expanded,
-		onExpandedChange,
-	}: {
-		expanded?: boolean;
-		onExpandedChange?: (value: boolean) => void;
-	}) {
+	WorkflowTree3D: function FakeWorkflowTree3D() {
 		useEffect(() => {
 			lifecycle.mounts++;
 			return () => {
 				lifecycle.unmounts++;
 			};
 		}, []);
-		return expanded
-			? createElement(
-					"section",
-					{},
-					createElement(
-						"button",
-						{ type: "button", onClick: () => onExpandedChange?.(false) },
-						"Hide 3D workflow tree",
-					),
-					createElement("div", { className: "workflow-3d-canvas" }),
-				)
-			: null;
+		return createElement(
+			"section",
+			{ className: "workflow-3d", "aria-labelledby": "w3dH" },
+			createElement("h2", { id: "w3dH", className: "workflow-3d-h" }, "3D workflow tree"),
+			createElement(
+				"div",
+				{ className: "workflow-3d-tools" },
+				createElement("button", { type: "button", className: "btn" }, "Fit tree"),
+			),
+			createElement("div", { className: "workflow-3d-canvas" }),
+		);
 	},
 }));
-const panel = {
+const withPlan = {
 	overview: { tree: { id: "root", goal: "Build app", children: [] }, rows: [] },
 	edges: [],
 } as unknown as Panel;
+const beforePlan = { overview: undefined, edges: [] } as unknown as Panel;
 let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
@@ -54,14 +49,14 @@ afterEach(async () => {
 	host.remove();
 	vi.restoreAllMocks();
 });
-const button = (text: string) =>
-	[...host.querySelectorAll("button")].find((button) => button.textContent?.includes(text))!;
-const click = (text: string) =>
+const toggle = () => host.querySelector<HTMLButtonElement>('[data-k="w3d-toggle"]');
+const pane = () => host.querySelector<HTMLElement>("#workflow-secondary");
+const clickToggle = () =>
 	act(async () => {
-		button(text).click();
+		toggle()!.click();
 	});
 
-const renderSplit = () =>
+const renderSplit = (panel: Panel = withPlan, study = false) =>
 	act(async () =>
 		root.render(
 			createElement(
@@ -73,6 +68,7 @@ const renderSplit = () =>
 						panel,
 						ui: { s: initialUi(), openGoal: vi.fn() } as unknown as Ui,
 						header: createElement("div", { id: "test-metro" }, "Workflow diagram"),
+						study,
 					},
 					createElement("div", { id: "test-details" }, "Selected node details"),
 				),
@@ -80,25 +76,129 @@ const renderSplit = () =>
 		),
 	);
 
-it("opens the graph in a right-hand pane and remembers its width when closed and reopened", async () => {
+it("has one persistent disclosure toggle that stays in place and keeps focus", async () => {
 	await renderSplit();
-	expect(host.querySelector(".workflow-secondary")).toBeNull();
-	await click("Show 3D");
-	expect(host.querySelector(".workflow-primary #test-details")).not.toBeNull();
+	const button = toggle()!;
+	expect(button.textContent).toBe("3D workflow tree");
+	expect(button.getAttribute("aria-expanded")).toBe("false");
+	expect(button.getAttribute("aria-controls")).toBe("workflow-secondary");
+	expect(pane()!.hidden).toBe(true);
+	expect(lifecycle.mounts).toBe(0);
+	button.focus();
+	await clickToggle();
+	expect(toggle()).toBe(button);
+	expect(button.getAttribute("aria-expanded")).toBe("true");
+	expect(document.activeElement).toBe(button);
+	expect(pane()!.hidden).toBe(false);
+	// one landmark: the tree's own section, named by its heading (the box around it is no landmark)
+	expect(pane()!.tagName).toBe("DIV");
+	expect(pane()!.hasAttribute("aria-label")).toBe(false);
 	expect(host.querySelector(".workflow-secondary .workflow-3d-canvas")).not.toBeNull();
+	expect(host.querySelector(".workflow-split")!.classList.contains("is-split")).toBe(true);
+	// no second control for the same disclosure
+	expect([...host.querySelectorAll("button")].filter((b) => /3D/.test(b.textContent ?? ""))).toEqual([button]);
+	await clickToggle();
+	expect(toggle()).toBe(button);
+	expect(button.getAttribute("aria-expanded")).toBe("false");
+	expect(document.activeElement).toBe(button);
+	expect(pane()!.hidden).toBe(true);
+	expect(lifecycle.mounts - lifecycle.unmounts).toBe(0);
+	expect(host.querySelector('[role="separator"]')).toBeNull();
+	expect(host.querySelector("#test-details")).not.toBeNull();
+});
+
+it("puts the pane right after the toggle and before the column's content", async () => {
+	await renderSplit();
+	await clickToggle();
+	const follows = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+	const metro = host.querySelector("#test-metro")!;
+	const divider = host.querySelector('[role="separator"]')!;
+	const details = host.querySelector("#test-details")!;
+	expect(follows(metro, toggle()!)).toBe(true);
+	expect(follows(toggle()!, pane()!)).toBe(true);
+	expect(follows(pane()!, divider)).toBe(true);
+	expect(follows(divider, details)).toBe(true);
+	expect(host.querySelector(".workflow-primary #test-details")).not.toBeNull();
+	// nothing focusable between the toggle and the pane: Tab goes straight in
+	const focusable = [...host.querySelectorAll<HTMLElement>("button, [tabindex]")];
+	expect(focusable.indexOf(host.querySelector(".workflow-3d-tools .btn")!)).toBe(focusable.indexOf(toggle()!) + 1);
+});
+
+it("closes on Escape inside the pane and returns focus to the toggle", async () => {
+	await renderSplit();
+	await clickToggle();
+	const fit = host.querySelector<HTMLButtonElement>(".workflow-3d-tools .btn")!;
+	fit.focus();
+	const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+	const reachedDocument = vi.fn();
+	document.addEventListener("keydown", reachedDocument);
+	await act(async () => {
+		fit.dispatchEvent(esc);
+	});
+	document.removeEventListener("keydown", reachedDocument);
+	expect(esc.defaultPrevented).toBe(true);
+	// the panel's own Escape levels do not also run
+	expect(reachedDocument).not.toHaveBeenCalled();
+	expect(toggle()!.getAttribute("aria-expanded")).toBe("false");
+	expect(pane()!.hidden).toBe(true);
+	expect(document.activeElement).toBe(toggle());
+	expect(lifecycle.mounts - lifecycle.unmounts).toBe(0);
+});
+
+it("moves focus left inside the pane to the toggle when the toggle closes it", async () => {
+	await renderSplit();
+	await clickToggle();
+	host.querySelector<HTMLButtonElement>(".workflow-3d-tools .btn")!.focus();
+	// a click that does not move focus (Safari does not focus a clicked button)
+	await clickToggle();
+	expect(pane()!.hidden).toBe(true);
+	expect(document.activeElement).toBe(toggle());
+});
+
+it("is not offered in study mode", async () => {
+	await renderSplit(withPlan, true);
+	expect(toggle()).toBeNull();
+	expect(pane()).toBeNull();
+	expect(host.querySelector('[role="separator"]')).toBeNull();
+	expect(host.querySelector("#test-metro")).not.toBeNull();
+	expect(host.querySelector(".workflow-primary #test-details")).not.toBeNull();
+	expect(lifecycle.mounts).toBe(0);
+});
+
+it("closes when the plan disappears (scrubbed back) and does not reopen by itself", async () => {
+	await renderSplit(beforePlan);
+	expect(toggle()).toBeNull();
+	await renderSplit();
+	await clickToggle();
+	expect(lifecycle.mounts - lifecycle.unmounts).toBe(1);
+	await renderSplit(beforePlan);
+	expect(toggle()).toBeNull();
+	expect(pane()).toBeNull();
+	expect(lifecycle.mounts - lifecycle.unmounts).toBe(0);
+	const mounts = lifecycle.mounts;
+	await renderSplit();
+	expect(toggle()!.getAttribute("aria-expanded")).toBe("false");
+	expect(pane()!.hidden).toBe(true);
+	expect(lifecycle.mounts).toBe(mounts);
+});
+
+it("remembers the pane's width when closed and reopened", async () => {
+	await renderSplit();
+	await clickToggle();
 	const divider = host.querySelector('[role="separator"]')!;
 	expect(divider.getAttribute("aria-valuenow")).toBe("55");
 	await act(async () => {
 		divider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
 	});
 	expect(divider.getAttribute("aria-valuenow")).toBe("57");
-	const unmounts = lifecycle.unmounts;
-	await click("Hide 3D");
-	expect(lifecycle.unmounts).toBe(unmounts + 1);
+	await act(async () => {
+		divider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", shiftKey: true, bubbles: true }));
+	});
+	expect(divider.getAttribute("aria-valuenow")).toBe("47");
+	await clickToggle();
 	expect(host.querySelector('[role="separator"]')).toBeNull();
-	expect(host.querySelector("#test-details")).not.toBeNull();
-	await click("Show 3D");
-	expect(host.querySelector('[role="separator"]')!.getAttribute("aria-valuenow")).toBe("57");
+	await clickToggle();
+	expect(host.querySelector('[role="separator"]')!.getAttribute("aria-valuenow")).toBe("47");
 });
 
 it("resizes by dragging, constrains both panes, and stops resizing on pointer release", async () => {
@@ -108,7 +208,7 @@ it("resizes by dragging, constrains both panes, and stops resizing on pointer re
 	await act(async () => {
 		window.dispatchEvent(new Event("resize"));
 	});
-	await click("Show 3D");
+	await clickToggle();
 	const divider = host.querySelector('[role="separator"]')!;
 	const pointer = (name: string, x: number) =>
 		act(async () => {
@@ -132,7 +232,7 @@ it("resizes by dragging, constrains both panes, and stops resizing on pointer re
 
 it("supports keyboard limits and double-click reset on the divider", async () => {
 	await renderSplit();
-	await click("Show 3D");
+	await clickToggle();
 	const divider = host.querySelector('[role="separator"]')!;
 	for (const [key, bound] of [
 		["Home", "aria-valuemin"],

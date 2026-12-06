@@ -132,7 +132,12 @@ so no shared file changes and the branches merge without conflicts.
 - **Shared narrow-screen fixes a skin may change** (for example Home's run rows going to two lines at
   768 px and below, or the plan overview's rows dropping their goal column there and taking it back on
   a second line at 480 px and below) live in `base.css`, so a skin's own `@media` rule wins over them;
-  the narrow layout in `final.css` is for what no skin should change.
+  the narrow layout in `final.css` is for what no skin should change. The Modules view's column (the
+  metro line, the plan overview and the card) is a container named `workflow`, as wide as the window
+  until the optional 3D pane takes part of it: rules for what is inside it (the overview's rows, the
+  card's layouts) use `@container workflow (max-width: …)` instead of `@media`, a skin's too. The Log
+  and Raw views' page (`#main`) is the same container, as wide as the window, so a shared rule such as
+  `.ch h2` (the Log's end summary has a card header) keeps its narrow-screen size there.
 - **Layout changes** are fine in CSS, within the rules above. A change that needs different markup
   touches shared components, so agree on it first.
 

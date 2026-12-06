@@ -289,7 +289,8 @@ body::after {
 .redo-h h3 {
 	font-weight: 700;
 }
-.home h2 {
+.home h2,
+.workflow-3d-h {
 	font-size: 16px;
 	font-weight: 700;
 }
@@ -332,7 +333,8 @@ body::after {
 .card,
 .hcard,
 .ov,
-.ll {
+.ll,
+.workflow-3d {
 	background-color: var(--card);
 	background-image: url(./grain.svg), var(--card-grad);
 	background-size:
@@ -351,7 +353,8 @@ body::after {
 .card:hover,
 .hcard:hover,
 .ov:hover,
-.ll:hover {
+.ll:hover,
+.workflow-3d:hover {
 	box-shadow: var(--lift-h);
 }
 .hcard {
@@ -732,8 +735,8 @@ button.frow,
 }
 /* narrow: the plan's rows (a tree run's top goals) drop the goal column, so their titles keep their width
    (base.css), and the Change column too while no row has a Change button (once one has, it gets its
-   column back, so it stays inside the card) */
-@media (max-width: 768px) {
+   column back, so it stays inside the card). By the workflow column's width, as in base.css */
+@container workflow (max-width: 768px) {
 	.ov-l {
 		grid-template-columns: 34px auto minmax(0, 1fr) 0 auto auto auto 0 0;
 	}
@@ -743,7 +746,7 @@ button.frow,
 }
 /* a phone: the goal comes back on a second line under the title, beside the facts (base.css). Every row
    keeps that line at the version chip's height */
-@media (max-width: 480px) {
+@container workflow (max-width: 480px) {
 	.ovb {
 		grid-template-rows: auto minmax(26px, auto);
 	}
@@ -865,6 +868,7 @@ button.frow,
 	.hcard,
 	.ov,
 	.ll,
+	.workflow-3d,
 	.rawt {
 		background-image: none;
 	}
@@ -1032,6 +1036,9 @@ button.frow,
 		width: 40px;
 		height: 40px;
 	}
+}
+/* the card in a narrow workflow column (a phone, or beside the 3D pane): by the column's width */
+@container workflow (max-width: 768px) {
 	.ch h2 {
 		font-size: 18px;
 	}
@@ -1093,6 +1100,7 @@ button.frow,
 .hcard,
 .ov,
 .card,
+.workflow-3d,
 .ll,
 .ed,
 .redo {

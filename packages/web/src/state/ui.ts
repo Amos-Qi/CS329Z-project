@@ -268,7 +268,12 @@ export interface UiActions {
 	 * trigger's data-k when it is not the station (a plan overview row): focus stays there.
 	 */
 	selectMod(id: SelId, from?: string): void;
-	openGoal(id: string): void;
+	/**
+	 * Selects a goal (a module's goal selects the module) and opens its folders; focus goes to its row in
+	 * the card, the overview or the line, unless `focus` is false (the 3D tree: its canvas cannot hold focus
+	 * and may sit above the card, which a focus move would scroll to).
+	 */
+	openGoal(id: string, options?: { focus?: boolean }): void;
 	toggleGoal(id: string): void;
 	changeGoal(edit: GoalEdit): boolean;
 	/** Shows the run summary (finished runs): nothing selected. */
@@ -491,7 +496,7 @@ export class UiStore implements UiActions {
 		this.set({ ...this.selectPatch(id), goalPath, focus: [own] });
 	};
 
-	openGoal = (id: string): void => {
+	openGoal = (id: string, options?: { focus?: boolean }): void => {
 		const root = this.panel?.overview?.tree;
 		const trail = root ? goalTrail(root, id) : undefined;
 		const goal = trail?.at(-1);
@@ -501,7 +506,7 @@ export class UiStore implements UiActions {
 			...this.selectPatch(selected),
 			goalPath: [...new Set([...this.state.goalPath, ...this.goalPathFor(selected)])],
 			evOpen: false,
-			focus: [`goal-${id}`, `ov-${id}`, `st-${id}`, "__fallback"],
+			...(options?.focus === false ? {} : { focus: [`goal-${id}`, `ov-${id}`, `st-${id}`, "__fallback"] }),
 		});
 	};
 

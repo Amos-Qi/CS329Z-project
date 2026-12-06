@@ -177,15 +177,22 @@ Tree edges describe decomposition; `dependsOn` separately describes prerequisite
 remains sequential. Node assessments make additional model requests; their usage is not yet
 included in pi's execution-session statistics.
 
-Use **Show 3D workflow tree** beneath the relation bar to explore every depth with
-[`3d-force-graph`](https://github.com/vasturiano/3d-force-graph). Drag to orbit, scroll to zoom,
-and click a node to open its detail card. The graph opens in a right-hand split pane; drag the
-vertical divider to resize it, or focus the divider and use Left/Right arrows (Shift for larger
-steps). Double-click the divider to reset its width. The chosen width is retained when reopening
-the graph. On narrow screens the panes stack vertically. **Show dependencies** adds curved prerequisite links;
-**Fit tree** resets the framing, and **Freeze layout** stops the layout simulation. The renderer
-loads when opened and is disposed when closed. The plan and folder controls remain available
-for keyboard navigation and when WebGL is unavailable.
+Use the **3D workflow tree** toggle under the relation bar, at its start, to explore every depth
+with [`3d-force-graph`](https://github.com/vasturiano/3d-force-graph). The tree reads top-down, each
+goal with its id beside it (under it when the pane is too narrow) and its status as the panel's glyph
+shape and colour (the key under the canvas names them); the caption under the canvas describes the
+hovered or selected goal. Drag to rotate (two fingers on a touch screen), scroll or pinch to zoom, and
+select a node to select its goal (focus stays where it was). On
+a wide screen the graph opens in a right-hand split pane; drag the vertical divider to resize it, or
+focus the divider and use Left/Right arrows (Shift for larger steps, Home/End for the limits).
+Double-click the divider to reset its width. The chosen width is retained when reopening the graph, and
+the cards beside it follow the column's width. On narrow or short screens the graph opens in the page
+under the toggle. Press the toggle again, or Esc in the pane, to close it. **Show dependencies** adds
+dashed, curved prerequisite links; **Fit tree** resets the framing, and **Freeze layout** keeps the
+goals already shown where they are as the plan changes. The renderer loads when opened and is disposed
+when closed. The plan and folder
+controls remain available for keyboard navigation and when WebGL is unavailable. Study mode does not
+offer the 3D view.
 
 In a live run, select the root, a parent, or a leaf and use **Change** in its detail card to edit its
 goal, description, inputs, and outputs. Saving reviews related contracts, rebuilds changed subtrees,
