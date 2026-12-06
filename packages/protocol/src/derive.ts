@@ -428,9 +428,11 @@ export function decision(state: RunState): Decision | undefined {
 	const ended = lastEnded(state);
 	const redo = ended ? { moduleId: ended.moduleId, attemptId: ended.attemptId } : undefined;
 	if (pending.boundary === "after_plan") {
-		// the first plan: nothing ran yet; a re-plan: the agent is after the last module it finished
-		const after = state.plans.length > 1 ? lastDoneStation(state) : null;
-		return { ...base, after, next: nextModule(state, after), redo: state.plans.length > 1 ? redo : undefined };
+		// the first plan: nothing ran yet; a re-plan, or a host hold (a failed goal repair keeps plan 1):
+		// the agent is after the last module it finished
+		const midRun = state.plans.length > 1 || pending.cause !== undefined;
+		const after = midRun ? lastDoneStation(state) : null;
+		return { ...base, after, next: nextModule(state, after), redo: midRun ? redo : undefined };
 	}
 	if (pending.boundary === "before_start" && pending.moduleId) {
 		return {

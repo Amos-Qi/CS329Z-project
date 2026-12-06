@@ -842,6 +842,30 @@ describe("goal repairs", () => {
 		expect(decision(b.state())).toMatchObject({ boundary: "after_plan", next: "M1" });
 	});
 
+	it("a hold after a failed goal repair keeps plan 1 but is mid-run: after the last finished module, with its redo", () => {
+		const b = run().start().plan(["M1", "M2"]).begin("M1").edit("a.py").finish().begin("M2");
+		b.raw({
+			type: "intervention",
+			intervention: {
+				interventionId: "g1",
+				kind: "edit_goal",
+				at: 0,
+				goal: { nodeId: "M2", planVersion: 1, before: contract("a"), after: contract("b") },
+			},
+		});
+		b.raw({ type: "attempt_ended", attemptId: "M2.1", status: "abandoned", cause: "goal_revision" });
+		b.raw({ type: "goal_repair_ended", interventionId: "g1", outcome: "failed", error: "boom" });
+		b.raw({ type: "boundary_paused", boundaryId: "r1", boundary: "after_plan", cause: "goal_repair_failed" });
+		const state = b.state();
+		expect(state.plans).toHaveLength(1);
+		expect(decision(state)).toMatchObject({
+			boundary: "after_plan",
+			after: "M1",
+			next: "M2",
+			redo: { moduleId: "M1", attemptId: "M1.1" },
+		});
+	});
+
 	it("a goal-edit invalidation without an intervention id joins the open repair; a run that ends mid-repair shows none open", () => {
 		const b = run().start().plan(["M1", "M2"]).begin("M1").edit("a.py").finish();
 		b.raw({

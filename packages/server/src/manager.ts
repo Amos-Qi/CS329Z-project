@@ -43,6 +43,8 @@ export class RunManager implements RunBackend {
 	private readonly starting = new Set<string>();
 	private readonly config: Config;
 	private readonly agents: Partial<Record<AgentKind, SessionFactory>>;
+	/** Run folders already warned about (a name that is not a run id), so each is named once. */
+	private readonly warnedFolders = new Set<string>();
 
 	/** `agents.model` runs the configured model; `agents.scripted` is the scripted demo agent. */
 	constructor(config: Config, agents: Partial<Record<AgentKind, SessionFactory>>) {
@@ -113,7 +115,19 @@ export class RunManager implements RunBackend {
 		if (existsSync(this.config.runsDir)) {
 			for (const entry of readdirSync(this.config.runsDir, { withFileTypes: true })) {
 				if (!entry.isDirectory()) continue;
-				const events = readTrace(join(this.config.runsDir, entry.name, "trace.jsonl"));
+				const file = join(this.config.runsDir, entry.name, "trace.jsonl");
+				// the panel opens a run by its id and the server refuses one outside RUN_ID, so such a folder
+				// (a Finder copy: "<id> copy") is not listed
+				if (!isRunId(entry.name)) {
+					if (existsSync(file) && !this.warnedFolders.has(entry.name)) {
+						this.warnedFolders.add(entry.name);
+						console.warn(
+							`[vcm] runs/${entry.name} is not listed: a run folder's name may hold only letters, digits, '.', '_' and '-' (rename it to open the run)`,
+						);
+					}
+					continue;
+				}
+				const events = readTrace(file);
 				const started = events.find((e) => e.type === "run_started");
 				if (started?.type !== "run_started") continue;
 				const ended = events.findLast((e) => e.type === "run_ended");

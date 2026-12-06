@@ -108,10 +108,15 @@ export function allowPort(policy: AccessPolicy, port: number): void {
 	}
 }
 
-/** The token a request carries: `Authorization: Bearer <t>`, else the `token` query parameter. */
+/**
+ * The token a request carries: `Authorization: Bearer <t>`, else the `token` query parameter. Everything
+ * after "Bearer " counts, spaces included: VCM_TOKEN may hold any characters (a passphrase).
+ */
 function tokenOf(req: { headers: IncomingHttpHeaders; url?: string }): string | undefined {
-	const auth = /^bearer\s+(\S+)\s*$/i.exec(req.headers.authorization ?? "");
-	if (auth?.[1]) return auth[1];
+	const header = req.headers.authorization ?? "";
+	const scheme = /^bearer\s+/i.exec(header);
+	const given = scheme ? header.slice(scheme[0].length).trim() : "";
+	if (given) return given;
 	try {
 		return new URL(req.url ?? "/", "http://x").searchParams.get("token") ?? undefined;
 	} catch {

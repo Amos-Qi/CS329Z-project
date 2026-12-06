@@ -12,7 +12,7 @@ import {
 import { devNull, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Checkpointer, SNAPSHOT_EXCLUDES } from "../src/checkpointer.ts";
+import { Checkpointer, SNAPSHOT_EXCLUDES, splitNul } from "../src/checkpointer.ts";
 import { loadTask } from "../src/tasks.ts";
 
 /** git processes the Checkpointer has running right now, and the most it had at once. */
@@ -32,6 +32,22 @@ vi.mock("node:child_process", async (importOriginal) => {
 });
 
 const SAVED = ["HOME", "XDG_CONFIG_HOME", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"] as const;
+
+/** `caf\xe9.txt`: a Latin-1 file name, not valid UTF-8. */
+const LATIN1_NAME = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x2e, 0x74, 0x78, 0x74]);
+
+/** Whether this file system takes a file name that is not UTF-8 (Linux does; macOS refuses with EILSEQ). */
+const nonUtf8Names = (() => {
+	const dir = mkdtempSync(join(tmpdir(), "vcm-cp-name-"));
+	try {
+		writeFileSync(Buffer.concat([Buffer.from(`${dir}/`), LATIN1_NAME]), "x");
+		return true;
+	} catch {
+		return false;
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+})();
 
 /** The current environment without GIT_* variables, plus `extra`. */
 function gitEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -345,6 +361,31 @@ describe("Checkpointer isolation", () => {
 		}
 		expect(live.max).toBeGreaterThan(1); // still in parallel
 		expect(live.max).toBeLessThanOrEqual(8);
+	});
+
+	it("splits -z output into byte entries, so a name that is not UTF-8 is kept as git wrote it", () => {
+		const listed = Buffer.concat([Buffer.from("a.txt\0"), LATIN1_NAME, Buffer.from("\0nested/\0\0")]);
+		const entries = splitNul(listed);
+		expect(entries.map((e) => e.toString("latin1"))).toEqual(["a.txt", "caf\xe9.txt", "nested/"]);
+		expect(entries[1]?.equals(LATIN1_NAME)).toBe(true);
+		expect(splitNul(Buffer.from("last-without-nul"))).toEqual([Buffer.from("last-without-nul")]);
+		expect(splitNul(Buffer.alloc(0))).toEqual([]);
+	});
+
+	it.skipIf(!nonUtf8Names)("snapshots and keeps a file whose name is not UTF-8 across a restore", async () => {
+		write(ws, { "app.py": "x = 1\n" });
+		const latin1 = Buffer.concat([Buffer.from(`${ws}/`), LATIN1_NAME]);
+		writeFileSync(latin1, "fixture\n");
+		const cp = new Checkpointer(gitDir, ws);
+		const base = await cp.init();
+		const listed = execFileSync("git", ["--git-dir", gitDir, "ls-tree", "-r", "-z", "--name-only", base], {
+			env: gitEnv({ GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1" }),
+		});
+		expect(splitNul(listed).some((name) => name.equals(LATIN1_NAME))).toBe(true);
+		write(ws, { "new.txt": "n\n" });
+		await cp.restore(base);
+		expect(readFileSync(latin1, "utf8")).toBe("fixture\n");
+		expect(existsSync(join(ws, "new.txt"))).toBe(false);
 	});
 
 	it("diffs paths literally, without pathspec globbing", async () => {

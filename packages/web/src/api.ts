@@ -29,13 +29,30 @@ export const TOKEN_KEY = "vcm.token";
 let token: string | undefined;
 
 /**
+ * The `token` parameter of `search`, percent-decoded but with '+' kept: URLSearchParams would turn the '+'
+ * of a base64 token pasted as is into a space.
+ */
+function tokenParam(search: string): string | null {
+	for (const part of search.replace(/^\?/, "").split("&")) {
+		if (!part.startsWith("token=")) continue;
+		const raw = part.slice("token=".length);
+		try {
+			return decodeURIComponent(raw);
+		} catch {
+			return raw; // a bare '%' (not an escape): the token as typed
+		}
+	}
+	return null;
+}
+
+/**
  * Reads the server token: `?token=` in the address (stored for the tab and removed from the address,
  * keeping the other parameters), else the one stored for the tab. Runs once at load; returns the token.
  */
 export function readToken(): string | undefined {
 	if (typeof location === "undefined") return token;
 	const params = new URLSearchParams(location.search);
-	const given = params.get("token");
+	const given = tokenParam(location.search);
 	if (given) {
 		token = given;
 		try {
@@ -124,6 +141,21 @@ export const api = {
 		}),
 };
 
+/**
+ * Why the server refuses this page (its 401/403 message), else undefined. A refused WebSocket handshake
+ * shows only as a close, so useRun asks over HTTP. It asks with a POST, because a same-origin GET carries
+ * no Origin while a handshake always does. The server checks access before routing, and /api/info takes
+ * only GET, so a page it allows gets 405 and nothing runs.
+ */
+export async function accessProblem(): Promise<string | undefined> {
+	try {
+		await getJson("/api/info", { method: "POST" });
+	} catch (error) {
+		if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) return error.message;
+	}
+	return undefined;
+}
+
 /** One open run: its trace so far, the server's control state, and a way to send control messages. */
 export interface RunConnection {
 	/** Events indexed by seq (may briefly have holes while a batch arrives; filter(Boolean) before reducing). */
@@ -146,6 +178,9 @@ const RECONNECT_MS = [500, 1000, 2000, 4000, 8000];
  * Subscribes to one run over the WebSocket: full trace first, then live events and control state.
  * When the socket drops, the control state is cleared (no controls, no ticking clock: nothing can be
  * sent) and it reconnects with backoff; the server then sends the full trace and control state again.
+ * When the first socket closes without ever opening, it asks once why (accessProblem): a server that
+ * refuses the page (no token, an origin outside its allowlist) is shown as an error, not as a run that
+ * never starts.
  */
 export function useRun(runId: string | undefined): RunConnection {
 	const [events, setEvents] = useState<TraceEvent[]>([]);
@@ -161,12 +196,15 @@ export function useRun(runId: string | undefined): RunConnection {
 		setError(undefined);
 		if (!runId) return;
 		let closed = false;
+		let opened = false;
+		let asked = false;
 		let attempt = 0;
 		let timer = 0;
 		const connect = () => {
 			const socket = new WebSocket(wsUrl());
 			socketRef.current = socket;
 			socket.onopen = () => {
+				opened = true;
 				attempt = 0;
 				setConnected(true);
 				socket.send(JSON.stringify({ type: "subscribe", runId } satisfies ClientMessage));
@@ -177,6 +215,14 @@ export function useRun(runId: string | undefined): RunConnection {
 				// the server may hold the run no longer (or anything else may have changed): nothing is live until it says so
 				setControl(undefined);
 				if (closed) return;
+				if (!opened && !asked) {
+					asked = true;
+					void accessProblem().then((problem) => {
+						if (!problem || closed || opened) return;
+						setError(problem);
+						setErrorId((n) => n + 1);
+					});
+				}
 				timer = window.setTimeout(connect, RECONNECT_MS[Math.min(attempt++, RECONNECT_MS.length - 1)]);
 			};
 			socket.onmessage = (raw) => {

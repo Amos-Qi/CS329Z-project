@@ -19,7 +19,7 @@ import type {
 	StartRunRequest,
 	TraceEvent,
 } from "@vcm/protocol";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type AppOptions, createApp, type LiveRunHandle, type RunBackend } from "../src/app.ts";
 import { config } from "../src/config.ts";
 import { ApiError, toServerError } from "../src/errors.ts";
@@ -600,6 +600,28 @@ describe("RunManager as the backend", () => {
 			thrown = error;
 		}
 		expect(thrown).toMatchObject({ status: 400, code: "bad_run_id" });
+	});
+
+	it("lists only runs it can open: a folder whose name is no run id (a Finder copy) is left out, with one warning", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const { m, dir } = manager();
+			record(dir, "r1");
+			record(dir, "r1 copy");
+			mkdirSync(join(dir, "not a run")); // no trace: no warning either
+			expect(m.listRuns().map((r) => r.runId)).toEqual(["r1"]);
+			expect(m.listRuns().map((r) => r.runId)).toEqual(["r1"]);
+			expect(warn).toHaveBeenCalledTimes(1);
+			expect(String(warn.mock.calls[0]?.[0])).toContain("runs/r1 copy is not listed");
+			const app = makeApp({ backend: m });
+			for (const { runId } of m.listRuns()) {
+				const sent: ServerMessage[] = [];
+				await app.connect((message) => sent.push(message)).message(JSON.stringify({ type: "subscribe", runId }));
+				expect(sent[0]).toEqual({ type: "events", runId, events: EVENTS });
+			}
+		} finally {
+			warn.mockRestore();
+		}
 	});
 
 	it("answers 404 unknown_run over HTTP for a folder without a trace, and [] over the WebSocket", async () => {

@@ -125,7 +125,12 @@ export class Checkpointer {
 	}
 
 	/** One git call in the work tree with the isolated environment; `input` is written to its stdin. */
-	private git(args: string[], input?: string): Promise<string> {
+	private async git(args: string[], input?: string | Buffer): Promise<string> {
+		return (await this.gitBytes(args, input)).toString("utf8");
+	}
+
+	/** git() with stdout as bytes, for file names: a name that is not UTF-8 must not be decoded and re-encoded. */
+	private gitBytes(args: string[], input?: string | Buffer): Promise<Buffer> {
 		return new Promise((resolvePromise, reject) => {
 			const child = spawn("git", [...ISOLATED, ...args], {
 				cwd: this.workTree,
@@ -138,7 +143,7 @@ export class Checkpointer {
 			child.stderr?.on("data", (chunk: Buffer) => err.push(chunk));
 			child.on("error", (error) => reject(new Error(`git ${args[0]} in ${this.workTree}: ${error.message}`)));
 			child.on("close", (code, signal) => {
-				if (code === 0) resolvePromise(Buffer.concat(out).toString("utf8"));
+				if (code === 0) resolvePromise(Buffer.concat(out));
 				else {
 					const detail = Buffer.concat(err).toString("utf8").trim();
 					reject(new Error(`git ${args.join(" ")} failed (${signal ?? `exit ${code}`})${detail ? `: ${detail}` : ""}`));
@@ -173,15 +178,20 @@ export class Checkpointer {
 		// tracked files: edits and deletions (ignore rules never apply to tracked paths)
 		await this.git(["add", "--update"]);
 		const added = await this.untracked();
-		// literal paths on stdin: no pathspec magic and no argv limit. --remove tolerates a file that a
-		// background process deleted after it was listed.
-		if (added.length) await this.git(["update-index", "--add", "--remove", "-z", "--stdin"], `${added.join("\0")}\0`);
+		// literal paths on stdin, as the bytes ls-files gave: no pathspec magic, no argv limit, and a name
+		// that is not UTF-8 is not mangled (update-index would skip it silently). --remove tolerates a file
+		// that a background process deleted after it was listed.
+		if (added.length)
+			await this.git(
+				["update-index", "--add", "--remove", "-z", "--stdin"],
+				Buffer.concat(added.flatMap((path) => [path, NUL])),
+			);
 		await this.git(["commit", "--quiet", "--allow-empty", "--no-verify", "-m", label]);
 		const commit = (await this.git(["rev-parse", "HEAD"])).trim();
 		await this.git(["update-ref", `refs/vcm/${label.replace(/[^\w.-]+/g, "_")}`, commit]);
 		if (added.length > MANY_NEW_FILES) {
 			console.warn(
-				`[vcm] snapshot ${label} added ${added.length} new files (most under ${bulkiest(added)}); ` +
+				`[vcm] snapshot ${label} added ${added.length} new files (most under ${bulkiest(added.map((path) => path.toString("utf8")))}); ` +
 					"if that is a dependency or cache folder, list it in the task's snapshot_exclude",
 			);
 		}
@@ -189,19 +199,19 @@ export class Checkpointer {
 	}
 
 	/**
-	 * Files not yet in the index, minus the exclude list. No --exclude-standard: .gitignore files,
-	 * info/exclude and the user's global excludes are not applied.
+	 * Files not yet in the index, minus the exclude list, as the bytes git listed. No --exclude-standard:
+	 * .gitignore files, info/exclude and the user's global excludes are not applied.
 	 */
-	private async untracked(): Promise<string[]> {
-		const listed = await this.git(["ls-files", "-z", "--others", `--exclude-from=${this.excludeFile}`]);
-		const files: string[] = [];
-		for (const path of listed.split("\0")) {
-			if (!path) continue;
-			if (!path.endsWith("/")) {
-				files.push(path);
+	private async untracked(): Promise<Buffer[]> {
+		const listed = await this.gitBytes(["ls-files", "-z", "--others", `--exclude-from=${this.excludeFile}`]);
+		const files: Buffer[] = [];
+		for (const entry of splitNul(listed)) {
+			if (entry.at(-1) !== SLASH) {
+				files.push(entry);
 				continue;
 			}
 			// a nested git repository: git lists it as `dir/` and cannot capture its content
+			const path = entry.toString("utf8");
 			if (this.warnedNested.has(path)) continue;
 			this.warnedNested.add(path);
 			console.warn(`[vcm] snapshots skip the nested git repository ${path} (in ${this.workTree})`);
@@ -245,6 +255,22 @@ export class Checkpointer {
 			await this.git(["clean", "--quiet", "-fdx", ...this.excludes.flatMap((pattern) => ["-e", pattern])]);
 		});
 	}
+}
+
+const NUL = Buffer.from([0]);
+const SLASH = "/".charCodeAt(0);
+
+/** The non-empty NUL-terminated entries of `-z` output, as bytes. */
+export function splitNul(bytes: Buffer): Buffer[] {
+	const entries: Buffer[] = [];
+	let start = 0;
+	while (start < bytes.length) {
+		let end = bytes.indexOf(0, start);
+		if (end < 0) end = bytes.length;
+		if (end > start) entries.push(bytes.subarray(start, end));
+		start = end + 1;
+	}
+	return entries;
 }
 
 /** `task` over every item, at most `limit` at a time; the results keep the order of `items`. */

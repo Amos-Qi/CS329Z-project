@@ -126,6 +126,19 @@ describe("checkAccess: token", () => {
 		expect(checkAccess(req({ host }), withToken(), { needToken: false })).toEqual({ ok: true });
 	});
 
+	it("takes a token with spaces or '+' from the Bearer header as from the query (any VCM_TOKEN passes startup)", () => {
+		for (const token of ["correct horse battery staple", "k3+/AbCdEfGhIjKlMnOp=="]) {
+			const policy = loopbackPolicy({ ports: [8787], token });
+			expect(exposureProblem({ host: "0.0.0.0", hosts: [], origins: [], token })).toBeUndefined();
+			expect(checkAccess(req({ host, authorization: `Bearer ${token}` }), policy), token).toEqual({ ok: true });
+			expect(checkAccess(req({ host, authorization: `Bearer  ${token} ` }), policy), token).toEqual({ ok: true });
+			expect(checkAccess(req({ host }, `/ws?token=${encodeURIComponent(token)}`), policy), token).toEqual({ ok: true });
+			expect(checkAccess(req({ host, authorization: "Bearer correct horse" }), policy), token).toMatchObject({
+				status: 401,
+			});
+		}
+	});
+
 	it("still checks Host and Origin for requests that need no token", () => {
 		expect(checkAccess(req({ host: "evil.example" }), withToken(), { needToken: false })).toMatchObject({
 			code: "bad_host",
