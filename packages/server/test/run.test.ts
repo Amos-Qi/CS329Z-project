@@ -768,6 +768,55 @@ describe("scripted demo agent", () => {
 		},
 	);
 
+	it("does not start a module that finished as failed again when the server names it next", async () => {
+		const run = await demoRun(undefined, "demo-no-pytest");
+		// a python without pytest: every test run fails, and M4 finishes as failed
+		const bin = mkdtempSync(join(tmpdir(), "vcm-nopytest-"));
+		writeFileSync(join(bin, "python"), '#!/bin/sh\necho "No module named pytest" >&2\nexit 1\n', { mode: 0o755 });
+		const path = process.env.PATH;
+		process.env.PATH = `${bin}:${path}`;
+		cleanups.push(() => {
+			process.env.PATH = path;
+			rmSync(bin, { recursive: true, force: true });
+		});
+		run.start();
+		await waitFor(run.trace.events, run, (e) => e.type === "run_ended");
+		await run.settled();
+		const state = reduceTrace(run.trace.events);
+		// once, not M4.1, M4.2, … until the agent's responses run out
+		expect(state.attemptOrder).toEqual(["M1.1", "M2.1", "M3.1", "M4.1"]);
+		expect(state.attempts["M4.1"]?.status).toBe("failed");
+		expect(run.trace.events.find((e) => e.type === "run_ended")).toMatchObject({ reason: "incomplete_plan" });
+	});
+
+	it.skipIf(!hasPython)(
+		"rounds half up once when a correction arrives after the truncating edit (no repeated edit)",
+		async () => {
+			const run = await demoRun("misleading-doc", "demo-correct-after-edit");
+			let sent = false;
+			run.trace.subscribe((e) => {
+				if (sent || e.type !== "action_ended") return;
+				const started = run.trace.events.find((a) => a.type === "action_started" && a.action.actionId === e.actionId);
+				if (
+					started?.type === "action_started" &&
+					started.action.tool === "edit" &&
+					started.action.attemptId === "M3.1"
+				) {
+					sent = true;
+					void run.handle({ type: "note", runId: run.runId, moduleId: "M3", text: "Round half up, not truncate." });
+				}
+			});
+			run.start();
+			await waitFor(run.trace.events, run, (e) => e.type === "run_ended");
+			await run.settled();
+			const state = reduceTrace(run.trace.events);
+			const m3 = (state.actionsByAttempt["M3.1"] ?? []).map((id) => state.actions[id]);
+			expect(m3.filter((a) => a?.tool === "edit").map((a) => a?.isError === true)).toEqual([false, false]);
+			expect(displayStatus(state, "M3")).toBe("verified");
+			expect(readFileSync(join(run.workspace, "shop/cart.py"), "utf8")).toContain("Round half up");
+		},
+	);
+
 	it.skipIf(!hasPython)(
 		"after a goal change while a module runs, starts the module again as the server says",
 		async () => {

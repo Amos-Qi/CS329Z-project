@@ -287,8 +287,11 @@ function cartRounding(calls: Call[]): Rounding | "unknown" {
 	for (const c of calls) {
 		if (c.args.path !== "shop/cart.py" || c.result === undefined) continue;
 		if (c.name === "read" && succeeded(c)) state = roundingIn(c.result) ?? "none";
+		// an edit by what it writes (the edit to round half up replaces the truncating lines, which its old text quotes)
 		else if (c.name === "edit")
-			state = succeeded(c) ? (roundingIn(JSON.stringify(c.args.edits ?? [])) ?? state) : "unknown";
+			state = succeeded(c)
+				? (roundingIn(JSON.stringify((c.args.edits ?? []).map((e: { newText?: string }) => e.newText))) ?? state)
+				: "unknown";
 	}
 	return state;
 }
@@ -372,12 +375,19 @@ function policy(variant: string | undefined): FauxResponseFactory {
 		}
 		if (!active) {
 			const hinted = nextAfter(lastFinish);
+			const fallback = ["M1", "M2", "M3", "M4"].find((id) => !finished.has(id));
+			// the server names a module that failed as unfinished: this agent does not run it again (it would only
+			// fail the same way); after a goal change the fixed list would rerun modules the repair left alone
 			const next =
-				hinted !== undefined
-					? hinted
-					: !lastFinish && revised
-						? revised.next
-						: ["M1", "M2", "M3", "M4"].find((id) => !finished.has(id));
+				hinted && finished.has(hinted)
+					? revised
+						? undefined
+						: fallback
+					: hinted !== undefined
+						? hinted
+						: !lastFinish && revised
+							? revised.next
+							: fallback;
 			if (next) return step(say(), "start_module", { id: next });
 			return fauxAssistantMessage(
 				fauxText(
