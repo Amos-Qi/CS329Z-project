@@ -11,6 +11,7 @@
 import { StringEnum, type Usage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
+	addUsage,
 	type BlockKind,
 	type BoundaryKind,
 	GATE_TEXT,
@@ -27,6 +28,7 @@ import {
 	type TraceEventBody,
 	type ValidationResult,
 	writesFiles,
+	zeroUsage,
 } from "@vcm/protocol";
 import { Type } from "typebox";
 import { captureArgs, contentText, fileChangesFor, parseTestRun, preview, stripAnsi } from "./capture.ts";
@@ -252,11 +254,6 @@ type PlanningStep = Extract<TraceEventBody, { type: "planning_step" }>;
 /** What a model answer contributes to its step: everything except the outcome and the planning's counters. */
 type PlanningAnswer = Omit<PlanningStep, "type" | "planningId" | "outcome" | "checked" | "pending">;
 
-/** A fresh zero total for each planning (an emitted event never shares an object with another). */
-function zeroUsage(): ModelUsage {
-	return { tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0 };
-}
-
 /** pi's usage in stats.json's shape (tokens.total = totalTokens, cost = cost.total in USD). */
 function modelUsage(usage: Usage): ModelUsage {
 	return {
@@ -268,19 +265,6 @@ function modelUsage(usage: Usage): ModelUsage {
 			total: usage.totalTokens ?? 0,
 		},
 		cost: usage.cost?.total ?? 0,
-	};
-}
-
-function addUsage(a: ModelUsage, b: ModelUsage): ModelUsage {
-	return {
-		tokens: {
-			input: a.tokens.input + b.tokens.input,
-			output: a.tokens.output + b.tokens.output,
-			cacheRead: a.tokens.cacheRead + b.tokens.cacheRead,
-			cacheWrite: a.tokens.cacheWrite + b.tokens.cacheWrite,
-			total: a.tokens.total + b.tokens.total,
-		},
-		cost: a.cost + b.cost,
 	};
 }
 

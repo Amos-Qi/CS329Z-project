@@ -26,7 +26,7 @@ import type {
 	ModuleVersion,
 	PlanVersion,
 } from "./model.ts";
-import type { ModelUsage } from "./version.ts";
+import { addUsage, type ModelUsage } from "./version.ts";
 
 /** stopped: its latest attempt (not replaced by a redo) was closed without finish_module. */
 export type ModuleStatus =
@@ -494,20 +494,6 @@ function union<T>(a: readonly T[], b: readonly T[]): T[] {
 
 function runningPlanning(state: RunState, planningId: string): PlanningRun | undefined {
 	return state.planning.findLast((p) => p.planningId === planningId && p.status === "running");
-}
-
-function addUsage(a: ModelUsage | undefined, b: ModelUsage): ModelUsage {
-	if (!a) return { tokens: { ...b.tokens }, cost: b.cost };
-	return {
-		tokens: {
-			input: a.tokens.input + b.tokens.input,
-			output: a.tokens.output + b.tokens.output,
-			cacheRead: a.tokens.cacheRead + b.tokens.cacheRead,
-			cacheWrite: a.tokens.cacheWrite + b.tokens.cacheWrite,
-			total: a.tokens.total + b.tokens.total,
-		},
-		cost: a.cost + b.cost,
-	};
 }
 
 function finalize(state: RunState, tracker: FileDependencyTracker): void {

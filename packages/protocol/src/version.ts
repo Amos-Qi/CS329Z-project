@@ -149,5 +149,25 @@ export interface ModelUsage {
 	cost: number;
 }
 
+/** A fresh zero usage (a new object each call, so an emitted event never shares one with another). */
+export function zeroUsage(): ModelUsage {
+	return { tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0 };
+}
+
+/** a + b, as a new object; an absent `a` counts as zero. */
+export function addUsage(a: ModelUsage | undefined, b: ModelUsage): ModelUsage {
+	const base = a ?? zeroUsage();
+	return {
+		tokens: {
+			input: base.tokens.input + b.tokens.input,
+			output: base.tokens.output + b.tokens.output,
+			cacheRead: base.tokens.cacheRead + b.tokens.cacheRead,
+			cacheWrite: base.tokens.cacheWrite + b.tokens.cacheWrite,
+			total: base.tokens.total + b.tokens.total,
+		},
+		cost: base.cost + b.cost,
+	};
+}
+
 /** What a planning model call was for. */
 export type PlanningPurpose = "plan-node" | "repair-review" | "repair-decompose";

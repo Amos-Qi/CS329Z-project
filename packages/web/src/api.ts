@@ -169,6 +169,8 @@ export interface RunConnection {
 	error: string | undefined;
 	/** Increments with every server error, so the same message twice still toasts twice. */
 	errorId: number;
+	/** The request the latest server error refused, when the server names it (e.g. "edit_goal"). */
+	errorRequest: ClientMessage["type"] | undefined;
 	connected: boolean;
 	/** Sends a control message; false (and an error) when not connected. */
 	send: (message: ClientMessage) => boolean;
@@ -190,6 +192,7 @@ export function useRun(runId: string | undefined): RunConnection {
 	const [control, setControl] = useState<RunControlState>();
 	const [error, setError] = useState<string>();
 	const [errorId, setErrorId] = useState(0);
+	const [errorRequest, setErrorRequest] = useState<ClientMessage["type"]>();
 	const [connected, setConnected] = useState(false);
 	const socketRef = useRef<WebSocket | null>(null);
 
@@ -223,6 +226,7 @@ export function useRun(runId: string | undefined): RunConnection {
 					void accessProblem().then((problem) => {
 						if (!problem || closed || opened) return;
 						setError(problem);
+						setErrorRequest(undefined);
 						setErrorId((n) => n + 1);
 					});
 				}
@@ -240,6 +244,7 @@ export function useRun(runId: string | undefined): RunConnection {
 					setControl(message.state);
 				} else if (message.type === "error") {
 					setError(message.message);
+					setErrorRequest(message.request);
 					setErrorId((n) => n + 1);
 				}
 			};
@@ -257,6 +262,8 @@ export function useRun(runId: string | undefined): RunConnection {
 		const socket = socketRef.current;
 		if (!socket || socket.readyState !== WebSocket.OPEN) {
 			setError("Not connected to the server");
+			// the request that could not be sent is the one refused
+			setErrorRequest(message.type);
 			setErrorId((n) => n + 1);
 			return false;
 		}
@@ -264,7 +271,7 @@ export function useRun(runId: string | undefined): RunConnection {
 		return true;
 	}, []);
 
-	return { events, control, error, errorId, connected, send };
+	return { events, control, error, errorId, errorRequest, connected, send };
 }
 
 /**

@@ -224,4 +224,34 @@ describe("useRun: a refused WebSocket handshake", () => {
 		expect(dropped.seen.at(-1)).toMatchObject({ error: undefined, errorId: 0 });
 		await dropped.unmount();
 	});
+
+	it("names the request a server error refused, and the one that could not be sent", async () => {
+		stubFetch(405, {});
+		const { seen, settle, unmount } = await mount("r1");
+		const socket = FakeSocket.all[0]!;
+		socket.readyState = 1;
+		socket.onopen?.();
+		const refusal = {
+			type: "error",
+			code: "bad_request",
+			message: "A revision is already in progress",
+			request: "revise",
+		};
+		await settle();
+		socket.onmessage?.({ data: JSON.stringify(refusal) });
+		await settle();
+		expect(seen.at(-1)).toMatchObject({ error: refusal.message, errorId: 1, errorRequest: "revise" });
+		// an error without a request name (an older server) names none
+		socket.onmessage?.({ data: JSON.stringify({ type: "error", message: "Malformed message" }) });
+		await settle();
+		expect(seen.at(-1)).toMatchObject({ errorId: 2, errorRequest: undefined });
+		// not connected: the goal change that could not be sent is the refused request
+		socket.readyState = 3;
+		const { act } = await import("react");
+		await act(async () => {
+			seen.at(-1)!.send({ type: "edit_goal", runId: "r1", edit: {} } as never);
+		});
+		expect(seen.at(-1)).toMatchObject({ error: "Not connected to the server", errorId: 3, errorRequest: "edit_goal" });
+		await unmount();
+	});
 });

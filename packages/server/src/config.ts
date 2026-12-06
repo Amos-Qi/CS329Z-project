@@ -148,11 +148,6 @@ export const config = {
 	pauseAfterPlan: env("VCM_PAUSE_AFTER_PLAN") === "1",
 	/** The protocol knobs runs use (VCM_PLAN_MAX_DEPTH, VCM_PLAN_MAX_NODES, VCM_PLAN_MAX_DRAFTS, VCM_GATE, VCM_PREPLAN_CALLS, VCM_PREPLAN_POLICY, VCM_PLAN_RETRIES). */
 	knobs,
-	/**
-	 * @deprecated Derived from `knobs.gate` (true unless it is "off"; VCM_GATE_EDITS=0 still turns it off) for
-	 * the callers that pass a boolean; use `knobs`.
-	 */
-	gateEdits: knobs.gate !== "off",
 };
 
 export type Config = typeof config;

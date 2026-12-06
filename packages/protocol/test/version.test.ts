@@ -3,13 +3,13 @@ import { DEFAULT_KNOBS, PROTOCOL_VERSION, type ProtocolKnobs, resolveKnobs, TRAC
 
 describe("versions", () => {
 	it("names the protocol and numbers the trace format", () => {
-		expect(PROTOCOL_VERSION).toBe("vcm-modules/2.0");
+		expect(PROTOCOL_VERSION).toBe("vcm-modules/2.1");
 		expect(TRACE_VERSION).toBe(3);
 	});
 });
 
 describe("protocol knobs", () => {
-	it("defaults to today's behaviour: gate all, block after 2 calls, limits 8/200/200", () => {
+	it("defaults to today's behaviour: gate all, block after 2 calls, limits 8/200/200, 1 planner retry", () => {
 		expect(DEFAULT_KNOBS).toEqual({
 			planner: "bfs",
 			maxDepth: 8,
@@ -20,6 +20,7 @@ describe("protocol knobs", () => {
 			prePlanPolicy: "block",
 			requirePlan: false,
 			remindUnassigned: true,
+			planNodeRetries: 1,
 		});
 		expect(Object.isFrozen(DEFAULT_KNOBS)).toBe(true);
 	});
@@ -44,6 +45,8 @@ describe("protocol knobs", () => {
 			maxDraftModules: 1,
 			prePlanCalls: 20,
 		});
+		expect(resolveKnobs({ planNodeRetries: 0 }).planNodeRetries).toBe(0);
+		expect(resolveKnobs({ planNodeRetries: 5 }).planNodeRetries).toBe(5);
 	});
 
 	it("range-checks and names the bad knob", () => {
@@ -58,6 +61,10 @@ describe("protocol knobs", () => {
 		expect(() => resolveKnobs({ planner: "agent" as never })).toThrow(/planner/);
 		expect(() => resolveKnobs({ requirePlan: "yes" as never })).toThrow(/requirePlan/);
 		expect(() => resolveKnobs({ remindUnassigned: 1 as never })).toThrow(/remindUnassigned/);
+		expect(() => resolveKnobs({ planNodeRetries: 6 })).toThrow(
+			/planNodeRetries: 6 \(expected an integer from 0 to 5\)/,
+		);
+		expect(() => resolveKnobs({ planNodeRetries: -1 })).toThrow(/planNodeRetries/);
 		expect(() => resolveKnobs({ maxNode: 3 } as Partial<ProtocolKnobs>)).toThrow("Unknown protocol knob: maxNode");
 	});
 });

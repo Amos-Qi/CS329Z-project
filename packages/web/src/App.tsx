@@ -368,13 +368,13 @@ function RunPanel({ runId, initialView, initialT, study, probe, log: logSetup, o
 	}, [at]);
 
 	// ---- server errors and a lost connection ----
-	// a refused request also tells what waited on its answer to stop waiting (a goal change refused before the
-	// run turned busy: GoalDetails' "Goal revision requested")
+	// a refused goal change also tells what waited on its answer to stop waiting (one refused before the run
+	// turned busy: GoalDetails' "Goal revision requested"); an error that names another request leaves it waiting
 	useEffect(() => {
 		if (!connection.errorId || !connection.error) return;
 		toast(connection.error, { error: true });
-		serverError();
-	}, [connection.errorId, connection.error, serverError]);
+		if (connection.errorRequest === undefined || connection.errorRequest === "edit_goal") serverError();
+	}, [connection.errorId, connection.error, connection.errorRequest, serverError]);
 	const wasConnected = useRef(false);
 	useEffect(() => {
 		if (connection.connected) wasConnected.current = true;
