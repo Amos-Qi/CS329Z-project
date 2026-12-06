@@ -20,9 +20,17 @@ import {
 } from "@vcm/extension";
 import { closeOpenAttempts } from "@vcm/extension/attempts";
 import {
+	GOAL_REPAIR_CARRY_HEADING,
+	NoteLedger,
+	OVERSEER_MESSAGE,
+	type OverseerMessageDetails,
+	REDO_CARRY_HEADING,
+} from "@vcm/extension/notes";
+import {
 	type AttemptCloseCause,
 	type AuditReport,
 	actionPath,
+	type BusyReason,
 	type ClientMessage,
 	GOAL_REVISION_SUMMARY,
 	type GoalEdit,
@@ -90,6 +98,13 @@ export interface RunFailure {
 /** run_ended without its type. */
 type RunEnding = Omit<Extract<TraceEventBody, { type: "run_ended" }>, "type">;
 
+/** Why a control that needs a settled run is refused while it is busy (ApiError "busy"). */
+export function busyMessage(reason: BusyReason): string {
+	return reason === "goal_repair"
+		? "The plan is being revised after your goal change. Wait for the revised plan, or Stop."
+		: "A redo is being set up. Wait until it has started, or Stop.";
+}
+
 export class Run {
 	readonly runId: string;
 	readonly task: TaskSpec;
@@ -141,8 +156,14 @@ export class Run {
 	/** run_started.settings. */
 	private readonly settings: RunSettings;
 	private interventions = 0;
-	/** Steered notes and corrections not yet delivered to the agent: intervention id → steered text. */
-	private readonly steered = new Map<string, string>();
+	/**
+	 * The notes and corrections without an outcome yet: delivered (steered, with a boundary, or carried into a
+	 * Redo's or goal change's prompt) or dropped (a Stop, or the run ended first). After shutdown's fallback
+	 * sealed the trace it adds nothing.
+	 */
+	private readonly notes = new NoteLedger((event) => {
+		if (!this.sealed) this.trace.append(event);
+	});
 
 	private constructor(
 		options: RunOptions,
@@ -235,7 +256,7 @@ export class Run {
 			if (event.type === "action_started") traced.add(event.action.actionId);
 		});
 		session.subscribe((event) => {
-			if (event.type === "message_end" && event.message.role === "user") run.markDelivered(event.message.content);
+			if (event.type === "message_end") run.messageEnded(event.message);
 			if (!RAW_EVENTS.has(event.type)) return;
 			appendFileSync(run.rawFile, `${JSON.stringify({ t: Date.now(), ...event })}\n`);
 			if (event.type !== "tool_execution_start" && event.type !== "tool_execution_end") return;
@@ -317,6 +338,8 @@ export class Run {
 		if (this.finalized) return;
 		// a new prompt (the first, a redo's, the one after a goal repair) ends the run again when it is done
 		this.endState = "open";
+		// deliveries count again: this prompt's branch is the one that continues
+		this.notes.reopen();
 		const work = (async () => {
 			let failure: RunFailure | undefined;
 			try {
@@ -361,7 +384,9 @@ export class Run {
 		// a shutdown that begins while this end is being written does not change it
 		const shutdown = this.shuttingDown;
 		const stopped = this.stopRequested || shutdown;
-		// 1. hook (K-note-queue): this.notes.dropAll(stopped ? "stop" : "run_ended")
+		// 1. notes and corrections that never reached the agent: the overseer's Stop, or the run ended first (also
+		// a shutdown: the overseer did not stop it)
+		this.notes.dropAll(this.stopRequested ? "stop" : "run_ended");
 		// 2. one run_end checkpoint (also with nothing open); every open attempt ends as abandoned at it
 		const cause: AttemptCloseCause = shutdown ? "shutdown" : stopped ? "stop" : failure ? "error" : "unfinished";
 		// the plan's first unfinished module, read before the close: nextUnfinishedModule skips abandoned attempts,
@@ -476,6 +501,8 @@ export class Run {
 		this.goalRepairAbort?.abort(new Error(detail));
 		this.gate.pauseAtBoundary = false;
 		this.gate.pauseAfterPlan = false;
+		// as stop() does: a queued note must not reach the conversation after the abort; the end drops it
+		this.clearQueue("discard");
 		// held at a boundary: boundary_resumed(stop), as an abort does
 		const pending = this.gate.current;
 		if (pending) this.gate.decide(pending.boundaryId, { action: "stop" });
@@ -514,7 +541,7 @@ export class Run {
 	private async finalize(detail: string): Promise<void> {
 		if (this.finalized || this.endState === "ended") return;
 		this.finalized = true;
-		// hook (K-note-queue): this.notes.dropAll("stop")
+		this.notes.dropAll(this.stopRequested ? "stop" : "run_ended");
 		const closed = await closeOpenAttempts(this.store, this.host, "shutdown", this.leafId(), { snapshot: false });
 		if (closed.closed.length)
 			console.warn(`[vcm] ${this.runId}: closed ${closed.closed.join(", ")} without a snapshot`);
@@ -562,32 +589,75 @@ export class Run {
 		return interventionId;
 	}
 
-	/** A steered message reached the agent: pi appends it to the conversation as a user message. */
-	private markDelivered(content: unknown): void {
-		if (this.steered.size === 0) return;
-		const text = typeof content === "string" ? content : JSON.stringify(content);
-		for (const [interventionId, steered] of this.steered) {
-			if (!text.includes(JSON.stringify(steered).slice(1, -1)) && !text.includes(steered)) continue;
-			this.steered.delete(interventionId);
-			this.trace.append({ type: "intervention_delivered", interventionId });
-		}
+	/**
+	 * A message reached the agent's conversation. A steered OVERSEER_MESSAGE delivers its note; a prompt's user
+	 * message delivers the notes carried into it (a Redo's, or the one after a goal change).
+	 */
+	private messageEnded(message: unknown): void {
+		const m = message as { role?: string; customType?: string; details?: OverseerMessageDetails };
+		if (m.role === "custom" && m.customType === OVERSEER_MESSAGE) this.notes.steered(m.details?.interventionId);
+		else if (m.role === "user") this.notes.promptDelivered();
+	}
+
+	/** Steers `text` to the agent as an OVERSEER_MESSAGE, delivered after its current step. */
+	private steer(text: string, details: OverseerMessageDetails): Promise<void> {
+		return this.session.sendCustomMessage(
+			{ customType: OVERSEER_MESSAGE, content: text, display: true, details },
+			{ deliverAs: "steer" },
+		);
 	}
 
 	/**
-	 * A note to the agent, or a correction for the running module. Both are delivered with steer(),
-	 * after the agent's current step (or when it continues from a boundary). docs/design.md §7.
+	 * Before a boundary is released with stop or revise, and before an abort: pi polls queued steering after an
+	 * abort and would put the first queued note into the conversation unanswered, and the rest into the next
+	 * prompt (K-note-queue). The queued notes are then held: carried into the next prompt, or dropped. "discard"
+	 * (Stop, Redo): a note pi already took off its queue lands on a branch that never continues, so it is no
+	 * delivery. "keep" (goal change): the conversation goes on, so it is. Keep it in the same synchronous
+	 * stretch as the decide and the abort that follow.
+	 */
+	private clearQueue(cut: "discard" | "keep"): void {
+		this.session.clearQueue();
+		this.notes.cleared(cut);
+	}
+
+	/** Why the run is busy (revising): a goal repair, or a redo being set up. */
+	private get busyReason(): BusyReason | undefined {
+		if (!this.revising) return undefined;
+		return this.goalRepairAbort ? "goal_repair" : "redo";
+	}
+
+	/**
+	 * A note to the agent, or a correction for the running module. Both are steered (as OVERSEER_MESSAGE custom
+	 * messages), after the agent's current step (or when it continues from a boundary). While a redo or a goal
+	 * repair is being set up a note is held and carried into the prompt that follows; a correction is refused
+	 * (it needs a running module). docs/design.md §7.
 	 */
 	private async note(text: string, moduleId: string | undefined): Promise<void> {
 		const trimmed = text.trim();
-		if (!trimmed) throw new Error("The note is empty");
-		if (!this.session.isStreaming) throw new Error("The agent is not running, so it cannot read a note now");
-		if (moduleId && this.store.activeAttempt?.moduleId !== moduleId) {
-			throw new Error(`${moduleId} is not running, so it cannot take a correction; change its instructions instead`);
+		if (!trimmed) throw new ApiError(400, "invalid", "The note is empty");
+		// a Stop (also one a redo or goal repair saw): no prompt follows, so the note would never be read
+		if (this.halted) throw new ApiError(409, "not_running", "The agent is not running, so it cannot read a note now");
+		const waiting = this.revising;
+		if (moduleId) {
+			if (waiting) throw new ApiError(409, "busy", busyMessage(this.busyReason ?? "redo"));
+			if (this.store.activeAttempt?.moduleId !== moduleId) {
+				throw new ApiError(
+					409,
+					"invalid",
+					`${moduleId} is not running, so it cannot take a correction; change its instructions instead`,
+				);
+			}
 		}
-		const interventionId = this.intervention(moduleId ? "correct" : "note", { moduleId, note: trimmed });
+		if (!waiting && !this.session.isStreaming)
+			throw new ApiError(409, "not_running", "The agent is not running, so it cannot read a note now");
+		const kind = moduleId ? "correct" : "note";
+		const interventionId = this.intervention(kind, { moduleId, note: trimmed });
 		const steered = moduleId ? `[Overseer] Correction for ${moduleId}: ${trimmed}` : `[Overseer] Note: ${trimmed}`;
-		this.steered.set(interventionId, steered);
-		await this.session.steer(steered);
+		if (waiting) return this.notes.hold(interventionId, steered);
+		// no await between the isStreaming check and the send (sendCustomMessage reads it synchronously): a note
+		// is never appended to an idle session
+		this.notes.queue(interventionId, steered);
+		await this.steer(steered, { kind, interventionId });
 	}
 
 	async handle(message: ClientMessage): Promise<void> {
@@ -602,15 +672,30 @@ export class Run {
 				this.intervention(message.value ? "pause" : "resume");
 				this.notifyControl();
 				return;
-			case "resume":
+			case "resume": {
 				if (this.goalRepairAbort) throw new Error("Wait for the current goal revision before continuing.");
+				// a redo being set up (or a Stop ending the run) already released the boundary, so record nothing. A bare
+				// Continue (a second click) has nothing to do; one with a note or edits is refused, so they are not lost
+				// without a word
+				if (this.revising) {
+					if (!message.note && !message.edits?.length) return;
+					throw this.halted
+						? new ApiError(409, "not_running", "The run is being stopped, so there is nothing to continue")
+						: new ApiError(409, "busy", busyMessage(this.busyReason ?? "redo"));
+				}
+				// a stale decision card (another tab, a double click): record nothing
+				if (this.gate.current?.boundaryId !== message.boundaryId)
+					throw new ApiError(409, "stale", "The agent is no longer waiting at that boundary.");
 				for (const edit of message.edits ?? []) {
 					if (this.store.changes(edit))
 						this.intervention("edit_instructions", { moduleId: edit.moduleId, note: edit.note });
 				}
-				if (message.note) this.intervention("note", { note: message.note });
+				const noteId = message.note ? this.intervention("note", { note: message.note }) : undefined;
 				this.gate.decide(message.boundaryId, { action: "continue", edits: message.edits, note: message.note });
+				// the note goes with the boundary tool's result
+				if (noteId) this.notes.delivered(noteId, "boundary");
 				return;
+			}
 			case "edit":
 				if (this.goalRepairAbort) throw new Error("Wait for the current goal revision before editing instructions.");
 				return this.edit(message.edits, message.note);
@@ -635,7 +720,11 @@ export class Run {
 		const parts: string[] = [];
 		if (activeEdit) parts.push(`The overseer updated the active module's instructions:\n${formatModule(activeEdit)}`);
 		if (note) parts.push(`Overseer note: ${note}`);
-		if (parts.length && this.session.isStreaming) void this.session.steer(`[Overseer] ${parts.join("\n\n")}`);
+		// not in the note ledger: a Stop, Redo or goal change clears it without carrying it (the new version is
+		// authoritative, and start_module returns it). Nor steered while one of them aborts the agent (it may still
+		// be streaming): pi would put it into the conversation after the abort, unanswered
+		if (parts.length && this.session.isStreaming && !this.revising && !this.halted)
+			void this.steer(`[Overseer] ${parts.join("\n\n")}`, { kind: "edit" });
 	}
 
 	async stop(): Promise<void> {
@@ -645,6 +734,8 @@ export class Run {
 		this.intervention("stop");
 		this.gate.pauseAtBoundary = false;
 		this.gate.pauseAfterPlan = false;
+		// before the release and the abort, with no await between them; endRun drops what was queued
+		this.clearQueue("discard");
 		const pending = this.gate.current;
 		if (pending) this.gate.decide(pending.boundaryId, { action: "stop" });
 		await this.session.abort();
@@ -673,6 +764,9 @@ export class Run {
 		this.notifyControl();
 		let failure: unknown;
 		try {
+			// queued notes wait for the prompt after the repair (carried there); the conversation goes on, so one pi
+			// already took off its queue counts as delivered
+			this.clearQueue("keep");
 			const pending = this.gate.current;
 			if (pending) this.gate.decide(pending.boundaryId, { action: "revise" });
 			if (this.session.isStreaming) await this.session.abort();
@@ -711,11 +805,13 @@ export class Run {
 			this.gate.pauseAtBoundary = true;
 			const current = this.store.currentPlan;
 			const next = this.store.nextUnfinishedModule();
+			// the notes held during the repair (and the ones it took off pi's queue), on success and on failure
+			const carried = this.notes.carry(GOAL_REPAIR_CARRY_HEADING);
 			this.runPrompt(`[Overseer] ${failure ? "The goal revision failed; keep the previous plan." : "The goal and related workflow have been revised. The new plan is authoritative."}
 Current goal: ${current?.tree?.goal ?? this.prompt}
 Plan v${current?.version}: ${JSON.stringify(current?.tree)}
 The workspace files were retained. Reuse valid work and update or remove obsolete affected artifacts.
-Do not repeat completed, unaffected modules. ${next ? `Call start_module with id "${next}" first; it will pause for review.` : "Check the final result."}`);
+Do not repeat completed, unaffected modules. ${next ? `Call start_module with id "${next}" first; it will pause for review.` : "Check the final result."}${carried ? `\n${carried}` : ""}`);
 		}
 		if (failure) throw failure;
 	}
@@ -745,6 +841,8 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 		this.notifyControl();
 		try {
 			this.intervention("revise", { moduleId: attempt.moduleId, attemptId, note });
+			// before the release and the abort: queued notes are carried into the redo prompt below
+			this.clearQueue("discard");
 			const pending = this.gate.current;
 			if (pending) this.gate.decide(pending.boundaryId, { action: "revise" });
 			if (this.session.isStreaming) await this.session.abort();
@@ -778,6 +876,8 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 				`[Overseer] I revised module ${attempt.moduleId}${version ? ` (instructions v${version.version})` : ""}. ` +
 					`The workspace has been restored to its state before ${attempt.moduleId}, and all later work was discarded.`,
 				note ? `Note: ${note}` : undefined,
+				// the notes and corrections the agent had not read (a Stop below drops them)
+				this.notes.carry(REDO_CARRY_HEADING),
 				`Call start_module("${attempt.moduleId}") and follow its instructions, then continue with the remaining modules.`,
 			]
 				.filter(Boolean)
