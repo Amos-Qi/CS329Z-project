@@ -109,6 +109,21 @@ export function actionsOf(state: RunState, attemptId: string | null): Action[] {
 }
 
 export const isEdit = (a: Action): boolean => EDIT_TOOLS.has(a.tool) && a.endedAt !== undefined && !a.isError;
+
+/** Close causes where the host ended the attempt, possibly while its last tool call was still running. */
+const HOST_CLOSED: ReadonlySet<string> = new Set(["stop", "shutdown", "error", "goal_revision"]);
+
+/**
+ * The edit or write a host stop interrupted: the last action of an attempt the host closed, when it is an
+ * edit/write that ended with an error or never ended. pi may write the file before it reports the abort,
+ * so that action's path explains the change; it is not a change made by a command. Undefined otherwise
+ * (older traces never close an attempt this way).
+ */
+export function interruptedEdit(state: RunState, attempt: Attempt): Action | undefined {
+	if (!attempt.closedBy || !HOST_CLOSED.has(attempt.closedBy)) return undefined;
+	const last = actionsOf(state, attempt.attemptId).at(-1);
+	return last && EDIT_TOOLS.has(last.tool) && (last.isError || last.endedAt === undefined) ? last : undefined;
+}
 export const isTest = (a: Action): boolean => a.isTest === true || a.test !== undefined;
 
 export function actionPath(state: RunState, action: Action): string | undefined {
@@ -138,7 +153,10 @@ export interface AttemptEvidence {
 
 export function attemptEvidence(state: RunState, attempt: Attempt): AttemptEvidence {
 	const actions = actionsOf(state, attempt.attemptId);
-	const edited = new Set(actions.filter(isEdit).flatMap((a) => actionPath(state, a) ?? []));
+	const interrupted = interruptedEdit(state, attempt);
+	const edited = new Set(
+		[...actions.filter(isEdit), ...(interrupted ? [interrupted] : [])].flatMap((a) => actionPath(state, a) ?? []),
+	);
 	const changedByCommand = (attempt.fileChanges ?? [])
 		.map((c) => normalizePath(state, c.path))
 		.filter((p) => !edited.has(p));

@@ -22,11 +22,13 @@ import { closeOpenAttempts } from "@vcm/extension/attempts";
 import {
 	type AttemptCloseCause,
 	type AuditReport,
+	actionPath,
 	type ClientMessage,
 	GOAL_REVISION_SUMMARY,
 	type GoalEdit,
 	type InterventionKind,
 	incompletePlanError,
+	interruptedEdit,
 	isLive,
 	legacyGoalEditNote,
 	type ModuleEdit,
@@ -603,10 +605,19 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 		const traced = new Set(state.actionOrder);
 		const attributedBy = new Map<string | null, Set<string>>();
 		const allAttributed = new Set<string>();
+		// an edit a Stop interrupted may have written its file before reporting the abort: it still explains it
+		const interrupted = new Set(
+			state.attemptOrder.flatMap((id) => {
+				const attempt = state.attempts[id];
+				return attempt ? (interruptedEdit(state, attempt)?.actionId ?? []) : [];
+			}),
+		);
 		for (const id of state.actionOrder) {
 			const action = state.actions[id];
-			if (!action || action.isError) continue;
-			for (const change of action.fileChanges ?? []) {
+			if (!action || (action.isError && !interrupted.has(id))) continue;
+			const declared = action.fileChanges ?? [];
+			const fallback = interrupted.has(id) && !declared.length ? actionPath(state, action) : undefined;
+			for (const change of fallback ? [{ path: fallback }] : declared) {
 				const path = normalizePath(state, change.path);
 				allAttributed.add(path);
 				const set = attributedBy.get(action.attemptId) ?? new Set<string>();
