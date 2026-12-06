@@ -365,11 +365,11 @@ function Station({ m, i, status, current, related, onSelect }: StationProps) {
 		);
 	}, [real]);
 	const flagged = m.flag ? ", flagged" : "";
-	const tip =
-		m.isPre || status === m.status
-			? m.tip
-			: `${m.id} · ${m.title} — ${shownLabel(m.status, status)}${m.desc ? ` · ${m.desc}` : ""}`;
-	const aria = m.isPre ? `${m.title}${flagged}` : `${m.id} ${m.title}, ${shownLabel(m.status, status)}${flagged}`;
+	// its own status words (a module left open, or one a goal change runs again, says so), unless a redo
+	// preview shows it as about to be replaced
+	const label = status === m.status ? m.statusLabel : shownLabel(m.status, status);
+	const tip = m.isPre || status === m.status ? m.tip : `${m.id} · ${m.title} — ${label}${m.desc ? ` · ${m.desc}` : ""}`;
+	const aria = m.isPre ? `${m.title}${flagged}` : `${m.id} ${m.title}, ${label}${flagged}`;
 	/* ONE compact evidence graphic per station: the latest tests as pips; pre uses the activity
 	   strip's tick vocabulary, so one legend covers both */
 	let ev: ReactNode = null;

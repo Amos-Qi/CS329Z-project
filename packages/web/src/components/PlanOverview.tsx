@@ -125,12 +125,13 @@ export function PlanOverview({ panel, ui }: PlanOverviewProps) {
 							<Icon name="plan" size={14} />
 							Plan v{ov.version}
 						</h2>
-						{ov.rationale ? (
+						{/* the agent's reason, or the goal change of yours that re-planned it */}
+						{ov.lead ? (
 							// biome-ignore lint/a11y/noNoninteractiveTabindex: focusable so its tooltip (the whole line) shows on keyboard focus
-							<p className="ov-why" tabIndex={0} data-tip={ov.rationale}>
-								<Icon name="say" size={14} />
-								<span className="sr-only">The agent’s reason:</span>
-								<span className="ov-wt">{ov.rationale}</span>
+							<p className="ov-why" tabIndex={0} data-tip={ov.lead.text}>
+								<Icon name={ov.lead.by === "you" ? "user" : "say"} size={14} />
+								<span className="sr-only">{ov.lead.by === "you" ? "Your change:" : "The agent’s reason:"}</span>
+								<span className="ov-wt">{ov.lead.text}</span>
 							</p>
 						) : null}
 						<button

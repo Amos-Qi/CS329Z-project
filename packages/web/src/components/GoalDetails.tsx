@@ -39,6 +39,8 @@ export function GoalDetails({
 	}, [requested, edit, overview, panel.busy]);
 	if (!overview) return null;
 	const canEdit = panel.live && !panel.busy;
+	// the latest change of yours to this goal that the repair applied (a failed or stopped one changed nothing)
+	const changed = panel.goalChanges.findLast((c) => c.nodeId === node.id && c.outcome === "applied");
 	// the tree's root is the user's request, whatever its id (as goalChangeCost decides it)
 	const editsRoot = edit?.nodeId === overview.tree.id;
 	const beginEdit = (node: PlanGoalNode) => {
@@ -79,6 +81,15 @@ export function GoalDetails({
 					</button>
 				) : null}
 			</div>
+			{changed ? (
+				<p className="when goal-changed">
+					<Icon name="user" size={14} />
+					<span>
+						Changed by you at <span className="mono">{changed.t}</span>
+						{changed.planVersion ? ` · plan v${changed.planVersion}` : ""}
+					</span>
+				</p>
+			) : null}
 			{node.description && !hideDescription ? <p className="goal-description">{node.description}</p> : null}
 			<dl className="goal-contract">
 				{(
@@ -121,13 +132,18 @@ export function GoalDetails({
 						const opened = original.current ?? edit;
 						const goal = edit.goal.trim();
 						const lines = (values: string[]) => values.map((line) => line.trim()).filter(Boolean);
+						// only the ends are trimmed (a prompt keeps its paragraphs); a goal that differs from the one
+						// you opened only there goes back as it was, so it does not count as a change
+						const nextGoal = goal === opened.goal.trim() ? opened.goal : goal;
+						// the root's inputs and expected outputs are not editable: its original arrays go back, except
+						// the planner's own shape, whose one input is the request itself: that input follows a new request
+						// (else the old prompt would stay the root's input under the new one)
+						const promptInput =
+							opened.input.length === 1 && opened.input[0] === opened.goal && nextGoal !== opened.goal;
 						const next = {
 							...edit,
-							// only the ends are trimmed (a prompt keeps its paragraphs); a goal that differs from the one
-							// you opened only there goes back as it was, so it does not count as a change
-							goal: goal === opened.goal.trim() ? opened.goal : goal,
-							// the root's inputs and expected outputs are not editable: its original arrays go back
-							input: editsRoot ? opened.input : lines(edit.input),
+							goal: nextGoal,
+							input: editsRoot ? (promptInput ? [nextGoal] : opened.input) : lines(edit.input),
 							output: editsRoot ? opened.output : lines(edit.output),
 						};
 						const current = goalTrail(overview.tree, next.nodeId)?.at(-1);
