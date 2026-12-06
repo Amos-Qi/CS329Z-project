@@ -2,7 +2,13 @@ import type { Checkpoint, FileChange, TraceEventBody } from "@vcm/protocol";
 import { describe, expect, it } from "vitest";
 import { closeOpenAttempts, takeCheckpoint } from "../src/attempts.ts";
 import { parseTestRun } from "../src/capture.ts";
-import { type CheckpointRequest, ModuleStore, type ModulesHost, type PlannedModuleInput } from "../src/index.ts";
+import {
+	type CheckpointRequest,
+	ModuleStore,
+	type ModulesHost,
+	type PlannedGoalInput,
+	type PlannedModuleInput,
+} from "../src/index.ts";
 
 const DRAFT: PlannedModuleInput = {
 	title: "Draft",
@@ -70,6 +76,35 @@ describe("ModuleStore", () => {
 			}),
 		).toThrow("more than once");
 	});
+	it("links goal trees within the constructor's limits (default 200 nodes, depth 16)", () => {
+		const leaf: PlannedModuleInput = { id: "M1", title: "Leaf", purpose: "Leaf", instructions: "Leaf" };
+		/** A single chain whose leaf (M1) is at `depth`. */
+		const chain = (depth: number): PlannedGoalInput =>
+			depth === 0 ? { goal: "Leaf", moduleId: "M1" } : { goal: `Level ${depth}`, children: [chain(depth - 1)] };
+		const link =
+			(s: ModuleStore, tree: PlannedGoalInput, modules = [leaf]) =>
+			() =>
+				s.plan(modules, "limits", "agent", tree);
+		expect(link(new ModuleStore(() => {}), chain(16))).not.toThrow();
+		expect(link(new ModuleStore(() => {}), chain(17))).toThrow("Goal tree exceeds the size or depth limit.");
+		expect(link(new ModuleStore(() => {}, { treeDepth: 2 }), chain(2))).not.toThrow();
+		expect(link(new ModuleStore(() => {}, { treeDepth: 2 }), chain(3))).toThrow("size or depth limit");
+		const wide = (n: number) => {
+			const modules = Array.from({ length: n }, (_, i) => ({ ...leaf, id: `M${i + 1}`, title: `G${i + 1}` }));
+			const tree = { goal: "Root", children: modules.map((m) => ({ goal: m.title, moduleId: m.id })) };
+			return { modules, tree };
+		};
+		// the root counts: two leaves are three nodes
+		const fits = wide(2);
+		expect(link(new ModuleStore(() => {}, { treeNodes: 3 }), fits.tree, fits.modules)).not.toThrow();
+		const over = wide(3);
+		const events: TraceEventBody[] = [];
+		const s = new ModuleStore((e) => events.push(e), { treeNodes: 3 });
+		expect(link(s, over.tree, over.modules)).toThrow("size or depth limit");
+		expect(s.currentPlan).toBeUndefined();
+		expect(events).toEqual([]);
+	});
+
 	it("a re-plan that repeats the agent's own definition keeps the overseer's edit", () => {
 		const { store: s } = store();
 		s.plan(MODULES, "first", "agent");

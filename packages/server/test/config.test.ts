@@ -1,0 +1,98 @@
+import { join } from "node:path";
+import { DEFAULT_KNOBS } from "@vcm/protocol";
+import { describe, expect, it } from "vitest";
+import { codeVersion, config, readCodeVersion, readProtocolKnobs } from "../src/config.ts";
+
+describe("readProtocolKnobs", () => {
+	it("gives DEFAULT_KNOBS for an empty environment (gate all, 2 calls before a plan, limits 8/200/200)", () => {
+		expect(readProtocolKnobs({})).toEqual(DEFAULT_KNOBS);
+		expect(readProtocolKnobs({})).toMatchObject({
+			gate: "all",
+			prePlanCalls: 2,
+			prePlanPolicy: "block",
+			maxDepth: 8,
+			maxNodes: 200,
+			maxDraftModules: 200,
+		});
+	});
+
+	it("keeps the older opt-out: VCM_GATE_EDITS=0 gives gate off", () => {
+		expect(readProtocolKnobs({ VCM_GATE_EDITS: "0" }).gate).toBe("off");
+		expect(readProtocolKnobs({ VCM_GATE_EDITS: "1" }).gate).toBe("all");
+	});
+
+	it("an explicit VCM_GATE wins over VCM_GATE_EDITS", () => {
+		expect(readProtocolKnobs({ VCM_GATE: "edits", VCM_GATE_EDITS: "0" }).gate).toBe("edits");
+		expect(readProtocolKnobs({ VCM_GATE: "all", VCM_GATE_EDITS: "0" }).gate).toBe("all");
+		expect(readProtocolKnobs({ VCM_GATE: "off" }).gate).toBe("off");
+	});
+
+	it("reads every knob variable", () => {
+		expect(
+			readProtocolKnobs({
+				VCM_PLAN_MAX_DEPTH: "4",
+				VCM_PLAN_MAX_NODES: " 50 ",
+				VCM_PLAN_MAX_DRAFTS: "10",
+				VCM_GATE: "edits",
+				VCM_PREPLAN_CALLS: "0",
+				VCM_PREPLAN_POLICY: "remind",
+			}),
+		).toEqual({
+			...DEFAULT_KNOBS,
+			maxDepth: 4,
+			maxNodes: 50,
+			maxDraftModules: 10,
+			gate: "edits",
+			prePlanCalls: 0,
+			prePlanPolicy: "remind",
+		});
+		expect(readProtocolKnobs({ VCM_PREPLAN_POLICY: "remind" })).toEqual({ ...DEFAULT_KNOBS, prePlanPolicy: "remind" });
+	});
+
+	it("treats an empty variable as unset", () => {
+		expect(readProtocolKnobs({ VCM_PLAN_MAX_NODES: "", VCM_GATE: "  " })).toEqual(DEFAULT_KNOBS);
+	});
+
+	it("throws on an invalid value, naming the variable", () => {
+		expect(() => readProtocolKnobs({ VCM_PLAN_MAX_NODES: "abc" })).toThrow("VCM_PLAN_MAX_NODES");
+		expect(() => readProtocolKnobs({ VCM_PLAN_MAX_NODES: "abc" })).toThrow("expected an integer");
+		expect(() => readProtocolKnobs({ VCM_PLAN_MAX_NODES: "2.5" })).toThrow("VCM_PLAN_MAX_NODES");
+		expect(() => readProtocolKnobs({ VCM_PLAN_MAX_NODES: "0" })).toThrow(/VCM_PLAN_MAX_NODES.*1 to 1000/);
+		expect(() => readProtocolKnobs({ VCM_PLAN_MAX_DEPTH: "-1" })).toThrow("VCM_PLAN_MAX_DEPTH");
+		expect(() => readProtocolKnobs({ VCM_PLAN_MAX_DEPTH: "33" })).toThrow("VCM_PLAN_MAX_DEPTH");
+		expect(() => readProtocolKnobs({ VCM_PLAN_MAX_DRAFTS: "1001" })).toThrow("VCM_PLAN_MAX_DRAFTS");
+		expect(() => readProtocolKnobs({ VCM_PREPLAN_CALLS: "21" })).toThrow("VCM_PREPLAN_CALLS");
+		expect(() => readProtocolKnobs({ VCM_GATE: "sometimes" })).toThrow("VCM_GATE");
+		expect(() => readProtocolKnobs({ VCM_GATE: "ALL" })).toThrow("VCM_GATE");
+		expect(() => readProtocolKnobs({ VCM_PREPLAN_POLICY: "warn" })).toThrow("VCM_PREPLAN_POLICY");
+	});
+});
+
+describe("config", () => {
+	it("records the knobs of this process's environment, with gateEdits derived from the gate", () => {
+		expect(config.knobs).toEqual(readProtocolKnobs(process.env));
+		expect(config.gateEdits).toBe(config.knobs.gate !== "off");
+	});
+});
+
+describe("codeVersion", () => {
+	it("is computed once per process", () => {
+		expect(codeVersion()).toBe(codeVersion());
+	});
+
+	it("reports the checkout's sha and dirty flag, when git can tell", () => {
+		const version = readCodeVersion(config.repoRoot);
+		if (version.sha === undefined) {
+			// no git or no checkout here (e.g. a container): nothing is reported
+			expect(version).toEqual({});
+			return;
+		}
+		expect(version.sha).toMatch(/^[0-9a-f]{40,64}$/);
+		expect(typeof version.dirty).toBe("boolean");
+		expect(codeVersion().sha).toBe(version.sha);
+	});
+
+	it("reports nothing outside a git checkout", () => {
+		expect(readCodeVersion(join(config.repoRoot, "no-such-directory"))).toEqual({});
+	});
+});

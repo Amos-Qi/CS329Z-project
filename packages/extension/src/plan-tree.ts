@@ -1,3 +1,4 @@
+import { DEFAULT_KNOBS } from "@vcm/protocol";
 import { PLAN_TREE_RULES } from "./prompt.ts";
 
 export interface PlanNodeSpec {
@@ -73,7 +74,10 @@ export interface PlanTreeProgress {
 }
 
 export interface PlanTreeOptions {
-	/** Root has depth zero. Exceeding a limit fails instead of pretending a node is a leaf. */
+	/**
+	 * Root has depth zero. Exceeding a limit fails instead of pretending a node is a leaf. Defaults:
+	 * DEFAULT_KNOBS.maxDepth and DEFAULT_KNOBS.maxNodes (the protocol knobs are the one source of the limits).
+	 */
 	maxDepth?: number;
 	maxNodes?: number;
 	signal?: AbortSignal;
@@ -111,8 +115,8 @@ export async function buildAgentPlanTree(
 	decompose: PlanNodeDecomposer,
 	options: PlanTreeOptions = {},
 ): Promise<AgentPlanTreeNode> {
-	const maxDepth = options.maxDepth ?? 8;
-	const maxNodes = options.maxNodes ?? 200;
+	const maxDepth = options.maxDepth ?? DEFAULT_KNOBS.maxDepth;
+	const maxNodes = options.maxNodes ?? DEFAULT_KNOBS.maxNodes;
 	if (!Number.isSafeInteger(maxDepth) || maxDepth < 0 || !Number.isSafeInteger(maxNodes) || maxNodes < 1) {
 		throw new Error("maxDepth must be a nonnegative integer and maxNodes a positive integer.");
 	}

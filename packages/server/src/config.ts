@@ -1,7 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { type ProtocolKnobs, resolveKnobs } from "@vcm/protocol";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -25,6 +27,81 @@ function envPath(name: string): string | undefined {
 }
 
 const defaultPythonBin = join(repoRoot, "tasks", ".venv", "bin");
+
+/** The environment variable of each knob the server reads (the others keep their DEFAULT_KNOBS value). */
+const KNOB_ENV = {
+	maxDepth: "VCM_PLAN_MAX_DEPTH",
+	maxNodes: "VCM_PLAN_MAX_NODES",
+	maxDraftModules: "VCM_PLAN_MAX_DRAFTS",
+	gate: "VCM_GATE",
+	prePlanCalls: "VCM_PREPLAN_CALLS",
+	prePlanPolicy: "VCM_PREPLAN_POLICY",
+} as const satisfies Partial<Record<keyof ProtocolKnobs, string>>;
+
+const INTEGER_KNOBS = new Set<keyof ProtocolKnobs>(["maxDepth", "maxNodes", "maxDraftModules", "prePlanCalls"]);
+
+/**
+ * The protocol knobs from the environment, over DEFAULT_KNOBS (the production defaults: gate "all", 2 calls
+ * before a plan, limits 8 / 200 / 200). An unset or empty variable keeps the default; VCM_GATE unset with
+ * VCM_GATE_EDITS=0 gives gate "off" (the older opt-out). Pure. An invalid value throws an Error naming the
+ * variable, so a recording is never made under a silently defaulted knob.
+ */
+export function readProtocolKnobs(source: NodeJS.ProcessEnv): ProtocolKnobs {
+	const partial: Record<string, unknown> = {};
+	for (const [knob, name] of Object.entries(KNOB_ENV) as [keyof typeof KNOB_ENV, string][]) {
+		const raw = source[name]?.trim();
+		if (!raw) continue;
+		const integer = INTEGER_KNOBS.has(knob);
+		if (integer && !/^[+-]?\d+$/.test(raw))
+			throw new Error(`Invalid ${name}=${JSON.stringify(raw)}: expected an integer`);
+		const value = integer ? Number(raw) : raw;
+		try {
+			resolveKnobs({ [knob]: value });
+		} catch (error) {
+			const why = error instanceof Error ? error.message : String(error);
+			throw new Error(`Invalid ${name}=${JSON.stringify(raw)}: ${why}`);
+		}
+		partial[knob] = value;
+	}
+	if (partial.gate === undefined && source.VCM_GATE_EDITS?.trim() === "0") partial.gate = "off";
+	return resolveKnobs(partial as Partial<ProtocolKnobs>);
+}
+
+/**
+ * The git HEAD of the code in `cwd` and whether tracked files differ from it. Both are absent outside a git
+ * checkout (e.g. a Harbor container) or before the first commit; `dirty` alone is absent when git status fails.
+ */
+export function readCodeVersion(cwd: string): { sha?: string; dirty?: boolean } {
+	const git = (args: string[]) =>
+		execFileSync("git", ["--no-optional-locks", ...args], {
+			cwd,
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "ignore"],
+			timeout: 10_000,
+		});
+	let sha: string;
+	try {
+		sha = git(["rev-parse", "HEAD"]).trim();
+	} catch {
+		return {};
+	}
+	if (!/^[0-9a-f]{40,64}$/.test(sha)) return {};
+	try {
+		return { sha, dirty: git(["status", "--porcelain", "--untracked-files=no"]).trim() !== "" };
+	} catch {
+		return { sha };
+	}
+}
+
+let codeVersionMemo: { sha?: string; dirty?: boolean } | undefined;
+
+/** readCodeVersion of the repository this server runs from, computed once per process (two git calls). */
+export function codeVersion(): { sha?: string; dirty?: boolean } {
+	codeVersionMemo ??= Object.freeze(readCodeVersion(repoRoot));
+	return codeVersionMemo;
+}
+
+const knobs = readProtocolKnobs(process.env);
 
 export const config = {
 	repoRoot,
@@ -50,8 +127,13 @@ export const config = {
 	pythonBin: envPath("VCM_PYTHON_BIN") ?? (existsSync(defaultPythonBin) ? defaultPythonBin : undefined),
 	/** Pause automatically after the agent's first plan, so the overseer can review it. */
 	pauseAfterPlan: env("VCM_PAUSE_AFTER_PLAN") === "1",
-	/** After planning, require an active module for work tools. Set VCM_GATE_EDITS=0 for diagnostic capture only. */
-	gateEdits: env("VCM_GATE_EDITS") !== "0",
+	/** The protocol knobs runs use (VCM_PLAN_MAX_DEPTH, VCM_PLAN_MAX_NODES, VCM_PLAN_MAX_DRAFTS, VCM_GATE, VCM_PREPLAN_CALLS, VCM_PREPLAN_POLICY). */
+	knobs,
+	/**
+	 * @deprecated Derived from `knobs.gate` (true unless it is "off"; VCM_GATE_EDITS=0 still turns it off) for
+	 * the callers that pass a boolean; use `knobs`.
+	 */
+	gateEdits: knobs.gate !== "off",
 };
 
 export type Config = typeof config;

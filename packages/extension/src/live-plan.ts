@@ -14,6 +14,9 @@ export interface LivePlanOptions {
 	modules?: PlannedModuleInput[];
 	tree?: PlannedGoalInput;
 	signal?: AbortSignal;
+	/** The goal tree's limits (knobs maxDepth / maxNodes); absent: buildAgentPlanTree's defaults. */
+	maxDepth?: number;
+	maxNodes?: number;
 	onProgress?(progress: LivePlanProgress): void;
 }
 
@@ -66,6 +69,8 @@ export async function buildLivePlan(
 		},
 		{
 			signal: options.signal,
+			maxDepth: options.maxDepth,
+			maxNodes: options.maxNodes,
 			onProgress: onProgress && ((progress) => onProgress({ ...progress, seeded: seeded.has(progress.path) })),
 		},
 	);

@@ -2,10 +2,23 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/compat";
-import { reduceTrace, type TraceEvent, type TraceEventBody } from "@vcm/protocol";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import {
+	blockKindOf,
+	DEFAULT_KNOBS,
+	GATE_TEXT,
+	reduceTrace,
+	type TraceEvent,
+	type TraceEventBody,
+} from "@vcm/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { HALTED_LABEL, HALTED_REASON, PAUSED_TEXT } from "../src/halt.ts";
-import { type BoundaryDecision, type BoundaryRequest, createModulesExtension } from "../src/index.ts";
+import { HALTED_LABEL, HALTED_REASON, MODULE_TOOLS, PAUSED_TEXT } from "../src/halt.ts";
+import {
+	type BoundaryDecision,
+	type BoundaryRequest,
+	createModulesExtension,
+	type ModulesExtensionOptions,
+} from "../src/index.ts";
 import { createFauxSession, type FauxSession } from "../src/testing.ts";
 
 function call(name: string, args: object) {
@@ -954,6 +967,380 @@ describe("modules extension", () => {
 
 			expect(existsSync(join(ctx.dir, "late.txt"))).toBe(false);
 			expect(readFileSync(join(ctx.dir, "again.txt"), "utf8")).toBe("y");
+		});
+	});
+
+	describe("protocol knobs", () => {
+		const spec = (goal: string) => ({ goal, description: goal, input: [], output: [goal] });
+
+		/** An extension whose trace is collected, with a host that always continues. */
+		function recorder(options?: ModulesExtensionOptions) {
+			const events: TraceEvent[] = [];
+			const extension = createModulesExtension(
+				{
+					emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
+					boundary: async () => ({ action: "continue" }),
+				},
+				options,
+			);
+			return { events, extension };
+		}
+
+		function toolResults(session: FauxSession["session"]) {
+			return session.messages.flatMap((m) => (m.role === "toolResult" ? [m] : []));
+		}
+
+		const lastText = (result: { content: unknown } | undefined) => {
+			const content = (result?.content ?? []) as { type: string; text?: string }[];
+			return content.at(-1)?.text;
+		};
+
+		it("extension.knobs reports the effective values (aliases mapped, explicit knobs win)", () => {
+			const host = { emit: () => {}, boundary: async (): Promise<BoundaryDecision> => ({ action: "continue" }) };
+			// the library's own gate default is "off"; everything else is DEFAULT_KNOBS
+			expect(createModulesExtension(host).knobs).toEqual({ ...DEFAULT_KNOBS, gate: "off" });
+			expect(
+				createModulesExtension(host, { gateEdits: true, requirePlan: true, remindUnassigned: false }).knobs,
+			).toEqual({ ...DEFAULT_KNOBS, gate: "all", requirePlan: true, remindUnassigned: false });
+			expect(
+				createModulesExtension(host, { gateEdits: true, knobs: { gate: "edits", prePlanCalls: 3, maxNodes: 50 } })
+					.knobs,
+			).toEqual({ ...DEFAULT_KNOBS, gate: "edits", prePlanCalls: 3, maxNodes: 50 });
+			// a knob given as undefined is unset: the alias (or the library default) stays
+			expect(createModulesExtension(host, { gateEdits: true, knobs: { gate: undefined } }).knobs.gate).toBe("all");
+			const server = createModulesExtension(host, { knobs: DEFAULT_KNOBS }).knobs;
+			expect(server).toEqual(DEFAULT_KNOBS);
+			expect(Object.isFrozen(server)).toBe(true);
+			expect(() => createModulesExtension(host, { knobs: { maxNodes: 0 } })).toThrow("maxNodes");
+		});
+
+		it("honours maxNodes and maxDepth from the knobs, and reports them on the planning", async () => {
+			const { events, extension } = recorder({ knobs: { maxNodes: 3, maxDepth: 5 } });
+			ctx = await createFauxSession(
+				extension.factory,
+				[call("plan_modules", { goal: "Build app", rationale: "Plan first" }), fauxAssistantMessage(fauxText("No."))],
+				{ planDecisions: [{ splittable: true, children: [spec("A"), spec("B"), spec("C")] }] },
+			);
+			await ctx.session.prompt("Build app");
+			const result = toolResults(ctx.session).find((m) => m.toolName === "plan_modules");
+			expect(result?.isError).toBe(true);
+			expect(JSON.stringify(result)).toContain("Plan tree exceeds maxNodes");
+			expect(events.filter((e) => e.type === "plan_version")).toEqual([]);
+			expect(events.find((e) => e.type === "planning_started")).toMatchObject({
+				limits: { maxDepth: 5, maxNodes: 3 },
+			});
+			expect(events.find((e) => e.type === "planning_ended")).toMatchObject({ status: "failed" });
+		});
+
+		it("gives the store the knobs' tree limits (nodes = maxNodes, depth = 2 × maxDepth)", () => {
+			const { extension } = recorder({ knobs: { maxDepth: 1, maxNodes: 4 } });
+			const modules = ["M1", "M2", "M3"].map((id) => ({ id, title: id, purpose: id, instructions: id }));
+			const leaf = (id: string) => ({ goal: id, moduleId: id });
+			// depth 2 (twice maxDepth) is allowed
+			expect(() =>
+				extension.store.plan(modules.slice(0, 2), "deep", "agent", {
+					goal: "Root",
+					children: [{ goal: "Group", children: [leaf("M1"), leaf("M2")] }],
+				}),
+			).not.toThrow();
+			// depth 3 is not
+			expect(() =>
+				extension.store.plan(modules.slice(0, 1), "deeper", "agent", {
+					goal: "Root",
+					children: [{ goal: "A", children: [{ goal: "B", children: [leaf("M1")] }] }],
+				}),
+			).toThrow("size or depth limit");
+			// five nodes are more than maxNodes
+			expect(() =>
+				extension.store.plan(modules, "wide", "agent", {
+					goal: "Root",
+					children: [{ goal: "Group", children: [leaf("M1"), leaf("M2")] }, leaf("M3")],
+				}),
+			).toThrow("size or depth limit");
+		});
+
+		it("passes the limits to a goal repair's rebuilt subtree", async () => {
+			const { events, extension } = recorder({ knobs: { maxNodes: 3 } });
+			extension.store.plan(
+				["M1", "M2"].map((id) => ({ id, title: id, purpose: id, instructions: id })),
+				"initial",
+				"agent",
+				{
+					id: "root",
+					goal: "Build app",
+					children: [
+						{ id: "M1", goal: "Storage", moduleId: "M1" },
+						{ id: "M2", goal: "Help", moduleId: "M2" },
+					],
+				},
+			);
+			ctx = await createFauxSession(extension.factory, [fauxAssistantMessage(fauxText("Ready."))], {
+				planDecisions: [{ splittable: true, children: [spec("Read"), spec("Write"), spec("Index")] }],
+			});
+			await ctx.session.prompt("Build app");
+			const edit = { planVersion: 1, nodeId: "M1", goal: "SQL storage", description: "SQLite", input: [], output: [] };
+			await expect(extension.reviseGoal(edit)).rejects.toThrow("Plan tree exceeds maxNodes.");
+			expect(events.find((e) => e.type === "planning_started")).toMatchObject({
+				kind: "repair",
+				limits: { maxDepth: 8, maxNodes: 3 },
+			});
+			expect(extension.store.planVersion).toBe(1);
+		});
+
+		it("rejects more draft modules than maxDraftModules", async () => {
+			const { events, extension } = recorder({ knobs: { maxDraftModules: 1 } });
+			ctx = await createFauxSession(extension.factory, [
+				call("plan_modules", PLAN),
+				fauxAssistantMessage(fauxText("Could not plan.")),
+			]);
+			await ctx.session.prompt("Go.");
+			const result = toolResults(ctx.session).find((m) => m.toolName === "plan_modules");
+			expect(result?.isError).toBe(true);
+			expect(extension.store.planVersion).toBe(0);
+			// pi validated the parameters before execute: no planning began
+			expect(events.filter((e) => e.type === "plan_version" || e.type === "planning_started")).toEqual([]);
+		});
+
+		it("remind policy lets a third pre-plan call run and reminds on the write", async () => {
+			const { events, extension } = recorder({ gateEdits: true, knobs: { prePlanPolicy: "remind" } });
+			ctx = await createFauxSession(extension.factory, [
+				call("read", { path: "a.txt" }),
+				call("bash", { command: "ls" }),
+				call("write", { path: "third.txt", content: "3" }),
+				fauxAssistantMessage(fauxText("Done.")),
+			]);
+			writeFileSync(join(ctx.dir, "a.txt"), "a");
+			await ctx.session.prompt("Do the work.");
+			expect(readFileSync(join(ctx.dir, "third.txt"), "utf8")).toBe("3");
+			const results = toolResults(ctx.session);
+			expect(results.map((m) => m.isError)).toEqual([false, false, false]);
+			expect(JSON.stringify(results.slice(0, 2))).not.toContain("[modules]");
+			expect(lastText(results[2])).toBe(
+				"[modules] Note: there is no module plan yet, so this change is recorded outside any module. Call plan_modules, then start_module, before changing files.",
+			);
+			const state = reduceTrace(events);
+			expect(state.actionOrder).toHaveLength(3);
+			expect(state.actionOrder.some((id) => state.actions[id]?.blocked)).toBe(false);
+		});
+
+		it("prePlanCalls 0 blocks the first call with the plan text", async () => {
+			const { events, extension } = recorder({ knobs: { prePlanCalls: 0 } });
+			ctx = await createFauxSession(extension.factory, [
+				call("read", { path: "a.txt" }),
+				fauxAssistantMessage(fauxText("I will plan first.")),
+			]);
+			await ctx.session.prompt("Do the work.");
+			const [result] = toolResults(ctx.session);
+			expect(result?.isError).toBe(true);
+			expect(lastText(result)).toBe(
+				"[modules] This request needs a module plan before any tool call. Break the work into subgoals and call plan_modules, then start_module, before continuing.",
+			);
+			expect(events.filter((e) => e.type === "action_started").map((e) => e.action.blocked)).toEqual(["plan_required"]);
+		});
+
+		it("prePlanCalls 1 allows one call and words the block in the singular", async () => {
+			const { extension } = recorder({ knobs: { prePlanCalls: 1 } });
+			ctx = await createFauxSession(extension.factory, [
+				call("write", { path: "one.txt", content: "1" }),
+				call("write", { path: "two.txt", content: "2" }),
+				fauxAssistantMessage(fauxText("I will plan first.")),
+			]);
+			await ctx.session.prompt("Do the work.");
+			expect(existsSync(join(ctx.dir, "one.txt"))).toBe(true);
+			expect(existsSync(join(ctx.dir, "two.txt"))).toBe(false);
+			expect(lastText(toolResults(ctx.session)[1])).toContain("This request needs more than one tool call.");
+		});
+
+		it("gate 'edits' blocks write but not read after a plan with no active module", async () => {
+			const { events, extension } = recorder({ knobs: { gate: "edits" } });
+			ctx = await createFauxSession(extension.factory, [
+				call("plan_modules", PLAN),
+				call("read", { path: "greet.txt" }),
+				call("bash", { command: "echo x > shell.txt" }),
+				call("write", { path: "w.txt", content: "x" }),
+				fauxAssistantMessage(fauxText("Stop.")),
+			]);
+			writeFileSync(join(ctx.dir, "greet.txt"), "hello\n");
+			await ctx.session.prompt("Go.");
+			const results = toolResults(ctx.session).filter((m) => !MODULE_TOOLS.has(m.toolName));
+			expect(results.map((m) => [m.toolName, m.isError])).toEqual([
+				["read", false],
+				["bash", false],
+				["write", true],
+			]);
+			// a shell write is not blocked: it runs, recorded as unassigned, with the reminder
+			expect(existsSync(join(ctx.dir, "shell.txt"))).toBe(true);
+			expect(lastText(results[1])).toContain("recorded as unassigned");
+			expect(existsSync(join(ctx.dir, "w.txt"))).toBe(false);
+			expect(lastText(results[2])).toContain("Blocked: no module is active");
+			const state = reduceTrace(events);
+			expect(state.actionOrder.map((id) => [state.actions[id]?.tool, state.actions[id]?.blocked])).toEqual([
+				["read", undefined],
+				["bash", undefined],
+				["write", "no_module"],
+			]);
+		});
+	});
+
+	describe("blocked calls", () => {
+		function recorder(options?: ModulesExtensionOptions) {
+			const events: TraceEvent[] = [];
+			const extension = createModulesExtension(
+				{
+					emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
+					boundary: async () => ({ action: "continue" }),
+				},
+				options,
+			);
+			return { events, extension };
+		}
+
+		/**
+		 * The calls the server would record itself: run.ts records a call from pi's tool_execution_end only when no
+		 * action_started with its id is in the trace yet (calls pi rejected before any extension hook).
+		 */
+		function hostRecorded(session: FauxSession["session"], events: TraceEvent[]): string[] {
+			const ids: string[] = [];
+			session.subscribe((event) => {
+				if (event.type !== "tool_execution_end" || MODULE_TOOLS.has(event.toolName) || event.parentToolCallId) return;
+				if (!events.some((e) => e.type === "action_started" && e.action.actionId === event.toolCallId))
+					ids.push(event.toolCallId);
+			});
+			return ids;
+		}
+
+		it("a gated read emits blocked once and the server records no duplicate", async () => {
+			const { events, extension } = recorder({ gateEdits: true });
+			ctx = await createFauxSession(extension.factory, [
+				call("plan_modules", PLAN),
+				call("read", { path: "greet.txt" }),
+				fauxAssistantMessage(fauxText("Stop.")),
+			]);
+			writeFileSync(join(ctx.dir, "greet.txt"), "hello\n");
+			const byHost = hostRecorded(ctx.session, events);
+			await ctx.session.prompt("Go.");
+
+			const started = events.filter((e) => e.type === "action_started");
+			expect(started).toHaveLength(1);
+			const action = started[0]?.action;
+			expect(action).toMatchObject({
+				tool: "read",
+				attemptId: null,
+				args: { path: "greet.txt" },
+				blocked: "no_module",
+			});
+			expect(action).not.toHaveProperty("isTest");
+			const reason =
+				"[modules] Blocked: no module is active. Call plan_modules (if you have no plan yet) and start_module first; then retry this change.";
+			expect(events.filter((e) => e.type === "action_ended")).toMatchObject([
+				{ actionId: action?.actionId, isError: true, resultPreview: reason },
+			]);
+			expect(blockKindOf(reason)).toBe("no_module");
+			expect(byHost).toEqual([]);
+			// the reducer reads it as a refused call that ended: nothing open, nothing touched
+			const state = reduceTrace(events);
+			expect(state.actions[action?.actionId ?? ""]).toMatchObject({ blocked: "no_module", isError: true });
+			expect(state.actions[action?.actionId ?? ""]?.endedAt).toEqual(expect.any(Number));
+			// what the agent read is unchanged
+			const result = ctx.session.messages.find((m) => m.role === "toolResult" && m.toolName === "read");
+			expect(result && "isError" in result && result.isError).toBe(true);
+			expect(JSON.stringify(result)).toContain(reason);
+		});
+
+		it("records the pre-plan block (today's text) and the benchmark's plan-first block with their kinds", async () => {
+			const preplan = recorder();
+			ctx = await createFauxSession(preplan.extension.factory, [
+				call("write", { path: "one.txt", content: "1" }),
+				call("read", { path: "one.txt" }),
+				call("write", { path: "three.txt", content: "3" }),
+				fauxAssistantMessage(fauxText("Stopping to plan.")),
+			]);
+			const byHost = hostRecorded(ctx.session, preplan.events);
+			await ctx.session.prompt("Do the work.");
+			const text =
+				"[modules] This request needs more than two tool calls. Break the remaining work into subgoals and call plan_modules, then start_module, before continuing.";
+			const blocked = preplan.events.filter((e) => e.type === "action_started" && e.action.blocked);
+			expect(blocked.map((e) => e.type === "action_started" && [e.action.tool, e.action.blocked])).toEqual([
+				["write", "plan_required"],
+			]);
+			expect(preplan.events.findLast((e) => e.type === "action_ended")).toMatchObject({
+				isError: true,
+				resultPreview: text,
+			});
+			expect(byHost).toEqual([]);
+			ctx.cleanup();
+
+			const bench = recorder({ requirePlan: true });
+			ctx = await createFauxSession(bench.extension.factory, [
+				call("read", { path: "a.txt" }),
+				call("write", { path: "early.txt", content: "x" }),
+				fauxAssistantMessage(fauxText("Planning next.")),
+			]);
+			writeFileSync(join(ctx.dir, "a.txt"), "a");
+			await ctx.session.prompt("Fix the bug.");
+			expect(existsSync(join(ctx.dir, "early.txt"))).toBe(false);
+			const state = reduceTrace(bench.events);
+			expect(state.actionOrder.map((id) => [state.actions[id]?.tool, state.actions[id]?.blocked])).toEqual([
+				["read", undefined],
+				["write", "plan_first"],
+			]);
+			expect(blockKindOf(state.actions[state.actionOrder[1] ?? ""]?.resultPreview)).toBe("plan_first");
+		});
+
+		it("every refusal text starts with its GATE_TEXT prefix", () => {
+			expect(blockKindOf(HALTED_REASON)).toBe("halted");
+			expect(HALTED_REASON.startsWith(GATE_TEXT.halted)).toBe(true);
+		});
+
+		it("records a call after a boundary stop as blocked 'halted'; a module tool is refused unrecorded", async () => {
+			const events: TraceEvent[] = [];
+			// pi 1.4.0 skips the rest of a sequential batch once a boundary aborts it, so drive the hooks directly,
+			// as a host whose abort does not end the batch would
+			type Tool = { name: string; execute: (...args: unknown[]) => Promise<unknown> };
+			const tools = new Map<string, Tool>();
+			const handlers = new Map<string, (event: unknown) => unknown>();
+			const stopping = createModulesExtension(
+				{
+					emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
+					boundary: async () => ({ action: "stop" }),
+				},
+				{ gateEdits: true },
+			);
+			stopping.factory({
+				registerTool: (tool: Tool) => tools.set(tool.name, tool),
+				on: (name: string, handler: (event: unknown) => unknown) => handlers.set(name, handler),
+			} as unknown as ExtensionAPI);
+			stopping.store.plan([{ id: "M1", title: "M1", purpose: "M1", instructions: "M1" }], "plan", "agent");
+			let aborts = 0;
+			const toolContext = { abort: () => aborts++ };
+			await expect(
+				tools.get("start_module")?.execute("s1", { id: "M1" }, undefined, undefined, toolContext),
+			).resolves.toMatchObject({ terminate: true });
+			expect(aborts).toBe(1);
+
+			const toolCall = handlers.get("tool_call");
+			const refused = { block: true, reason: HALTED_REASON, terminate: true };
+			const write = {
+				type: "tool_call",
+				toolCallId: "w1",
+				toolName: "write",
+				input: { path: "late.txt", content: "x" },
+			};
+			expect(toolCall?.(write)).toEqual(refused);
+			expect(
+				toolCall?.({ type: "tool_call", toolCallId: "s2", toolName: "start_module", input: { id: "M1" } }),
+			).toEqual(refused);
+			const state = reduceTrace(events);
+			expect(state.actionOrder).toEqual(["w1"]);
+			expect(state.actions.w1).toMatchObject({
+				tool: "write",
+				attemptId: null,
+				args: { path: "late.txt" },
+				blocked: "halted",
+				isError: true,
+				resultPreview: HALTED_REASON,
+			});
+			expect(state.actions.w1?.endedAt).toEqual(expect.any(Number));
 		});
 	});
 });
