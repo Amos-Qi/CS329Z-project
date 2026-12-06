@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildAgentPlanTree, type PlanNodeDecision, type PlanNodeSpec } from "../src/plan-tree.ts";
+import {
+	buildAgentPlanTree,
+	type PlanNodeDecision,
+	type PlanNodeSpec,
+	type PlanTreeProgress,
+} from "../src/plan-tree.ts";
 import { PLAN_TREE_RULES } from "../src/prompt.ts";
 
 function spec(goal: string): PlanNodeSpec {
@@ -35,6 +40,40 @@ describe("BFS agent plan tree", () => {
 		expect(root.children[1]?.children[0]).toMatchObject({ id: "root.2.1", parentId: "root.2", depth: 2 });
 		const serialized = JSON.parse(JSON.stringify(root));
 		expect(serialized.children[1].children[1].output).toEqual(["Load"]);
+	});
+
+	it("reports each assessed node once, with how many are checked and still queued", async () => {
+		const progress: PlanTreeProgress[] = [];
+		await buildAgentPlanTree(
+			spec("Build app"),
+			async ({ node }) => {
+				if (node.goal === "Build app") return { splittable: true, children: [spec("UI"), spec("Storage")] };
+				if (node.goal === "Storage") return { splittable: true, children: [spec("Save"), spec("Load")] };
+				return { splittable: false };
+			},
+			{ onProgress: (p) => progress.push(p) },
+		);
+		expect(progress).toEqual([
+			{ path: "root", depth: 0, goal: "Build app", outcome: "split", children: 2, checked: 1, pending: 2 },
+			{ path: "root.1", depth: 1, goal: "UI", outcome: "leaf", checked: 2, pending: 1 },
+			{ path: "root.2", depth: 1, goal: "Storage", outcome: "split", children: 2, checked: 3, pending: 2 },
+			{ path: "root.2.1", depth: 2, goal: "Save", outcome: "leaf", checked: 4, pending: 1 },
+			{ path: "root.2.2", depth: 2, goal: "Load", outcome: "leaf", checked: 5, pending: 0 },
+		]);
+	});
+
+	it("does not report a node whose decision is rejected", async () => {
+		const progress: PlanTreeProgress[] = [];
+		const split = async (): Promise<PlanNodeDecision> => ({ splittable: true, children: [spec("One"), spec("Two")] });
+		await expect(
+			buildAgentPlanTree("Task", split, { maxNodes: 2, onProgress: (p) => progress.push(p) }),
+		).rejects.toThrow("maxNodes");
+		await expect(
+			buildAgentPlanTree("Task", async () => ({ splittable: "yes" }) as unknown as PlanNodeDecision, {
+				onProgress: (p) => progress.push(p),
+			}),
+		).rejects.toThrow("splittable");
+		expect(progress).toEqual([]);
 	});
 
 	it.each([

@@ -8,14 +8,18 @@
  * See docs/design.md §3–§7.
  */
 
-import { StringEnum } from "@earendil-works/pi-ai";
+import { StringEnum, type Usage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import {
 	type BoundaryKind,
+	DEFAULT_KNOBS,
 	type GoalEdit,
 	isTestCommand,
+	type ModelUsage,
 	type ModuleVersion,
+	type PlanningPurpose,
 	type PlanVersion,
+	type TraceEventBody,
 	type ValidationResult,
 	writesFiles,
 } from "@vcm/protocol";
@@ -24,8 +28,8 @@ import { captureArgs, contentText, fileChangesFor, parseTestRun, preview, stripA
 import { goalEditIsUnchanged, repairGoalPlan } from "./goal-repair.ts";
 import { fillHaltedResults, HALTED_REASON, labelHaltedMessage, MODULE_TOOLS, PAUSED_TEXT } from "./halt.ts";
 import type { BoundaryDecision, ModulesExtensionOptions, ModulesHost } from "./host.ts";
-import { buildLivePlan } from "./live-plan.ts";
-import type { PlanNodeDecision } from "./plan-tree.ts";
+import { buildLivePlan, type LivePlanProgress } from "./live-plan.ts";
+import type { PlanNodeContext, PlanNodeDecision } from "./plan-tree.ts";
 import { MODULE_PROTOCOL } from "./prompt.ts";
 import { formatModule, ModuleStore, type PlannedGoalInput } from "./store.ts";
 
@@ -183,24 +187,69 @@ export interface ModulesExtension {
 	reviseGoal(edit: GoalEdit, signal?: AbortSignal): Promise<{ plan: PlanVersion; affected: string[] }>;
 }
 
-async function planningJson(
-	ctx: ExtensionContext,
-	prompt: string,
-	signal?: AbortSignal,
-	maxTokens = 4096,
-): Promise<unknown> {
-	if (!ctx.model) throw new Error("No model is configured for plan decomposition.");
-	const response = await ctx.modelRegistry.complete(
-		ctx.model,
-		{
-			messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+// ---- planning: the planner's model calls are recorded as planning_started / _step / _ended -------------
+
+/**
+ * One planner run (a plan_modules tree, or a goal repair). Every model call is counted and its usage added
+ * to the planning's total, also when its answer is rejected.
+ */
+interface Planning {
+	/** A goal-repair review call; its step is recorded as soon as the answer parses. */
+	review(prompt: string): Promise<unknown>;
+	/** A node decision; its step is recorded when buildLivePlan reports the node (after the answer was accepted). */
+	decide(prompt: string, node: PlanNodeContext["node"]): Promise<PlanNodeDecision>;
+	/** buildLivePlan's onProgress. A seeded node (children from the draft, no model call) counts but has no step. */
+	progress(progress: LivePlanProgress): void;
+}
+
+type PlanningStep = Extract<TraceEventBody, { type: "planning_step" }>;
+/** What a model answer contributes to its step: everything except the outcome and the planning's counters. */
+type PlanningAnswer = Omit<PlanningStep, "type" | "planningId" | "outcome" | "checked" | "pending">;
+
+/** A fresh zero total for each planning (an emitted event never shares an object with another). */
+function zeroUsage(): ModelUsage {
+	return { tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0 };
+}
+
+/** pi's usage in stats.json's shape (tokens.total = totalTokens, cost = cost.total in USD). */
+function modelUsage(usage: Usage): ModelUsage {
+	return {
+		tokens: {
+			input: usage.input ?? 0,
+			output: usage.output ?? 0,
+			cacheRead: usage.cacheRead ?? 0,
+			cacheWrite: usage.cacheWrite ?? 0,
+			total: usage.totalTokens ?? 0,
 		},
-		{ signal, maxTokens },
-	);
-	if (response.stopReason === "error" || response.stopReason === "aborted")
-		throw new Error(response.errorMessage ?? "Planning was interrupted.");
+		cost: usage.cost?.total ?? 0,
+	};
+}
+
+function addUsage(a: ModelUsage, b: ModelUsage): ModelUsage {
+	return {
+		tokens: {
+			input: a.tokens.input + b.tokens.input,
+			output: a.tokens.output + b.tokens.output,
+			cacheRead: a.tokens.cacheRead + b.tokens.cacheRead,
+			cacheWrite: a.tokens.cacheWrite + b.tokens.cacheWrite,
+			total: a.tokens.total + b.tokens.total,
+		},
+		cost: a.cost + b.cost,
+	};
+}
+
+function clip(value: string, max: number): string {
+	return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
+}
+
+function errorText(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
+/** The planner's JSON answer, tolerating a Markdown code fence around it. */
+function parseAnswer(content: string): unknown {
 	return JSON.parse(
-		contentText(response.content)
+		content
 			.trim()
 			.replace(/^```(?:json)?\s*\n?/, "")
 			.replace(/\s*```$/, ""),
@@ -245,6 +294,136 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 		return cp;
 	}
 
+	let planningCounter = 0;
+
+	/**
+	 * Runs `run` as one recorded planning: planning_started, a planning_step per model answer, then exactly one
+	 * planning_ended (completed; aborted when `signal` was aborted; otherwise failed), and rethrows any error.
+	 */
+	async function withPlanning<T>(
+		kind: "plan" | "repair",
+		meta: { toolCallId: string } | { nodeId: string },
+		ctx: ExtensionContext,
+		signal: AbortSignal | undefined,
+		run: (planning: Planning) => Promise<T>,
+	): Promise<T> {
+		const planningId = `p${++planningCounter}`;
+		const startedAt = Date.now();
+		const versionBefore = store.planVersion;
+		const purpose: PlanningPurpose = kind === "plan" ? "plan-node" : "repair-decompose";
+		let checked = 0;
+		let pending = 0;
+		let calls = 0;
+		let usage = zeroUsage();
+		// accepted node answers whose node buildLivePlan has not reported yet, by BFS path
+		const unreported = new Map<string, PlanningAnswer>();
+		const step = (
+			answer: PlanningAnswer,
+			outcome: PlanningStep["outcome"],
+			fields: { error?: string; children?: number } = {},
+		) => {
+			const { usage: spent, model, durationMs, ...where } = answer;
+			host.emit({
+				type: "planning_step",
+				planningId,
+				...where,
+				outcome,
+				...fields,
+				checked,
+				pending,
+				...(spent ? { usage: spent } : {}),
+				model,
+				durationMs,
+			});
+		};
+
+		async function ask(prompt: string, answer: Omit<PlanningAnswer, "durationMs">, maxTokens: number) {
+			const model = ctx.model;
+			if (!model) throw new Error("No model is configured for plan decomposition.");
+			const started = Date.now();
+			calls++;
+			const response = await ctx.modelRegistry.complete(
+				model,
+				{ messages: [{ role: "user", content: prompt, timestamp: Date.now() }] },
+				{ signal, maxTokens },
+			);
+			const spent = response.usage ? modelUsage(response.usage) : undefined;
+			if (spent) usage = addUsage(usage, spent);
+			const recorded: PlanningAnswer = {
+				...answer,
+				...(spent ? { usage: spent } : {}),
+				model: `${model.provider}/${model.id}`,
+				durationMs: Date.now() - started,
+			};
+			try {
+				if (response.stopReason === "error" || response.stopReason === "aborted")
+					throw new Error(response.errorMessage ?? "Planning was interrupted.");
+				return { value: parseAnswer(contentText(response.content)), recorded };
+			} catch (error) {
+				step(recorded, "error", { error: clip(errorText(error), 300) });
+				throw error;
+			}
+		}
+
+		const planning: Planning = {
+			async review(prompt) {
+				const { value, recorded } = await ask(prompt, { purpose: "repair-review" }, 8192);
+				step(recorded, "review");
+				return value;
+			},
+			async decide(prompt, node) {
+				const at = { purpose, path: node.id, depth: node.depth, goal: clip(node.goal, 160) };
+				const { value, recorded } = await ask(prompt, at, 4096);
+				unreported.set(node.id, recorded);
+				return value as PlanNodeDecision;
+			},
+			progress(progress) {
+				checked++;
+				pending = progress.pending;
+				const answer = unreported.get(progress.path);
+				if (!answer || progress.seeded) return;
+				unreported.delete(progress.path);
+				step(answer, progress.outcome, progress.children === undefined ? {} : { children: progress.children });
+			},
+		};
+
+		const end = (status: "completed" | "failed" | "aborted", error?: string) =>
+			host.emit({
+				type: "planning_ended",
+				planningId,
+				status,
+				...(error === undefined ? {} : { error }),
+				checked,
+				calls,
+				usage,
+				durationMs: Date.now() - startedAt,
+				...(status === "completed" && store.planVersion !== versionBefore ? { planVersion: store.planVersion } : {}),
+			});
+
+		host.emit({
+			type: "planning_started",
+			planningId,
+			kind,
+			...meta,
+			// the limits buildAgentPlanTree applies (its defaults) until the knobs are threaded through
+			limits: { maxDepth: DEFAULT_KNOBS.maxDepth, maxNodes: DEFAULT_KNOBS.maxNodes },
+		});
+		let result: T;
+		try {
+			result = await run(planning);
+		} catch (error) {
+			if (signal?.aborted) end("aborted");
+			else {
+				// an answer that was parsed but broke the tree (bad decision, limit, repeated goal) is the reason
+				for (const answer of unreported.values()) step(answer, "invalid", { error: clip(errorText(error), 300) });
+				end("failed", clip(errorText(error), 500));
+			}
+			throw error;
+		}
+		end("completed");
+		return result;
+	}
+
 	const factory: ExtensionFactory = (pi: ExtensionAPI) => {
 		pi.on("before_agent_start", (event, ctx) => {
 			modelContext = ctx;
@@ -265,18 +444,22 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			promptSnippet: "plan_modules: declare or revise the ordered list of modules (subgoals)",
 			parameters: PlanParams,
 			executionMode: "sequential",
-			async execute(_toolCallId, params, signal, onUpdate, ctx) {
+			async execute(toolCallId, params, signal, onUpdate, ctx) {
 				const goal = userRequest ?? params.goal ?? params.tree?.goal;
 				if (!goal?.trim()) throw new Error("Provide the user's goal to build a plan tree.");
-				const refined = await buildLivePlan(
-					goal,
-					async ({ prompt }) => {
-						onUpdate?.({ content: text("Building the goal tree…"), details: undefined });
-						return (await planningJson(ctx, prompt, signal)) as PlanNodeDecision;
-					},
-					{ modules: params.modules, tree: params.tree, signal },
-				);
-				const plan = store.plan(refined.modules, params.rationale, "agent", refined.tree);
+				// store.plan is part of the planning (its rejection fails it); the planning ends before the
+				// checkpoint and the gate, which can hold for minutes
+				const plan = await withPlanning("plan", { toolCallId }, ctx, signal, async (planning) => {
+					const refined = await buildLivePlan(
+						goal,
+						async ({ prompt, node }) => {
+							onUpdate?.({ content: text("Building the goal tree…"), details: undefined });
+							return planning.decide(prompt, node);
+						},
+						{ modules: params.modules, tree: params.tree, signal, onProgress: planning.progress },
+					);
+					return store.plan(refined.modules, params.rationale, "agent", refined.tree);
+				});
 				await checkpoint("after_plan", undefined);
 				const decision = await gate("after_plan", undefined, signal);
 				if (decision.action !== "continue") return halt(ctx);
@@ -503,34 +686,34 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 				})),
 			};
 			if (goalEditIsUnchanged(tree, edit)) return { plan: current, affected: [] };
-			const revised = await repairGoalPlan(
-				tree,
-				modules,
-				edit,
-				{
-					review: (prompt) => planningJson(ctx, prompt, signal, 8192),
-					decompose: async ({ prompt }) => (await planningJson(ctx, prompt, signal)) as PlanNodeDecision,
-				},
-				signal,
-			);
-			if (
-				store.currentPlan?.version !== current.version ||
-				modules.some((module) => store.latest(module.id)?.version !== module.version)
-			) {
-				throw new Error("The plan changed during repair. Reopen the goal before saving.");
-			}
-			signal?.throwIfAborted();
-			const touched = new Set(revised.affected);
-			if (store.activeAttempt) touched.add(store.activeAttempt.moduleId);
-			const plan = store.plan(
-				revised.modules,
-				`Goal ${edit.nodeId} contract revised; related workflow adapted`,
-				"user",
-				revised.tree,
-			);
-			store.invalidateModules(touched, `Goal ${edit.nodeId} changed; recompute affected results`);
-			userRequest = revised.tree.goal;
-			return { plan, affected: [...touched] };
+			return withPlanning("repair", { nodeId: edit.nodeId }, ctx, signal, async (planning) => {
+				const revised = await repairGoalPlan(
+					tree,
+					modules,
+					edit,
+					{ review: planning.review, decompose: ({ prompt, node }) => planning.decide(prompt, node) },
+					signal,
+					{ onProgress: planning.progress },
+				);
+				if (
+					store.currentPlan?.version !== current.version ||
+					modules.some((module) => store.latest(module.id)?.version !== module.version)
+				) {
+					throw new Error("The plan changed during repair. Reopen the goal before saving.");
+				}
+				signal?.throwIfAborted();
+				const touched = new Set(revised.affected);
+				if (store.activeAttempt) touched.add(store.activeAttempt.moduleId);
+				const plan = store.plan(
+					revised.modules,
+					`Goal ${edit.nodeId} contract revised; related workflow adapted`,
+					"user",
+					revised.tree,
+				);
+				store.invalidateModules(touched, `Goal ${edit.nodeId} changed; recompute affected results`);
+				userRequest = revised.tree.goal;
+				return { plan, affected: [...touched] };
+			});
 		},
 	};
 }

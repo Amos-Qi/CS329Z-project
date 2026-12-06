@@ -58,11 +58,27 @@ export interface PlanNodeContext {
 /** Inject the model call so the builder is independent of providers and testable offline. */
 export type PlanNodeDecomposer = (context: PlanNodeContext) => Promise<PlanNodeDecision>;
 
+/** One node assessed: what the decision was and how far the search has come. */
+export interface PlanTreeProgress {
+	/** The node's BFS path ("root", "root.2.1"), its depth and its goal. */
+	path: string;
+	depth: number;
+	goal: string;
+	outcome: "leaf" | "split";
+	/** split: how many children were queued. */
+	children?: number;
+	/** Nodes assessed so far (this one included) and nodes still queued. */
+	checked: number;
+	pending: number;
+}
+
 export interface PlanTreeOptions {
 	/** Root has depth zero. Exceeding a limit fails instead of pretending a node is a leaf. */
 	maxDepth?: number;
 	maxNodes?: number;
 	signal?: AbortSignal;
+	/** Called once per node, after its decision was accepted and its children were queued. */
+	onProgress?(progress: PlanTreeProgress): void;
 }
 
 /** Generates a decision prompt using exactly the same leaf definition as MODULE_PROTOCOL. */
@@ -125,21 +141,30 @@ export async function buildAgentPlanTree(
 		validateDecision(decision);
 		if (!decision.splittable) {
 			node.status = "leaf";
-			continue;
+		} else {
+			if (node.depth >= maxDepth) throw new Error(`Plan tree exceeds maxDepth at ${node.id}.`);
+			if (queue.length + decision.children.length > maxNodes) throw new Error("Plan tree exceeds maxNodes.");
+			const path = [...ancestors, snapshot(node)];
+			const goals = new Set(path.map((ancestor) => normalizeGoal(ancestor.goal)));
+			for (const [index, childSpec] of decision.children.entries()) {
+				const goal = normalizeGoal(childSpec.goal);
+				if (goals.has(goal)) throw new Error(`Repeated ancestor or sibling goal under ${node.id}: ${childSpec.goal}`);
+				goals.add(goal);
+				const child = new AgentPlanTreeNode(childSpec, `${node.id}.${index + 1}`, node.id, node.depth + 1);
+				node.children.push(child);
+				queue.push({ node: child, ancestors: path });
+			}
+			node.status = "branch";
 		}
-		if (node.depth >= maxDepth) throw new Error(`Plan tree exceeds maxDepth at ${node.id}.`);
-		if (queue.length + decision.children.length > maxNodes) throw new Error("Plan tree exceeds maxNodes.");
-		const path = [...ancestors, snapshot(node)];
-		const goals = new Set(path.map((ancestor) => normalizeGoal(ancestor.goal)));
-		for (const [index, childSpec] of decision.children.entries()) {
-			const goal = normalizeGoal(childSpec.goal);
-			if (goals.has(goal)) throw new Error(`Repeated ancestor or sibling goal under ${node.id}: ${childSpec.goal}`);
-			goals.add(goal);
-			const child = new AgentPlanTreeNode(childSpec, `${node.id}.${index + 1}`, node.id, node.depth + 1);
-			node.children.push(child);
-			queue.push({ node: child, ancestors: path });
-		}
-		node.status = "branch";
+		options.onProgress?.({
+			path: node.id,
+			depth: node.depth,
+			goal: node.goal,
+			outcome: decision.splittable ? "split" : "leaf",
+			...(decision.splittable ? { children: decision.children.length } : {}),
+			checked: head + 1,
+			pending: queue.length - head - 1,
+		});
 	}
 	return root;
 }
