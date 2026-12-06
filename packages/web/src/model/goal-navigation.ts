@@ -1,5 +1,6 @@
 import type { ModuleId, PlanGoalNode } from "@vcm/protocol";
 import { joinAnd } from "./format.ts";
+import { changeCount, changeCountText } from "./goal-change.ts";
 import {
 	type ModView,
 	NEVER_FINISHED_LABEL,
@@ -75,7 +76,8 @@ export function goalChangeCost(panel: Panel, nodeId: string): string {
 
 /**
  * Parent and leaf rows use the same presentation; only leaf rows expose execution/edit controls.
- * `ended`: the run is over (the panel has its summary), for a parent's roll-up.
+ * `ended`: the run is over (the panel has its summary), for a parent's roll-up. A parent counts its leaves'
+ * change marks after a goal repair (`changeCount`), and says them in its name.
  */
 export function goalRow(node: PlanGoalNode, rows: Map<string, OverviewRow>, ended = false): OverviewRow {
 	const leaf = node.moduleId ? rows.get(node.moduleId) : undefined;
@@ -83,6 +85,8 @@ export function goalRow(node: PlanGoalNode, rows: Map<string, OverviewRow>, ende
 	const children = goalLeaves(node).flatMap((id) => rows.get(id) ?? []);
 	const status = rollUpStatus(children, ended);
 	const statusLabel = rollUpLabel(status, children);
+	const count = changeCount(children);
+	const marks = count ? `${changeCountText(count)} after your goal change` : "";
 	return {
 		id: node.id,
 		title: node.goal,
@@ -91,9 +95,10 @@ export function goalRow(node: PlanGoalNode, rows: Map<string, OverviewRow>, ende
 		deps: [],
 		checks: children.flatMap((row) => row.checks),
 		canChange: false,
-		label: `${node.id} ${node.goal}, ${statusLabel}, ${node.children.length} subgoals`,
+		label: `${node.id} ${node.goal}, ${statusLabel}, ${node.children.length} subgoals${marks ? `, ${marks}` : ""}`,
 		statusLabel,
-		desc: `${node.children.length} subgoals`,
+		desc: [`${node.children.length} subgoals`, marks].filter(Boolean).join(" · "),
+		...(count ? { changeCount: count } : {}),
 	};
 }
 
