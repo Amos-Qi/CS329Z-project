@@ -90,17 +90,59 @@ const render = (view = panel(nested), path: string[] = []) =>
 describe("hierarchical plan overview", () => {
 	it("shows goal changes in the selected card for root, parent and leaf nodes", () => {
 		const view = panel(nested);
-		for (const id of ["root", "M1", "M1.1", "M1.1.1"]) {
+		const button = (html: string, k: string) =>
+			html.match(new RegExp(`<button[^>]*data-k="${k}"[^>]*>.*?</button>`))?.[0] ?? "";
+		// the visible words are the name (no aria-label that says something else): the request, or the goal
+		const words: Record<string, string> = {
+			root: "Change request…",
+			M1: "Change goal M1…",
+			"M1.1": "Change goal M1.1…",
+			"M1.1.1": "Change goal M1.1.1…",
+		};
+		for (const [id, label] of Object.entries(words)) {
 			const html = renderToStaticMarkup(createElement(Work, { panel: view, ui: { s: initialUi({ sel: id }) } as Ui }));
 			expect(html).toContain(`aria-label="Details of ${id}"`);
-			expect(html).toContain(`aria-label="Change ${id} goal"`);
+			const goalButton = button(html, "goal-change");
+			expect(goalButton.endsWith(`${label}</button>`)).toBe(true);
+			expect(goalButton).not.toContain("aria-label");
 			expect(html).toContain('id="cardT"');
 		}
 		view.live = false;
 		const html = renderToStaticMarkup(
 			createElement(GoalDetails, { panel: view, node: nested.children[0]!, ui: { s: initialUi() } as Ui }),
 		);
-		expect(html).not.toContain('aria-label="Change M1 goal"');
+		expect(html).not.toContain('data-k="goal-change"');
+	});
+
+	it("gives a leaf card both changes, told apart: its instructions (the primary) and its goal", () => {
+		const view = panel(nested);
+		const button = (html: string, k: string) =>
+			html.match(new RegExp(`<button[^>]*data-k="${k}"[^>]*>.*?</button>`))?.[0] ?? "";
+		const leaf = renderToStaticMarkup(
+			createElement(Work, { panel: view, ui: { s: initialUi({ sel: "M2.1" }) } as Ui }),
+		);
+		expect(view.byId["M2.1"]?.primary).toBe("change");
+		const prim = button(leaf, "prim");
+		expect(prim).toContain('class="btn primary"');
+		expect(prim.endsWith("Change instructions…</button>")).toBe(true);
+		// the goal change steps back beside the primary; a parent goal's card has only it, as its primary
+		const goal = button(leaf, "goal-change");
+		expect(goal).toContain('class="btn"');
+		expect(goal.endsWith("Change goal M2.1…</button>")).toBe(true);
+		const parent = renderToStaticMarkup(
+			createElement(Work, { panel: view, ui: { s: initialUi({ sel: "M2" }) } as Ui }),
+		);
+		expect(button(parent, "goal-change")).toContain('class="btn primary"');
+		expect(parent).not.toContain('data-k="prim"');
+		// a leaf named apart from its module (`n-M1` maps to M1) is named by its module, as its card is
+		const named = panel(tree);
+		const card = renderToStaticMarkup(createElement(Work, { panel: named, ui: { s: initialUi({ sel: "M1" }) } as Ui }));
+		expect(button(card, "goal-change").endsWith("Change goal M1…</button>")).toBe(true);
+		// a flat plan's card keeps its one primary, with the same words
+		const flat = renderToStaticMarkup(
+			createElement(Work, { panel: panel(), ui: { s: initialUi({ sel: "M1" }) } as Ui }),
+		);
+		expect(button(flat, "prim").endsWith("Change instructions…</button>")).toBe(true);
 	});
 
 	it("sends goal contracts with a plan version and refuses stale or busy requests", () => {

@@ -135,6 +135,7 @@ export function NowBar({ panel, ui }: NowBarProps) {
 								type="button"
 								className="btn"
 								data-k="dc-change"
+								data-tip={`Change ${d.next}’s instructions before it starts`}
 								aria-expanded={changeOn}
 								aria-controls={changeOn ? "edPanel" : undefined}
 								onClick={() => d.next && ui.openEditor("change", d.next, { opener: "dc-change", fromNow: true })}
@@ -171,7 +172,8 @@ export function NowBar({ panel, ui }: NowBarProps) {
 						size={24}
 						animate={(now.kind === "working" || now.kind === "starting" || revising) && !panel.replaying}
 					/>
-					<div className="now-title">
+					{/* (revising: on a phone the title may take two lines, so the goal id it names stays in view) */}
+					<div className={revising ? "now-title rev" : "now-title"}>
 						<NowTitle panel={panel} />
 					</div>
 				</div>

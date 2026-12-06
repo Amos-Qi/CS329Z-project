@@ -451,8 +451,8 @@ describe("T1: a goal edit is not a redo", () => {
 		expect(s.counts.goalEdits).toBe(1);
 		expect(s.outcome).toContain("1 goal change");
 		expect(s.outcome).not.toMatch(/redo/);
-		// every module of the final plan finished; nothing was rewound
-		expect(s.outcome).toMatch(/^5 of 5 modules finished/);
+		// every goal and every module of the final plan finished (a tree plan leads with its goals); nothing was rewound
+		expect(s.outcome).toMatch(/^3 of 3 goals done · 5 of 5 modules finished/);
 	});
 
 	it("mid-run, the module it set aside reads 'Runs again after your goal change' (not 'Replaced by redo')", () => {
@@ -1600,9 +1600,17 @@ describe("T10: the plan after a goal repair, reviewed at the hold that follows i
 		const html = renderToStaticMarkup(
 			createElement(GoalDetails, { panel, node: TREE2.children[1]!, ui: ui({ goalPath: ["M2"] }) }),
 		);
-		// drawn with no-break spaces inside a part, never broken mid-word, so a narrow card wraps it only between parts
+		// drawn with no-break spaces inside a part, never broken mid-word (base.css: the folder row breaks anywhere,
+		// its tag only between parts; its id never shrinks), so a narrow card wraps it only between parts
 		const tag = (words: string) =>
-			`<span class="tag" style="overflow-wrap:normal">${words}<span class="sr-only"> after your goal change</span></span>`;
+			`<span class="tag">${words}<span class="sr-only"> after your goal change</span></span>`;
+		const base = readFileSync(new NodeURL("../src/styles/base.css", import.meta.url), "utf8").replace(
+			/\/\*[\s\S]*?\*\//g,
+			"",
+		);
+		expect(base).toMatch(/\.goal-folder-select \.tag \{\s*overflow-wrap: normal;\s*\}/);
+		expect(base).toMatch(/\.goal-folder-select \.cid \{\s*flex-shrink: 0;/);
+		expect(html).toContain('<span class="cid">M2.1</span>');
 		expect(html).toContain(tag("runs\u00a0again"));
 		expect(html).toContain(tag("changed"));
 		expect(html).toContain(tag("new"));

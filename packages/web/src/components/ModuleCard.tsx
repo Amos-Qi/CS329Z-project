@@ -32,6 +32,8 @@ import {
 	type StepView,
 	type SummaryView,
 	shownStatus,
+	startsLeafGoal,
+	summaryRows,
 	type TestsView,
 } from "../model/panel.ts";
 import { useSkinEpoch } from "../skins/index.ts";
@@ -279,8 +281,11 @@ export function ModuleCard({ panel, ui, mod: m, goal }: ModuleCardProps) {
 					/>
 				) : null}
 				{edHere ? <Editor panel={panel} ui={ui} mod={m} /> : null}
+				{/* in a tree plan a leaf offers both: its instructions here, its goal (goal repair) in the details above */}
 				{edHere || redoHere ? null : (
-					<div className="cf">{goal && m.primary === "change" ? null : <PrimaryButton ui={ui} mod={m} />}</div>
+					<div className="cf">
+						<PrimaryButton ui={ui} mod={m} />
+					</div>
 				)}
 			</div>
 			{evOpen ? (
@@ -585,11 +590,12 @@ function Facts({ ui, mod: m, off }: { ui: Ui; mod: ModView; off: boolean }) {
 function PrimaryButton({ ui, mod: m }: { ui: Ui; mod: ModView }) {
 	if (m.isPre || !m.primary) return null;
 	const open = (kind: "change" | "correct" | "redo") => () => ui.openEditor(kind, m.id, { opener: "prim" });
+	/* (the card's title names the module; the words tell it from the goal's own "Change goal Mk…") */
 	if (m.primary === "change") {
 		return (
 			<button type="button" className="btn primary" data-k="prim" onClick={open("change")}>
 				<Icon name="edit" size={16} />
-				Change {m.id}…
+				Change instructions…
 			</button>
 		);
 	}
@@ -1262,32 +1268,60 @@ export function OutcomeParts({ parts }: { parts: string[] }) {
 /**
  * The final plan's modules as the plan overview's rows (`ol.ov-l > li.ovr > button.ovb`, the same
  * cells, so every skin styles them): status on the rail, id, title, the outcome in plain words, then
- * the facts. A row opens that module's card, the way down to its steps and diffs. Modules a re-plan
- * dropped after they ran come last, under their own label and off the rail: they are not steps of
- * the plan, but their changes stay.
+ * the facts. A row opens that module's card, the way down to its steps and diffs. In a hierarchical
+ * plan they go goal by goal in tree order (summaryRows), each top-level goal with goals under it led by
+ * a header (`li.sum-goal`: its roll-up glyph, id, title and how many of its modules finished), and the
+ * rail starts again at each goal. Modules a re-plan dropped after they ran come last, under their own
+ * label and off the rail: they are not steps of the plan, but their changes stay.
  */
 function SumModules({ ui, summary }: { ui: Ui; summary: SummaryView }) {
 	if (!summary.modules.length) return null;
 	const firstDropped = summary.modules.find((m) => m.dropped)?.id;
+	const rows = summaryRows(summary);
+	/* the rows drift in one after another, the goal headers among them (`--i` counts them too) */
+	let i = 0;
+	const at = () => ({ "--i": i++ }) as import("react").CSSProperties;
 	return (
 		<section className="sum-sec" aria-labelledby={SUM_H.modules}>
 			<h3 className="lab" id={SUM_H.modules}>
 				Modules
 			</h3>
 			<ol className="ov-l sum-l">
-				{summary.modules.flatMap((m, i) => {
+				{rows.flatMap((r, n) => {
+					if (r.kind === "goal") {
+						const g = r.goal;
+						/* a plain li with text, so a screen reader reads the grouping before the goal's modules */
+						return [
+							<li key={`g:${g.id}`} className="sum-goal" data-id={g.id} style={at()}>
+								<span className="ov-node">
+									<Glyph status={g.status} size={18} />
+								</span>
+								<span className="cid">{g.id}</span>
+								{/* (the count follows the title's last word, however many lines the title takes) */}
+								<span className="sum-gt">
+									{g.title}
+									<span className="sum-gn" aria-hidden="true">
+										{g.finished} of {g.total} finished
+									</span>
+								</span>
+								<span className="sr-only">
+									, {g.statusLabel}, {g.finished} of {plural(g.total, "module")} finished
+								</span>
+							</li>,
+						];
+					}
+					const m = r.module;
 					/* the rail into a module is travelled once it has started (as on the line and in the overview) */
 					const ran = m.status !== "pending" && m.status !== "replaced";
 					const k = `sum-${m.id}`;
-					/* the label is for the eye: each dropped row's own name says "dropped from the plan" */
+					/* a top-level leaf is a goal of its own: the rail starts again at it, as after a header */
+					const starts = startsLeafGoal(rows, n);
+					const style = at();
+					/* the label is for the eye: each dropped row's own name says "dropped from the plan" (it drifts in
+					   with the row under it) */
 					const divider =
 						m.id === firstDropped ? (
-							<li
-								key="dropped"
-								className="sum-drop"
-								aria-hidden="true"
-								style={{ "--i": i } as import("react").CSSProperties}
-							>
+							<li key="dropped" className="sum-drop" aria-hidden="true" style={style}>
 								Dropped from the plan · changes kept
 							</li>
 						) : null;
@@ -1295,9 +1329,11 @@ function SumModules({ ui, summary }: { ui: Ui; summary: SummaryView }) {
 						divider,
 						<li
 							key={m.id}
-							className={[ran ? "ovr ran" : "ovr", m.dropped ? "dropped" : ""].filter(Boolean).join(" ")}
+							className={[ran ? "ovr ran" : "ovr", m.dropped ? "dropped" : "", starts ? "sum-gs" : ""]
+								.filter(Boolean)
+								.join(" ")}
 							data-id={m.id}
-							style={{ "--i": i } as import("react").CSSProperties}
+							style={style}
 						>
 							<button
 								type="button"
