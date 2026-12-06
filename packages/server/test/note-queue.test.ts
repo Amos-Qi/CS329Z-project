@@ -329,6 +329,76 @@ describe("note queue", () => {
 		expect(ofType(events, "intervention_dropped")).toEqual([]);
 	});
 
+	/**
+	 * Holds the run at before_start:M2, continues it with a note, and holds start_module's snapshot (the result that
+	 * carries the note is not in the conversation yet) until release().
+	 */
+	async function continueIntoSnapshot(runId: string, contexts: string[]) {
+		const created: { run?: Run } = {};
+		const { run } = await create(runId, [
+			call("plan_modules", PLAN),
+			call("start_module", { id: "M1" }),
+			call("write", { path: "a.txt", content: "v1" }),
+			done("M1", "Wrote v1."),
+			() => {
+				// holds at before_start:M2 only
+				if (created.run) created.run.gate.pauseAtBoundary = true;
+				return call("start_module", { id: "M2" });
+			},
+			capture(contexts, fauxAssistantMessage(fauxText("Done."))),
+		]);
+		created.run = run;
+		run.start();
+		const boundaryId = await heldAt(run, "before_start", "M2");
+		const snapshot = run.checkpointer.snapshot.bind(run.checkpointer);
+		const entered = deferred();
+		const held = deferred();
+		run.checkpointer.snapshot = async (label: string) => {
+			if (label.startsWith("before_start")) {
+				entered.resolve();
+				await held.promise;
+			}
+			return snapshot(label);
+		};
+		await run.handle({ type: "resume", runId: run.runId, boundaryId, note: "Use tabs, not spaces." });
+		await entered.promise;
+		// the result with the note has not reached the agent: no outcome yet
+		expect(ofType(run.trace.events, "intervention_delivered")).toEqual([]);
+		return { run, release: held.resolve };
+	}
+
+	it("4b. a note sent with Continue, then Stop while start_module takes its snapshot: dropped (stop), not delivered", async () => {
+		const contexts: string[] = [];
+		const { run, release } = await continueIntoSnapshot("note-resume-stop", contexts);
+		const stopping = run.stop();
+		release();
+		await stopping;
+		await waitFor(run.trace.events, run, (e) => e.type === "run_ended");
+
+		const note = reduceTrace(run.trace.events).interventions.find((i) => i.kind === "note");
+		expect(note?.deliveredVia).toBeUndefined();
+		expect(ofType(run.trace.events, "intervention_delivered")).toEqual([]);
+		expect(ofType(run.trace.events, "intervention_dropped")).toEqual([
+			expect.objectContaining({ interventionId: note?.interventionId, reason: "stop" }),
+		]);
+		expect(contexts).toEqual([]);
+	});
+
+	it("4c. a note sent with Continue, then Redo while start_module takes its snapshot: carried into the redo prompt", async () => {
+		const contexts: string[] = [];
+		const { run, release } = await continueIntoSnapshot("note-resume-redo", contexts);
+		const redo = run.revise("M1.1", [], undefined);
+		release();
+		await redo;
+		await waitFor(run.trace.events, run, (e) => e.type === "run_ended");
+		await run.settled();
+
+		const note = reduceTrace(run.trace.events).interventions.find((i) => i.kind === "note");
+		expect(note?.deliveredVia).toBe("prompt");
+		expect(contexts[0]).toContain(`${REDO_CARRY_HEADING}\\n- Note: Use tabs, not spaces.`);
+		expect(ofType(run.trace.events, "intervention_dropped")).toEqual([]);
+	});
+
 	it("5. a resume for a boundary the agent no longer waits at is refused as stale and records nothing", async () => {
 		const { run } = await create("note-stale", [call("plan_modules", PLAN), fauxAssistantMessage(fauxText("never"))], {
 			pauseAfterPlan: true,

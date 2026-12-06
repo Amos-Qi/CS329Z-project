@@ -5,11 +5,13 @@
  * A note reaches the agent in one of three ways, and the trace says which (intervention_delivered.via):
  * - "steer": pi's steering queue put it into the conversation after the agent's current step (its
  *   OVERSEER_MESSAGE custom message reached message_end);
- * - "boundary": it went with the result of the boundary the agent was held at (resume with a note);
+ * - "boundary": it went with the result of the boundary the agent was held at (resume with a note), and that
+ *   module tool's result reached message_end;
  * - "prompt": it was carried, in one block, into the prompt that follows a Redo or a goal change.
  * Otherwise it is dropped (intervention_dropped): a Stop, or the run ended first.
  *
  * The host's part: steer notes as OVERSEER_MESSAGE custom messages with their intervention id in `details`,
+ * hand a note sent with a resume to boundary() and call boundaryResult() at each module tool result's message_end,
  * call cleared() whenever it clears pi's queue (before releasing a boundary with stop or revise, and before
  * an abort: pi polls queued steering after an abort), reopen() when a new prompt starts, carry() while
  * building a Redo's or goal change's prompt, and dropAll() before the run's audit and run_ended.
@@ -38,8 +40,13 @@ interface LedgerNote {
 	interventionId: string;
 	/** What the agent reads, e.g. "[Overseer] Note: …". */
 	text: string;
-	/** queued: in pi's steering queue. held: waits for the next prompt. carried: in the next prompt's block. */
-	state: "queued" | "held" | "carried";
+	/**
+	 * queued: in pi's steering queue. boundary: in the result of the boundary tool the agent was held at, which has
+	 * not reached the conversation yet. held: waits for the next prompt. carried: in the next prompt's block.
+	 */
+	state: "queued" | "boundary" | "held" | "carried";
+	/** Sent with a resume: boundaryResult() delivers it, also once cleared() held it ("keep"). */
+	withResult?: boolean;
 }
 
 /** The notes and corrections that have no outcome yet, and the trace events that give them one. */
@@ -71,6 +78,32 @@ export class NoteLedger {
 	}
 
 	/**
+	 * A note sent with a resume: it goes with the result of the boundary tool the agent was held at, which reaches
+	 * the conversation only when that tool returns (start_module first takes its snapshot): boundaryResult().
+	 */
+	boundary(interventionId: string, text: string): void {
+		this.notes.set(interventionId, { interventionId, text, state: "boundary", withResult: true });
+	}
+
+	/**
+	 * A module tool's result reached message_end: the notes sent with a resume are delivered {via: "boundary"}.
+	 * Not while the queue was cleared with "discard" (the result lands on a branch that a Redo leaves, or that
+	 * never continues after a Stop: the note stays held), nor in an error result (it does not carry the note: held).
+	 */
+	boundaryResult(isError: boolean): void {
+		if (this.cut === "discard") return;
+		for (const note of [...this.notes.values()]) {
+			if (!note.withResult || note.state === "carried") continue;
+			if (!isError) {
+				this.delivered(note.interventionId, "boundary");
+				continue;
+			}
+			note.state = "held";
+			note.withResult = false;
+		}
+	}
+
+	/**
 	 * pi delivered an OVERSEER_MESSAGE (its message_end): intervention_delivered {via: "steer"}. Ignored for
 	 * messages without an intervention id (edits), for notes that already have an outcome, and while the
 	 * queue was cleared with "discard".
@@ -80,10 +113,14 @@ export class NoteLedger {
 		this.delivered(interventionId, "steer");
 	}
 
-	/** The host cleared pi's queue: every queued note is held for the next prompt. "discard" wins until reopen(). */
+	/**
+	 * The host cleared pi's queue: every queued note, and every note in a boundary result that has not reached the
+	 * conversation, is held for the next prompt. "discard" wins until reopen().
+	 */
 	cleared(cut: "discard" | "keep"): void {
 		this.cut = this.cut === "discard" ? "discard" : cut;
-		for (const note of this.notes.values()) if (note.state === "queued") note.state = "held";
+		for (const note of this.notes.values())
+			if (note.state === "queued" || note.state === "boundary") note.state = "held";
 	}
 
 	/**
@@ -91,7 +128,7 @@ export class NoteLedger {
 	 * undefined when nothing waits. Held notes become carried: promptDelivered() delivers them.
 	 */
 	carry(heading: string): string | undefined {
-		const waiting = [...this.notes.values()].filter((note) => note.state !== "queued");
+		const waiting = [...this.notes.values()].filter((note) => note.state === "held" || note.state === "carried");
 		if (!waiting.length) return undefined;
 		for (const note of waiting) note.state = "carried";
 		const lines = waiting.map(
@@ -112,7 +149,7 @@ export class NoteLedger {
 		}
 	}
 
-	/** intervention_dropped for every note without an outcome (queued, held or carried). Call before audit/run_ended. */
+	/** intervention_dropped for every note without an outcome (queued, boundary, held or carried). Call before audit/run_ended. */
 	dropAll(reason: NoteDropReason): void {
 		for (const interventionId of [...this.notes.keys()]) {
 			this.notes.delete(interventionId);
@@ -121,10 +158,7 @@ export class NoteLedger {
 		}
 	}
 
-	/**
-	 * intervention_delivered {via}, once per intervention. Also for one the ledger never held: a note sent with
-	 * a resume goes with the boundary's result ("boundary").
-	 */
+	/** intervention_delivered {via}, once per intervention (also for one the ledger never held). */
 	delivered(interventionId: string, via: NoteDeliveryVia): void {
 		if (this.settled.has(interventionId)) return;
 		this.notes.delete(interventionId);

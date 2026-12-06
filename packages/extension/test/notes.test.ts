@@ -124,11 +124,63 @@ describe("NoteLedger", () => {
 		expect(notes.pending).toBe(0);
 	});
 
-	it("delivered() records a note the ledger never held (a resume's note goes with the boundary result)", () => {
+	it("delivered() records a note the ledger never held, once", () => {
 		const { notes, events } = ledger();
 		notes.delivered("i7", "boundary");
 		notes.delivered("i7", "boundary");
 		expect(events).toEqual([{ type: "intervention_delivered", interventionId: "i7", via: "boundary" }]);
+	});
+
+	it("a resume's note is delivered via boundary when the module tool's result arrives, not before", () => {
+		const { notes, events } = ledger();
+		notes.boundary("i1", NOTE);
+		expect(events).toEqual([]);
+		// not carried while it rides on the boundary result
+		expect(notes.carry(REDO_CARRY_HEADING)).toBeUndefined();
+		notes.boundaryResult(false);
+		notes.boundaryResult(false);
+		expect(events).toEqual([{ type: "intervention_delivered", interventionId: "i1", via: "boundary" }]);
+		expect(notes.pending).toBe(0);
+	});
+
+	it("a resume's note whose result lands after a discard clear is carried (Redo) or dropped (Stop)", () => {
+		const redo = ledger();
+		redo.notes.boundary("i1", NOTE);
+		redo.notes.cleared("discard");
+		// start_module returns after its snapshot, on the branch the redo leaves
+		redo.notes.boundaryResult(false);
+		expect(redo.events).toEqual([]);
+		expect(redo.notes.carry(REDO_CARRY_HEADING)).toBe(`${REDO_CARRY_HEADING}\n- Note: Keep a.txt short.`);
+		redo.notes.reopen();
+		redo.notes.promptDelivered();
+		expect(redo.events).toEqual([{ type: "intervention_delivered", interventionId: "i1", via: "prompt" }]);
+
+		const stop = ledger();
+		stop.notes.boundary("i1", NOTE);
+		stop.notes.cleared("discard");
+		stop.notes.boundaryResult(false);
+		stop.notes.dropAll("stop");
+		expect(stop.events).toEqual([{ type: "intervention_dropped", interventionId: "i1", reason: "stop" }]);
+	});
+
+	it("a resume's note whose result lands after a keep clear is delivered via boundary and not carried", () => {
+		const { notes, events } = ledger();
+		notes.boundary("i1", NOTE);
+		notes.cleared("keep");
+		notes.boundaryResult(false);
+		expect(events).toEqual([{ type: "intervention_delivered", interventionId: "i1", via: "boundary" }]);
+		expect(notes.carry(GOAL_REPAIR_CARRY_HEADING)).toBeUndefined();
+	});
+
+	it("a resume's note in an error result is not delivered: it is held", () => {
+		const { notes, events } = ledger();
+		notes.boundary("i1", NOTE);
+		notes.boundaryResult(true);
+		// the next module tool's result does not carry it either
+		notes.boundaryResult(false);
+		expect(events).toEqual([]);
+		notes.dropAll("run_ended");
+		expect(events).toEqual([{ type: "intervention_dropped", interventionId: "i1", reason: "run_ended" }]);
 	});
 
 	it("carry() with nothing held returns undefined", () => {

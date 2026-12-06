@@ -236,6 +236,58 @@ describe("goal workflow repair", () => {
 		).rejects.toThrow('Planning "SQLite storage" (root) failed after 1 answer:');
 	});
 
+	it("keeps a one-module goal's real criteria while an edit leaves its outputs as they were", async () => {
+		const { tree, modules } = fixture();
+		const criteria = ["Scores render in a table", "An empty score list shows a hint"];
+		tree.children[1] = { ...(tree.children[1] as PlanGoalNode), output: ["ui/results.py"] };
+		const planned = modules.map((module) =>
+			module.id === "M2" ? { ...module, outputs: ["ui/results.py"], validation: criteria } : module,
+		);
+		const repair = (edit: Partial<GoalEdit>) =>
+			repairGoalPlan(
+				tree,
+				planned,
+				{ planVersion: 1, nodeId: "M2", goal: "Render results", description: "", input: [], output: [], ...edit },
+				{
+					review: async () => ({ updates: [] }),
+					decompose: async () => ({ splittable: false, validation: ["The planner's new check"] }),
+				},
+				undefined,
+				{ requireCriteria: true },
+			);
+		const m2 = (result: { modules: PlannedModuleInput[] }) => result.modules.find((module) => module.id === "M2");
+		// a new description: the done-when list is not replaced by the output file name
+		const described = await repair({ description: "Render results, sorted by score.", output: ["ui/results.py"] });
+		expect(m2(described)?.validation).toEqual(criteria);
+		// a new output: the edited contract names it, as before
+		const moved = await repair({ description: "Render results", output: ["ui/table.py"] });
+		expect(m2(moved)?.validation).toEqual(["ui/table.py"]);
+	});
+
+	it("gives a one-module goal with no outputs new criteria when its goal text changes", async () => {
+		const { tree, modules } = fixture();
+		const criteria = ["Scores render in a table"];
+		tree.children[1] = { ...(tree.children[1] as PlanGoalNode), output: [] };
+		const planned = modules.map((module) => (module.id === "M2" ? { ...module, validation: criteria } : module));
+		const repair = (edit: Partial<GoalEdit>) =>
+			repairGoalPlan(
+				tree,
+				planned,
+				{ planVersion: 1, nodeId: "M2", goal: "Render results", description: "", input: [], output: [], ...edit },
+				{
+					review: async () => ({ updates: [] }),
+					decompose: async () => ({ splittable: false, validation: ["The planner's new check"] }),
+				},
+				undefined,
+				{ requireCriteria: true },
+			);
+		const m2 = (result: { modules: PlannedModuleInput[] }) => result.modules.find((module) => module.id === "M2");
+		// the same goal, a new description: the old checks stay
+		expect(m2(await repair({ description: "Render results, sorted by score." }))?.validation).toEqual(criteria);
+		// a new goal: the old checks are for the old goal, so the planner's checks replace them
+		expect(m2(await repair({ goal: "Render a score chart" }))?.validation).toEqual(["The planner's new check"]);
+	});
+
 	it("aborts before rebuilding and recognizes an unchanged contract", async () => {
 		const { tree, modules, edit } = fixture();
 		const abort = new AbortController();

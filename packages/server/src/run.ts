@@ -249,7 +249,8 @@ export class Run {
 		run.session = session;
 		run.model = model;
 		// Tool calls pi rejects before any extension hook (e.g. invalid arguments) never reach the extension;
-		// record them from the raw events so the trace has every attempt the agent made.
+		// record them from the raw events so the trace has every attempt the agent made (a module tool's: the
+		// extension records it as a module_tool_error from its own tool_execution_end).
 		const traced = new Set<string>();
 		const rawStarts = new Map<string, { args: Record<string, unknown>; attemptId: string | null; at: number }>();
 		trace.subscribe((event) => {
@@ -591,12 +592,21 @@ export class Run {
 
 	/**
 	 * A message reached the agent's conversation. A steered OVERSEER_MESSAGE delivers its note; a prompt's user
-	 * message delivers the notes carried into it (a Redo's, or the one after a goal change).
+	 * message delivers the notes carried into it (a Redo's, or the one after a goal change); a module tool's
+	 * result delivers a note sent with a resume (it goes with the result of the boundary the agent was held at).
 	 */
 	private messageEnded(message: unknown): void {
-		const m = message as { role?: string; customType?: string; details?: OverseerMessageDetails };
+		const m = message as {
+			role?: string;
+			customType?: string;
+			details?: OverseerMessageDetails;
+			toolName?: string;
+			isError?: boolean;
+		};
 		if (m.role === "custom" && m.customType === OVERSEER_MESSAGE) this.notes.steered(m.details?.interventionId);
 		else if (m.role === "user") this.notes.promptDelivered();
+		else if (m.role === "toolResult" && MODULE_TOOLS.has(m.toolName ?? ""))
+			this.notes.boundaryResult(m.isError === true);
 	}
 
 	/** Steers `text` to the agent as an OVERSEER_MESSAGE, delivered after its current step. */
@@ -690,10 +700,13 @@ export class Run {
 					if (this.store.changes(edit))
 						this.intervention("edit_instructions", { moduleId: edit.moduleId, note: edit.note });
 				}
-				const noteId = message.note ? this.intervention("note", { note: message.note }) : undefined;
+				// the note goes with the boundary tool's result: delivered when that result reaches the conversation
+				// (start_module first takes its snapshot; a Stop or Redo meanwhile drops or carries it)
+				if (message.note) {
+					const noteId = this.intervention("note", { note: message.note });
+					this.notes.boundary(noteId, `[Overseer] Note: ${message.note.trim()}`);
+				}
 				this.gate.decide(message.boundaryId, { action: "continue", edits: message.edits, note: message.note });
-				// the note goes with the boundary tool's result
-				if (noteId) this.notes.delivered(noteId, "boundary");
 				return;
 			}
 			case "edit":

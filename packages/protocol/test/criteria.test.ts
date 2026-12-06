@@ -32,10 +32,33 @@ describe("matchCriteria", () => {
 
 	it("never matches by position a result that names another criterion", () => {
 		const named = r("BIG20 stops applying below $50");
-		const other = r("Something else");
-		// `named` matches the second criterion by text; `other` sits at index 1 but the first criterion has no
-		// text match, and position 0 holds `named`, which names the second criterion
-		expect(matchCriteria(texts, [named, other])).toEqual([undefined, named]);
+		const extra = r("Something else");
+		// position 0 holds `named`, which names the second criterion: the first criterion stays without a result
+		// while the leftover results are not exactly one
+		expect(matchCriteria(texts, [named, r("Also this"), extra])).toEqual([undefined, named]);
+	});
+
+	it("pairs the one criterion and the one result left over: reordered, and one reworded", () => {
+		const named = r("BIG20 stops applying below $50");
+		const reworded = r("Percent discounts round half up");
+		expect(matchCriteria(texts, [named, reworded])).toEqual([reworded, named]);
+		// three criteria, the third named, the first two reworded in the same order: positions pair them
+		const three = [...texts, "Codes are case-insensitive"];
+		const a = r("Rounding works");
+		const b = r("Minimum is enforced");
+		const c = r("codes are case-insensitive");
+		expect(matchCriteria(three, [a, b, c])).toEqual([a, b, c]);
+		// two criteria left over and one result: no guess
+		expect(matchCriteria(three, [c, a, b].slice(0, 2))).toEqual([undefined, undefined, c]);
+	});
+
+	it("takes a second report of a criterion as no result for the criterion left out", () => {
+		const first = r("Percent discounts round correctly");
+		const again = r("percent discounts round correctly ", false);
+		expect(matchCriteria(texts, [first, again])).toEqual([first, undefined]);
+		const three = [...texts, "Codes are case-insensitive"];
+		const big = r("BIG20 stops applying below $50");
+		expect(matchCriteria(three, [first, big, again])).toEqual([first, big, undefined]);
 	});
 
 	it("handles empty lists", () => {

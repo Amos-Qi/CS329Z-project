@@ -601,6 +601,7 @@ describe("scripted demo agent", () => {
 		const afterPlan = run.gate.current?.boundaryId;
 		const node = run.store.currentPlan?.tree?.children.find((child) => child.moduleId === "M2");
 		expect(node).toBeDefined();
+		const criteria = run.store.latest("M2")?.validation;
 		const description = `${node?.description} Also reject an expired code with a clear error.`;
 		await run.handle({
 			type: "edit_goal",
@@ -624,6 +625,8 @@ describe("scripted demo agent", () => {
 			"repair",
 		]);
 		expect(state.plans.at(-1)?.tree?.children.find((child) => child.moduleId === "M2")?.description).toBe(description);
+		// a new description keeps the goal's done-when criteria (not its output file names)
+		expect(run.store.latest("M2")?.validation).toEqual(criteria);
 		await run.stop();
 	});
 
@@ -773,6 +776,9 @@ describe("scripted demo agent", () => {
 				(e) => e.type === "action_started" && e.action.tool === "edit" && e.action.attemptId?.startsWith("M3"),
 			);
 			expect(edits.length).toBeLessThanOrEqual(2);
+			// the goal change kept M3's criteria, so its finish (one result per criterion) is not rejected
+			expect(run.trace.events.filter((e) => e.type === "module_tool_error")).toEqual([]);
+			expect(state.attemptOrder.filter((id) => state.attempts[id]?.protocolWarnings)).toEqual([]);
 		},
 	);
 

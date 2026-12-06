@@ -10,7 +10,9 @@
  */
 import {
 	type GoalContract,
+	goalRepairInvalidation,
 	goalRepairRationale,
+	legacyGoalEditNote,
 	type ModelUsage,
 	type ModuleToolErrorCode,
 	type ModuleVersion,
@@ -190,6 +192,33 @@ function trace() {
 				modules: [version("M2", 2, "repair")],
 			});
 			push({ type: "goal_repair_ended", interventionId: "g1", outcome: "applied", planVersion: 2, affected: [] });
+			return b;
+		},
+		/** How a server without edit_goal records a goal change: after its repair applied (plan, invalidation, then it). */
+		legacyRepaired(nodeId: string, interventionId: string) {
+			push({
+				type: "plan_version",
+				plan: {
+					version: 2,
+					moduleOrder: ["M1", "M2"],
+					author: "user",
+					createdAt: time(),
+					tree: tree("Cart with stacking"),
+					rationale: goalRepairRationale(nodeId),
+				},
+				modules: [version("M2", 2, "repair")],
+			});
+			push({ type: "attempts_invalidated", attemptIds: [], reason: goalRepairInvalidation(nodeId) });
+			push({
+				type: "intervention",
+				intervention: {
+					interventionId,
+					kind: "edit_instructions",
+					at: time(),
+					moduleId: nodeId,
+					note: legacyGoalEditNote(nodeId),
+				},
+			});
 			return b;
 		},
 		end(status: "completed" | "aborted" | "error" = "completed") {
@@ -465,7 +494,63 @@ describe("a goal repair's planning with its goal unknown", () => {
 			["repair", undefined, words],
 		]);
 		expect(events(panel.pre.steps).map((s) => s.text)).toContain(words);
-		expect(panel.events.some((e) => e.id === "planning:p2")).toBe(false);
+		// no goal-change row to go into: a row of its own, so the Log lists every planner run the card does
+		expect(row(panel, "planning:p2")?.text).toBe(words);
+	});
+});
+
+describe("a goal repair's planning from a server without edit_goal (legacy recording)", () => {
+	it("an applied repair: its planning goes into the goal-change row recorded after it, with no row of its own", () => {
+		const b = planned()
+			.begin("M1")
+			.finish("M1")
+			.planning("p2", "repair", { nodeId: "M2" })
+			.step("p2", { purpose: "repair-review", outcome: "review", checked: 1, pending: 0, usage: usage(300, 40, 0.004) })
+			.planned("p2", "completed", { checked: 1, calls: 1, usage: usage(300, 40, 0.004), planVersion: 2 })
+			.legacyRepaired("M2", "i9")
+			.end();
+		const panel = panelOf(b.events);
+		expect(row(panel, "u:i9")?.text).toBe("Goal M2 changed · by you");
+		const detail = row(panel, "u:i9")?.detail;
+		const repair = detail?.kind === "goal" ? detail.planning : undefined;
+		expect(repair?.map((p) => [p.planningId, p.interventionId, p.status])).toEqual([["p2", "i9", "completed"]]);
+		expect(panel.events.filter((e) => e.id.startsWith("planning:")).map((e) => e.id)).toEqual(["planning:p1"]);
+	});
+
+	it("a failed repair (no goal change recorded): its own row with the planner's error, as on the before-plan card", () => {
+		const b = planned()
+			.begin("M1")
+			.finish("M1")
+			.planning("p2", "repair", { nodeId: "M2" })
+			.planned("p2", "failed", { checked: 0, calls: 1, usage: usage(10, 5, 0), error: "planner said no" })
+			// a later repair of the same goal that applied: the failed one's planning is not its
+			.planning("p3", "repair", { nodeId: "M2" })
+			.planned("p3", "completed", { checked: 1, calls: 1, usage: usage(10, 5, 0), planVersion: 2 })
+			.legacyRepaired("M2", "i9")
+			.end();
+		const panel = panelOf(b.events);
+		expect(row(panel, "planning:p2")).toMatchObject({
+			glyph: "failed",
+			text: "Plan revision failed · planner said no",
+		});
+		expect(row(panel, "planning:p3")).toBeUndefined();
+		const detail = row(panel, "u:i9")?.detail;
+		expect(detail?.kind === "goal" ? detail.planning?.map((p) => p.planningId) : undefined).toEqual(["p3"]);
+		expect(panel.pre.planning?.map((p) => p.planningId)).toEqual(["p1", "p2", "p3"]);
+	});
+
+	it("live: a repair's planning that runs or just completed has no row of its own, then joins the goal change", () => {
+		const repairRows = (panel: Panel) => panel.events.filter((e) => e.id === "planning:p2");
+		const b = planned().begin("M1").finish("M1").planning("p2", "repair", { nodeId: "M2" });
+		expect(repairRows(panelOf(b.events))).toEqual([]);
+		b.planned("p2", "completed", { checked: 1, calls: 1, usage: usage(300, 40, 0.004), planVersion: 2 });
+		// the goal change is recorded right after: no row that would vanish in between
+		expect(repairRows(panelOf(b.events))).toEqual([]);
+		b.legacyRepaired("M2", "i9");
+		const panel = panelOf(b.events);
+		expect(repairRows(panel)).toEqual([]);
+		const detail = row(panel, "u:i9")?.detail;
+		expect(detail?.kind === "goal" ? detail.planning?.map((p) => p.planningId) : undefined).toEqual(["p2"]);
 	});
 });
 

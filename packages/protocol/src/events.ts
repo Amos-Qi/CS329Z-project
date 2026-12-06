@@ -139,7 +139,10 @@ export type TraceEventBody =
 	  }
 	| { type: "boundary_resumed"; boundaryId: string; decision: "continue" | "edit" | "revise" | "stop" }
 	| { type: "intervention"; intervention: Intervention }
-	/** A note or correction reached the agent. via: how (absent in older traces = "steer"). */
+	/**
+	 * A note or correction reached the agent. via: how (absent in older traces = "steer"); a boundary note counts once
+	 * the resumed tool's result reaches the agent.
+	 */
 	| { type: "intervention_delivered"; interventionId: string; via?: NoteDeliveryVia }
 	/** A queued note or correction that will never reach the agent (the run was stopped or ended first). */
 	| { type: "intervention_dropped"; interventionId: string; reason: NoteDropReason }
@@ -205,7 +208,11 @@ export type TraceEventBody =
 			/** The plan it produced. */
 			planVersion?: number;
 	  }
-	/** A module tool rejected a call (module tools are not recorded as actions, so this is their only trace). */
+	/**
+	 * A module tool rejected a call (module tools are not recorded as actions, so this is their only trace). A call
+	 * pi refused before the tool ran (arguments that fail the schema) has no code; attemptId is the running attempt,
+	 * except for plan_modules.
+	 */
 	| {
 			type: "module_tool_error";
 			tool: "plan_modules" | "start_module" | "finish_module";

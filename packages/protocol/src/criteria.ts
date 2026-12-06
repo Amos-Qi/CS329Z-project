@@ -7,18 +7,27 @@ const key = (s: string) => s.trim().toLowerCase();
 /**
  * The agent's result for each criterion: the one with the same text (trimmed, case-insensitive), else the one
  * at the same position when it reported one result per criterion and that result names no other criterion.
+ * When that leaves exactly one criterion and one result unpaired, and that result names no criterion, they are
+ * paired: the agent reordered its results and reworded one of them (a repeated report of another criterion is no
+ * result for the missing one).
  */
 export function matchCriteria(
 	texts: readonly string[],
 	results: readonly ValidationResult[],
 ): (ValidationResult | undefined)[] {
-	return texts.map((text, i) => {
+	const matched = texts.map((text, i) => {
 		const atIndex = results.length === texts.length ? results[i] : undefined;
 		return (
 			results.find((r) => key(r.criterion) === key(text)) ??
 			(atIndex && !texts.some((other) => key(other) === key(atIndex.criterion)) ? atIndex : undefined)
 		);
 	});
+	const missing = matched.flatMap((result, i) => (result ? [] : [i]));
+	const unused = results.filter(
+		(result) => !matched.includes(result) && !texts.some((text) => key(text) === key(result.criterion)),
+	);
+	if (missing.length === 1 && unused.length === 1) matched[missing[0] as number] = unused[0];
+	return matched;
 }
 
 /**

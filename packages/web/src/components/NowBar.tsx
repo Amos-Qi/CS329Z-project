@@ -874,7 +874,8 @@ function useFocusClose(
  */
 function useAnnounceState(panel: Panel): void {
 	const now = panel.now;
-	const key = `${now.kind}|${now.module?.id ?? ""}|${now.decision?.boundaryId ?? ""}|${now.planning?.kind ?? ""}`;
+	// the planning only where it changes the message (the goal tree's); a repair's does not change "Revising…"
+	const key = `${now.kind}|${now.module?.id ?? ""}|${now.decision?.boundaryId ?? ""}|${treePlanning(now) ? "plan" : ""}`;
 	const last = useRef<string | null>(null);
 	const message = stateMessage(panel);
 	const text = message?.text;

@@ -1378,15 +1378,7 @@ class Builder {
 		const status = p.status === "running" && !this.liveRun ? "aborted" : p.status;
 		const repair = p.kind === "repair";
 		// a repair's planning belongs to the goal change whose repair it ran inside
-		const change = repair
-			? this.state.goalRepairs.findLast(
-					(r) =>
-						!r.legacy &&
-						r.seq < p.startSeq &&
-						(r.endSeq === undefined || p.startSeq < r.endSeq) &&
-						(p.nodeId === undefined || r.nodeId === p.nodeId),
-				)
-			: undefined;
+		const change = repair ? this.repairChange(p) : undefined;
 		const nodeId = p.nodeId ?? change?.nodeId;
 		const goals = p.checked ? ` · ${plural(p.checked, "goal")} checked` : "";
 		const took = p.endedAt !== undefined ? ` · ${clock(p.endedAt - p.startedAt)}` : "";
@@ -1437,6 +1429,30 @@ class Builder {
 				text: lines.length ? lines.join("\n") : "No planner answers recorded.",
 			},
 		};
+	}
+
+	/**
+	 * The goal change a repair's planning ran inside: the edit_goal recorded before it whose repair had not ended;
+	 * else, from a server that recorded a change only once its repair applied (legacy), the first such change to the
+	 * same goal after it, with no other repair's planning between them. A repair that failed or stopped under that
+	 * recording has none.
+	 */
+	private repairChange(p: PlanningRun): RunState["goalRepairs"][number] | undefined {
+		const { goalRepairs, planning } = this.state;
+		const sameGoal = (nodeId: string) => p.nodeId === undefined || nodeId === p.nodeId;
+		return (
+			goalRepairs.findLast(
+				(r) =>
+					!r.legacy && r.seq < p.startSeq && (r.endSeq === undefined || p.startSeq < r.endSeq) && sameGoal(r.nodeId),
+			) ??
+			goalRepairs.find(
+				(r) =>
+					r.legacy &&
+					r.seq > p.startSeq &&
+					sameGoal(r.nodeId) &&
+					!planning.some((q) => q.kind === "repair" && q.startSeq > p.startSeq && q.startSeq < r.seq),
+			)
+		);
 	}
 
 	/** A planner run or a module tool's rejection as a step of the station it belongs to (the Log row's twin). */
@@ -1521,11 +1537,17 @@ class Builder {
 					(this.interventionSeq.get(x.interventionId) ?? Number.POSITIVE_INFINITY) < at,
 			)
 			.at(-1);
-		const words = !cause
-			? "Delivered with the next prompt"
-			: cause.kind === "revise"
-				? "Delivered with the redo prompt"
-				: "Delivered after the goal change";
+		const causeSeq = cause ? (this.interventionSeq.get(cause.interventionId) ?? -1) : -1;
+		// a repair's planning is a goal change too: a server without edit_goal records none for a repair that failed
+		const repairSeq = this.state.planning.findLast((p) => p.kind === "repair" && p.startSeq < at)?.startSeq ?? -1;
+		const words =
+			repairSeq > causeSeq
+				? "Delivered after the goal change"
+				: !cause
+					? "Delivered with the next prompt"
+					: cause.kind === "revise"
+						? "Delivered with the redo prompt"
+						: "Delivered after the goal change";
 		return { queued: false, delivery: { kind: "carried", words } };
 	}
 
@@ -2896,9 +2918,20 @@ class Builder {
 					break;
 				}
 				case "planning_started": {
-					// one row per goal-tree planning (a repair's planning goes into its goal-change row, X6)
+					// one row per goal-tree planning (a repair's planning goes into its goal-change row, X6); a repair's
+					// with no goal change recorded (an older server records none for a repair that failed or stopped,
+					// and the change only after it applied) has its own once it ended without one, so the Log lists every
+					// planner run the card does (while it runs, or right after it completed in a live run, its change may
+					// still come: no row that would vanish)
 					const planning = this.plannings.find((p) => p.seq === seq);
-					if (planning?.kind !== "plan") break;
+					if (!planning) break;
+					if (planning.kind !== "plan") {
+						const endedAlone =
+							planning.status === "failed" ||
+							planning.status === "aborted" ||
+							(planning.status === "completed" && !this.liveRun);
+						if (planning.interventionId !== undefined || !endedAlone) break;
+					}
 					row({
 						id: `planning:${planning.planningId}`,
 						seq,

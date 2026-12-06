@@ -147,6 +147,26 @@ function trace() {
 			});
 			return b;
 		},
+		/** A goal repair's planner run (a server without edit_goal records only this when the repair fails). */
+		repairPlanning(nodeId: string, status: "completed" | "failed") {
+			push({
+				type: "planning_started",
+				planningId: "p1",
+				kind: "repair",
+				nodeId,
+				limits: { maxDepth: 3, maxNodes: 24 },
+			});
+			push({
+				type: "planning_ended",
+				planningId: "p1",
+				status,
+				durationMs: 1000,
+				checked: 1,
+				calls: 1,
+				usage: { tokens: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, total: 15 }, cost: 0 },
+			});
+			return b;
+		},
 		repairFailed() {
 			push({ type: "goal_repair_ended", interventionId: "g1", outcome: "failed", error: "planner gave up" });
 			return b;
@@ -345,6 +365,25 @@ describe("a note carried into a later prompt", () => {
 			.finish("M1");
 		const panel = panelOf(b.begin("M2").finish("M2").end("completed", "done").events);
 		expect(row(panel, "u:i1")?.delivery).toEqual({ kind: "carried", words: "Delivered after the goal change" });
+	});
+
+	it("after a goal change whose failed repair recorded only its planning: 'Delivered after the goal change'", () => {
+		// an earlier redo is not the cause: the later failed repair is (a server without edit_goal)
+		const b = trace()
+			.start()
+			.plan()
+			.begin("M1")
+			.redo("M1", ["M1.1"])
+			.begin("M1", 2)
+			.finish("M1", 2)
+			.note("i1", "Use integer cents")
+			.repairPlanning("M2", "failed")
+			.delivered("i1", "prompt");
+		const panel = panelOf(b.begin("M2").finish("M2").end("completed", "done").events);
+		expect(row(panel, "u:i1")?.delivery).toEqual({ kind: "carried", words: "Delivered after the goal change" });
+		const plain = trace().start().plan().begin("M1").note("i1", "Use integer cents").repairPlanning("M2", "failed");
+		const later = panelOf(plain.delivered("i1", "prompt").finish("M1").end("completed", "done").events);
+		expect(row(later, "u:i1")?.delivery).toEqual({ kind: "carried", words: "Delivered after the goal change" });
 	});
 
 	it("with no redo or goal change before it: 'Delivered with the next prompt'", () => {

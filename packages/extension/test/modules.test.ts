@@ -1681,6 +1681,87 @@ describe("modules extension", () => {
 			expect(reduceTrace(events).attempts["M1.1"]?.protocolWarnings).toEqual(warnings);
 		});
 
+		it("records a module tool call pi refuses before it runs (arguments that fail the schema), without a code", async () => {
+			const { events, extension } = recorder();
+			ctx = await createFauxSession(extension.factory, [
+				call("plan_modules", PLAN),
+				call("start_module", { id: "M1" }),
+				call("finish_module", {
+					id: "M1",
+					status: "completed",
+					summary: "Read it.",
+					validation: [{ criterion: "Know the current greeting", met: "yes", evidence: "cat hello.txt printed hi" }],
+				}),
+				call("finish_module", { id: "M1", status: "done", summary: "Read it." }),
+				call("finish_module", {
+					id: "M1",
+					status: "completed",
+					summary: "Read it.",
+					validation: checked("Know the current greeting"),
+				}),
+				fauxAssistantMessage(fauxText("Done.")),
+			]);
+			await ctx.session.prompt("Change the greeting.");
+
+			const finishes = results(ctx.session, "finish_module");
+			expect(finishes.map((m) => m.isError)).toEqual([true, true, false]);
+			const refused = toolErrors(events);
+			expect(refused.map((e) => [e.tool, e.toolCallId, e.moduleId, e.attemptId, e.code])).toEqual([
+				["finish_module", finishes[0]?.toolCallId, "M1", "M1.1", undefined],
+				["finish_module", finishes[1]?.toolCallId, "M1", "M1.1", undefined],
+			]);
+			expect(refused.map((e) => e.message)).toEqual([textOf(finishes[0]), textOf(finishes[1])]);
+			expect(refused[0]?.message).toContain('Validation failed for tool "finish_module"');
+			expect(refused[0]).not.toHaveProperty("code");
+			// the refused calls left the attempt running: the corrected finish ends it
+			expect(reduceTrace(events).attempts["M1.1"]?.status).toBe("completed");
+		});
+
+		it("records a plan_modules call pi refuses during a module without the module's attempt", async () => {
+			const { events, extension } = recorder();
+			ctx = await createFauxSession(extension.factory, [
+				call("plan_modules", PLAN),
+				call("start_module", { id: "M1" }),
+				call("plan_modules", { rationale: "Again.", modules: "all of them" }),
+				fauxAssistantMessage(fauxText("Stopping.")),
+			]);
+			await ctx.session.prompt("Change the greeting.");
+
+			const refused = toolErrors(events);
+			expect(refused.map((e) => e.tool)).toEqual(["plan_modules"]);
+			expect(refused[0]?.message).toContain('Validation failed for tool "plan_modules"');
+			// a planning call belongs to no attempt, even while one runs
+			expect(refused[0]).not.toHaveProperty("attemptId");
+		});
+
+		it("a criterion reported twice is no evidence for the criterion left out", async () => {
+			const { events, extension } = recorder();
+			const greeting = checked("Know the current greeting")[0];
+			ctx = await createFauxSession(extension.factory, [
+				call("plan_modules", PLAN),
+				call("start_module", { id: "M1" }),
+				// M1 has two criteria (the overseer's edit, as in the test above)
+				() => {
+					extension.store.applyEdits([
+						{ moduleId: "M1", changes: { validation: ["Know the current greeting", "Know who reads it"] } },
+					]);
+					return call("finish_module", {
+						id: "M1",
+						status: "completed",
+						summary: "Read it.",
+						validation: [greeting, { ...greeting, evidence: "read greet.txt a second time" }],
+					});
+				},
+				fauxAssistantMessage(fauxText("Stopping.")),
+			]);
+			await ctx.session.prompt("Change the greeting.");
+
+			const finishes = results(ctx.session, "finish_module");
+			expect(finishes.map((m) => m.isError)).toEqual([true]);
+			expect(textOf(finishes[0])).toContain('Missing: "Know who reads it".');
+			expect(toolErrors(events).map((e) => e.code)).toEqual(["missing_evidence"]);
+		});
+
 		it("finishRejectLimit 0 accepts at once and records the warning", async () => {
 			const { events, extension } = recorder({ knobs: { finishRejectLimit: 0 } });
 			ctx = await createFauxSession(extension.factory, [

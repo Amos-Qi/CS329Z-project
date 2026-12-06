@@ -97,12 +97,13 @@ edited subtrees into atomic goals and rewires dependencies. Do not undo the user
 ${JSON.stringify({ edit, allowedNodeIds: [...allowed], tree: oldTree, modules: oldModules })}`);
 	signal?.throwIfAborted();
 	/**
-	 * The criteria of an edited goal that stays one module: its outputs, else the rebuilt leaf's criteria,
-	 * placeholders removed. With requireCriteria and nothing left, the repair fails (buildLivePlan has already
-	 * rejected such a leaf; this guards the contract).
+	 * The criteria of an edited goal that stays one module: the old module's (`kept`, while the edit left the
+	 * outputs as they were), else its outputs, else the rebuilt leaf's criteria, placeholders removed. With
+	 * requireCriteria and nothing left, the repair fails (buildLivePlan has already rejected such a leaf; this
+	 * guards the contract).
 	 */
-	function editedCriteria(goal: PlanGoalNode, module: PlannedModuleInput): string[] {
-		const criteria = realCriteria(goal.output, goal.goal) ?? realCriteria(module.validation, goal.goal);
+	function editedCriteria(goal: PlanGoalNode, module: PlannedModuleInput, kept: string[] | undefined): string[] {
+		const criteria = kept ?? realCriteria(goal.output, goal.goal) ?? realCriteria(module.validation, goal.goal);
 		if (criteria) return criteria;
 		if (options.requireCriteria)
 			throw new MissingCriteriaError(`Goal ${goal.id} needs an output or a done-when criterion.`);
@@ -213,10 +214,18 @@ ${JSON.stringify({ edit, allowedNodeIds: [...allowed], tree: oldTree, modules: o
 					.filter((id) => !previousIds.includes(id)),
 			),
 		];
-		// an edited goal that stays one module takes its real outputs as criteria (editedCriteria), so they also pass
-		// requireCriteria's leaf check for the rebuilt root: a draft whose title is the root's goal (buildLivePlan
-		// gives it to the root only), instead of asking the planner for criteria that would be replaced
-		const outputs = realCriteria(root.output, root.goal);
+		// a goal that was one module keeps its real criteria while the edit leaves its goal text and outputs as they
+		// were: a new description does not turn its checks into file names (finish_module asks evidence for each); a
+		// new goal text gets new checks
+		const oldModule = oldRoot.moduleId ? oldModules.find((module) => module.id === oldRoot.moduleId) : undefined;
+		const kept =
+			oldModule && root.goal === oldRoot.goal && JSON.stringify(root.output) === JSON.stringify(oldRoot.output)
+				? realCriteria(oldModule.validation, root.goal)
+				: undefined;
+		// an edited goal that stays one module takes those, else its real outputs, as criteria (editedCriteria), so
+		// they also pass requireCriteria's leaf check for the rebuilt root: a draft whose title is the root's goal
+		// (buildLivePlan gives it to the root only), instead of asking the planner for criteria that would be replaced
+		const criteria = kept ?? realCriteria(root.output, root.goal);
 		const rebuilt = await buildLivePlan(
 			root.goal,
 			async (context) =>
@@ -225,8 +234,8 @@ ${JSON.stringify({ edit, allowedNodeIds: [...allowed], tree: oldTree, modules: o
 					prompt: `Repair only the current subtree. Preserve existing useful work and honor these edited contracts.\n${JSON.stringify({ overallGoal: tree.goal, edit, updates: [...patches.values()], oldSubtree: oldRoot, revisedContract: root })}\n${context.prompt}`,
 				}),
 			{
-				modules: outputs && [
-					{ title: root.goal, purpose: root.goal, instructions: root.description || root.goal, validation: outputs },
+				modules: criteria && [
+					{ title: root.goal, purpose: root.goal, instructions: root.description || root.goal, validation: criteria },
 				],
 				signal,
 				maxDepth: options.maxDepth,
@@ -294,7 +303,7 @@ ${JSON.stringify({ edit, allowedNodeIds: [...allowed], tree: oldTree, modules: o
 							instructions: `${root.goal}\n\n${root.description}`,
 							inputs: root.input,
 							outputs: root.output,
-							validation: editedCriteria(root, module),
+							validation: editedCriteria(root, module, kept),
 						}
 					: {};
 			modules.set(id, {

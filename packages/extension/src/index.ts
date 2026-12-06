@@ -351,11 +351,14 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 		return error;
 	}
 
-	/** Records a module tool's rejected call: module tools are not recorded as actions, so this is its only trace. */
+	/**
+	 * Records a module tool's rejected call: module tools are not recorded as actions, so this is its only trace.
+	 * No code: pi refused the call before the tool ran (its arguments failed the tool's schema).
+	 */
 	function toolError(
 		tool: ModuleTool,
 		toolCallId: string,
-		code: ModuleToolErrorCode,
+		code: ModuleToolErrorCode | undefined,
 		message: string,
 		where: { moduleId?: string; attemptId?: string } = {},
 	) {
@@ -365,7 +368,7 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			toolCallId,
 			...(where.moduleId !== undefined && { moduleId: where.moduleId }),
 			...(where.attemptId !== undefined && { attemptId: where.attemptId }),
-			code,
+			...(code !== undefined && { code }),
 			message: clip(message, 500),
 		});
 	}
@@ -794,7 +797,38 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			return terminate ? { block: true, reason, terminate } : { block: true, reason };
 		}
 
+		/**
+		 * Module tool calls pi has started whose tool_call hook has not run yet, with their arguments. pi refuses a
+		 * call whose arguments fail the tool's schema (or that a response cut off at the token limit holds) before any
+		 * hook, so neither execute nor the hook records it: tool_execution_end does (module_tool_error, no code).
+		 * A call the hook saw is execute's to record (a halted one, or one aborted before it ran, is no rejection).
+		 */
+		const unchecked = new Map<string, Record<string, unknown>>();
+		pi.on("tool_execution_start", (event) => {
+			if (MODULE_TOOLS.has(event.toolName) && !event.parentToolCallId)
+				unchecked.set(event.toolCallId, (event.args ?? {}) as Record<string, unknown>);
+		});
+		pi.on("tool_execution_end", (event) => {
+			const args = unchecked.get(event.toolCallId);
+			if (!args) return;
+			unchecked.delete(event.toolCallId);
+			if (!event.isError) return;
+			const content = (event.result as { content?: unknown } | undefined)?.content;
+			toolError(
+				event.toolName as ModuleTool,
+				event.toolCallId,
+				undefined,
+				(Array.isArray(content) ? contentText(content) : "") || `pi refused the ${event.toolName} call`,
+				{
+					...(typeof args.id === "string" && { moduleId: args.id }),
+					// as execute records them: plan_modules is the plan's (no attempt), the others the active attempt's
+					...(event.toolName !== "plan_modules" && store.activeAttemptId && { attemptId: store.activeAttemptId }),
+				},
+			);
+		});
+
 		pi.on("tool_call", (event) => {
+			unchecked.delete(event.toolCallId);
 			const recorded = !MODULE_TOOLS.has(event.toolName) && !event.parentToolCallId;
 			if (halted)
 				return recorded
