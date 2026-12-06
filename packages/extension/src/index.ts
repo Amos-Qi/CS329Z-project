@@ -14,6 +14,8 @@ import {
 	type BoundaryKind,
 	DEFAULT_KNOBS,
 	type GoalEdit,
+	goalRepairInvalidation,
+	goalRepairRationale,
 	isTestCommand,
 	type ModelUsage,
 	type ModuleVersion,
@@ -704,13 +706,8 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 				signal?.throwIfAborted();
 				const touched = new Set(revised.affected);
 				if (store.activeAttempt) touched.add(store.activeAttempt.moduleId);
-				const plan = store.plan(
-					revised.modules,
-					`Goal ${edit.nodeId} contract revised; related workflow adapted`,
-					"user",
-					revised.tree,
-				);
-				store.invalidateModules(touched, `Goal ${edit.nodeId} changed; recompute affected results`);
+				const plan = store.plan(revised.modules, goalRepairRationale(edit.nodeId), "user", revised.tree);
+				store.invalidateModules(touched, goalRepairInvalidation(edit.nodeId));
 				userRequest = revised.tree.goal;
 				return { plan, affected: [...touched] };
 			});

@@ -3,7 +3,8 @@
  *
  *   GET  /api/info                configured model, and whether an API key is set
  *   GET  /api/tasks               task list
- *   GET  /api/runs                live and recorded runs
+ *   GET  /api/runs                live and recorded runs, including Harbor trials (harbor.<job>.<trial>)
+ *   GET  /api/runs/:id            one RunSummary (title and benchmark for a Harbor trial); 404 for an unknown run
  *   POST /api/runs                StartRunRequest { taskId, variant?, agent?, pauseAfterPlan? } → start a live run
  *   GET  /api/runs/:id/trace      full trace (for replay); 404 for an unknown run
  *   POST /api/study/log           StudyEntry → one line in <studyDir>/<pid>.jsonl (study-log.ts)
