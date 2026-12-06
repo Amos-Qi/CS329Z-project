@@ -4,8 +4,21 @@
  * so the modular view and the log view can differ in organization but never in what they know.
  */
 
-import type { Action, Attempt, BoundaryKind, FileChange, ModuleId, ModuleVersion } from "./model.ts";
-import { normalizePath, type RunState, UNASSIGNED } from "./reduce.ts";
+import { matchCriteria } from "./criteria.ts";
+import { INCOMPLETE_PLAN_ERROR } from "./events.ts";
+import type {
+	Action,
+	Attempt,
+	AttemptCloseCause,
+	BoundaryKind,
+	FileChange,
+	Intervention,
+	ModuleId,
+	ModuleVersion,
+	NoteDeliveryVia,
+	NoteDropReason,
+} from "./model.ts";
+import { type GoalRepair, normalizePath, type PlanningRun, type RunState, UNASSIGNED } from "./reduce.ts";
 import { writesFiles } from "./shell.ts";
 
 /** Status shapes of docs/design.md §6 ("waiting" is a marker on the line, not a station status). */
@@ -17,6 +30,53 @@ export const STUCK_AFTER = 10;
 const EDIT_TOOLS = new Set(["edit", "write"]);
 
 export const isLive = (state: RunState): boolean => state.status === "running" || state.status === "paused";
+
+/** The run ended because the agent ended its turn with planned modules unfinished (status "error", PR17-4). */
+export const isIncompletePlan = (state: RunState): boolean =>
+	state.status === "error" &&
+	(state.endReason === "incomplete_plan" || (!state.endReason && !!state.error?.startsWith(INCOMPLETE_PLAN_ERROR)));
+
+/** The module gate refused this call; it never ran. */
+export const isBlocked = (action: Action): boolean => !!action.blocked;
+
+/**
+ * The agent left this attempt open: it ended its turn without finish_module. New traces close it as
+ * abandoned with cause "unfinished"; in older ones it is still running when the run completed or ended as an
+ * incomplete plan (a Stop, a shutdown or an error is not the agent leaving it open).
+ */
+export function neverFinished(state: RunState, attempt: Attempt): boolean {
+	if (attempt.status === "abandoned") return attempt.closedBy === "unfinished";
+	if (attempt.status !== "running" || isLive(state) || stoppedByYou(state)) return false;
+	return state.status === "completed" || isIncompletePlan(state);
+}
+
+const END_CAUSES = new Set<AttemptCloseCause>(["stop", "shutdown", "error", "unfinished"]);
+
+/**
+ * The attempt the run ended in: closed at the run's end (new traces) or still running (older ones). A goal
+ * repair's close and attempts a redo replaced do not count. Undefined while the run is live.
+ */
+export function endedInAttempt(state: RunState): Attempt | undefined {
+	if (isLive(state)) return undefined;
+	return state.attemptOrder
+		.flatMap((id) => state.attempts[id] ?? [])
+		.findLast(
+			(a) => a.status === "running" || (a.status === "abandoned" && !!a.closedBy && END_CAUSES.has(a.closedBy)),
+		);
+}
+
+/** The goal repair in progress (an edit_goal intervention without goal_repair_ended), while the run is live. */
+export function openGoalRepair(state: RunState): GoalRepair | undefined {
+	if (!isLive(state)) return undefined;
+	const last = state.goalRepairs.at(-1);
+	return last && !last.outcome && !last.legacy ? last : undefined;
+}
+
+/** The planner run in progress (the latest one still running), while the run is live. */
+export function activePlanning(state: RunState): PlanningRun | undefined {
+	if (!isLive(state)) return undefined;
+	return state.planning.findLast((p) => p.status === "running");
+}
 
 /** Modules on the current plan, in plan order (dropped modules are left out). */
 export function planModules(state: RunState): ModuleId[] {
@@ -108,16 +168,19 @@ export function attemptEvidence(state: RunState, attempt: Attempt): AttemptEvide
 	};
 }
 
+/**
+ * A module's status shape. An attempt that never reached finish_module is "unverified" when the agent left it
+ * open (neverFinished), else "stopped" (Stop, shutdown, a run error: the agent never claimed it failed).
+ */
 export function displayStatus(state: RunState, moduleId: ModuleId): DisplayStatus {
 	const attempt = currentAttempt(state, moduleId);
 	if (!attempt) return attemptsOf(state, moduleId).length ? "replaced" : "pending";
 	switch (attempt.status) {
 		case "running":
 			if (isLive(state)) return "working";
-			if (state.status === "aborted" || stoppedByYou(state)) return "stopped";
-			if (state.status === "error") return "failed";
-			// the run completed while the module was still open: the agent never called finish_module
-			return "unverified";
+			return neverFinished(state, attempt) ? "unverified" : "stopped";
+		case "abandoned":
+			return neverFinished(state, attempt) ? "unverified" : "stopped";
 		case "completed":
 			return attemptEvidence(state, attempt).verified ? "verified" : "unverified";
 		case "failed":
@@ -131,7 +194,8 @@ export const stoppedByYou = (state: RunState): boolean => state.interventions.so
 
 /**
  * Per-criterion result for the module card: what the agent claims, and whether tests back it.
- * `unreported`: the attempt ended but the agent reported no result for this criterion.
+ * `unreported`: the attempt ended but the agent reported no result for this criterion. An attempt closed
+ * without finish_module never reported: its criteria stay `pending`.
  */
 export type CriterionStatus = "pending" | "verified" | "agent" | "failed" | "unreported";
 
@@ -148,18 +212,16 @@ export function attemptCriteria(
 	const module = state.modules[moduleId];
 	if (!module) return [];
 	const version = (attempt && module.versions.find((v) => v.version === attempt.moduleVersion)) ?? module.latest;
-	const key = (s: string) => s.trim().toLowerCase();
 	const texts = version.validation;
-	const results = attempt?.validation ?? [];
-	const ended = !!attempt && attempt.status !== "running" && state.attemptSeq[attempt.attemptId]?.end !== undefined;
+	const ended =
+		!!attempt &&
+		attempt.status !== "running" &&
+		attempt.status !== "abandoned" &&
+		state.attemptSeq[attempt.attemptId]?.end !== undefined;
+	const matched = matchCriteria(texts, attempt?.validation ?? []);
 	return texts.map((text, i) => {
 		if (!attempt || !ended) return { text, status: "pending" };
-		// the agent's result for this criterion: same text, else the same position when it reported one per
-		// criterion and that result does not name another criterion
-		const atIndex = results.length === texts.length ? results[i] : undefined;
-		const result =
-			results.find((r) => key(r.criterion) === key(text)) ??
-			(atIndex && !texts.some((other) => key(other) === key(atIndex.criterion)) ? atIndex : undefined);
+		const result = matched[i];
 		if (attempt.status === "failed" || result?.met === false) return { text, status: "failed" };
 		if (!result || result.met === null) return { text, status: "unreported" };
 		return { text, status: attemptEvidence(state, attempt).verified ? "verified" : "agent" };
@@ -189,7 +251,7 @@ export function computeFlags(state: RunState): Flag[] {
 		if (!attempt) continue;
 		const ev = attemptEvidence(state, attempt);
 		const base = { moduleId, attemptId: attempt.attemptId };
-		const unfinished = attempt.status === "running" && state.status === "completed" && !stoppedByYou(state);
+		const unfinished = neverFinished(state, attempt);
 		if ((attempt.status === "completed" && !ev.verified) || unfinished) {
 			flags.push({
 				...base,
@@ -391,26 +453,48 @@ export function decision(state: RunState): Decision | undefined {
 /**
  * The action the Now bar shows: the latest one still running; else, while the run is live, the latest
  * one of the active attempt (none before it takes one), or with no attempt active an unassigned one
- * since the last boundary (attempt start or end, plan, redo). Never one of an earlier module or attempt.
+ * since the last boundary (attempt start or end, plan, redo). Never one of an earlier module or attempt,
+ * and never a call the gate refused (it is not what the agent is doing).
  */
 export function currentAction(state: RunState): Action | undefined {
 	for (let i = state.actionOrder.length - 1; i >= 0; i--) {
 		const action = state.actions[state.actionOrder[i] as string];
-		if (!action || action.endedAt !== undefined) continue;
+		if (!action || action.endedAt !== undefined || isBlocked(action)) continue;
 		if (action.attemptId && state.attempts[action.attemptId]?.status === "invalidated") continue;
 		return action;
 	}
 	if (!isLive(state)) return undefined;
-	if (state.activeAttemptId) return actionsOf(state, state.activeAttemptId).at(-1);
+	if (state.activeAttemptId)
+		return actionsOf(state, state.activeAttemptId)
+			.filter((a) => !isBlocked(a))
+			.at(-1);
 	const since = state.boundarySeq ?? -1;
 	return actionsOf(state, null)
-		.filter((a) => (state.actionSeq[a.actionId] ?? -1) > since)
+		.filter((a) => !isBlocked(a) && (state.actionSeq[a.actionId] ?? -1) > since)
 		.at(-1);
 }
 
+/** Where a note or correction stands. `reason` "unknown": a finished older trace that recorded no drop. */
+export interface NoteDeliveryState {
+	status: "queued" | "delivered" | "dropped";
+	via?: NoteDeliveryVia;
+	reason?: NoteDropReason | "unknown";
+}
+
+/**
+ * Notes and corrections only (undefined for other interventions). One with no outcome counts as queued only
+ * while the run is live: older traces have no intervention_dropped, so once they ended it was not delivered.
+ */
+export function noteDelivery(state: RunState, i: Intervention): NoteDeliveryState | undefined {
+	if (i.kind !== "note" && i.kind !== "correct") return undefined;
+	if (i.deliveredAt !== undefined) return { status: "delivered", via: i.deliveredVia ?? "steer" };
+	if (i.droppedAt !== undefined) return { status: "dropped", reason: i.dropReason ?? "unknown" };
+	return isLive(state) ? { status: "queued" } : { status: "dropped", reason: "unknown" };
+}
+
 /** Notes and corrections sent while live that have not reached the agent yet. */
-export function queuedNotes(state: RunState) {
-	return state.interventions.filter((i) => (i.kind === "note" || i.kind === "correct") && i.deliveredAt === undefined);
+export function queuedNotes(state: RunState): Intervention[] {
+	return state.interventions.filter((i) => noteDelivery(state, i)?.status === "queued");
 }
 
 // ---- file changes ---------------------------------------------------------------------------
