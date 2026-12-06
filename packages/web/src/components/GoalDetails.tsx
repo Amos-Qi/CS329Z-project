@@ -1,6 +1,6 @@
 import type { GoalEdit, PlanGoalNode } from "@vcm/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { goalTrail } from "../model/goal-navigation.ts";
+import { goalChangeCost, goalTrail } from "../model/goal-navigation.ts";
 import type { PanelProps } from "../state/ui.ts";
 import { Icon } from "../ui/icons.tsx";
 
@@ -39,6 +39,8 @@ export function GoalDetails({
 	}, [requested, edit, overview, panel.busy]);
 	if (!overview) return null;
 	const canEdit = panel.live && !panel.busy;
+	// the tree's root is the user's request, whatever its id (as goalChangeCost decides it)
+	const editsRoot = edit?.nodeId === overview.tree.id;
 	const beginEdit = (node: PlanGoalNode) => {
 		setRequested(false);
 		const initial: GoalEdit = {
@@ -105,6 +107,8 @@ export function GoalDetails({
 				<GoalEditor
 					key={edit.nodeId}
 					edit={edit}
+					root={editsRoot}
+					cost={goalChangeCost(panel, edit.nodeId)}
 					disabled={!canEdit}
 					stale={edit.planVersion !== overview.version}
 					requested={requested}
@@ -114,11 +118,17 @@ export function GoalDetails({
 					}}
 					onClose={() => setEdit(null)}
 					onSave={() => {
+						const opened = original.current ?? edit;
+						const goal = edit.goal.trim();
+						const lines = (values: string[]) => values.map((line) => line.trim()).filter(Boolean);
 						const next = {
 							...edit,
-							goal: edit.goal.trim(),
-							input: edit.input.map((line) => line.trim()).filter(Boolean),
-							output: edit.output.map((line) => line.trim()).filter(Boolean),
+							// only the ends are trimmed (a prompt keeps its paragraphs); a goal that differs from the one
+							// you opened only there goes back as it was, so it does not count as a change
+							goal: goal === opened.goal.trim() ? opened.goal : goal,
+							// the root's inputs and expected outputs are not editable: its original arrays go back
+							input: editsRoot ? opened.input : lines(edit.input),
+							output: editsRoot ? opened.output : lines(edit.output),
 						};
 						const current = goalTrail(overview.tree, next.nodeId)?.at(-1);
 						if (
@@ -201,8 +211,24 @@ export function GoalFolders({ panel, ui, node }: PanelProps & { node: PlanGoalNo
 	);
 }
 
+/**
+ * Rows for the Goal field before it is laid out: one per line, a long line counted as it wraps (about 64
+ * characters a row), 1 to 8. Once laid out, the field grows to what its width really needs (still at most 8).
+ */
+function goalRows(goal: string): number {
+	const rows = goal.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 64)), 0);
+	return Math.min(8, Math.max(1, rows));
+}
+
+/**
+ * The goal's contract as a form. The Goal is a textarea, so a real prompt keeps its paragraphs (Enter is a
+ * new line; Ctrl/Cmd+Enter saves). The root is the request itself: its inputs and expected outputs are not
+ * editable (the contract above shows them) and go back unchanged.
+ */
 export function GoalEditor({
 	edit,
+	root,
+	cost,
 	disabled,
 	stale,
 	requested,
@@ -211,6 +237,10 @@ export function GoalEditor({
 	onClose,
 }: {
 	edit: GoalEdit;
+	/** The goal is the plan's root, the user's request: its inputs and expected outputs are not editable. */
+	root: boolean;
+	/** What saving re-plans and re-runs, in a sentence or two (goalChangeCost). */
+	cost: string;
 	disabled: boolean;
 	stale: boolean;
 	requested: boolean;
@@ -218,10 +248,17 @@ export function GoalEditor({
 	onSave(): void;
 	onClose(): void;
 }) {
-	const input = useRef<HTMLInputElement>(null);
+	const title = useRef<HTMLTextAreaElement>(null);
 	useLayoutEffect(() => {
-		input.current?.focus();
+		title.current?.focus();
 	}, []);
+	useLayoutEffect(() => {
+		const field = title.current;
+		if (!field) return;
+		field.rows = goalRows(edit.goal);
+		while (field.rows < 8 && field.scrollHeight > field.clientHeight) field.rows++;
+	}, [edit.goal]);
+	const blocked = disabled || stale || !edit.goal.trim();
 	return (
 		<form
 			className="ov-goal-editor ed"
@@ -235,6 +272,10 @@ export function GoalEditor({
 				if (event.key === "Escape") {
 					event.stopPropagation();
 					onClose();
+				} else if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
+					event.preventDefault();
+					// a held key repeats: only its first press saves (the run turns busy a moment later)
+					if (!blocked && !event.repeat) onSave();
 				}
 			}}
 		>
@@ -246,12 +287,14 @@ export function GoalEditor({
 				<label className="lab" htmlFor="goalTitle">
 					Goal
 				</label>
-				<input
+				<textarea
 					className="field"
 					id="goalTitle"
-					ref={input}
+					ref={title}
+					rows={goalRows(edit.goal)}
 					value={edit.goal}
 					disabled={disabled}
+					aria-describedby="goalCost"
 					onChange={(event) => onChange({ ...edit, goal: event.target.value })}
 				/>
 			</div>
@@ -268,35 +311,41 @@ export function GoalEditor({
 					onChange={(event) => onChange({ ...edit, description: event.target.value })}
 				/>
 			</div>
-			<div>
-				<label className="lab" htmlFor="goalInput">
-					Inputs (one per line)
-				</label>
-				<textarea
-					className="field"
-					id="goalInput"
-					rows={2}
-					value={edit.input.join("\n")}
-					disabled={disabled}
-					onChange={(event) => onChange({ ...edit, input: event.target.value.split("\n") })}
-				/>
-			</div>
-			<div>
-				<label className="lab" htmlFor="goalOutput">
-					Expected outputs (one per line)
-				</label>
-				<textarea
-					className="field"
-					id="goalOutput"
-					rows={2}
-					value={edit.output.join("\n")}
-					disabled={disabled}
-					onChange={(event) => onChange({ ...edit, output: event.target.value.split("\n") })}
-				/>
-			</div>
-			<div className="when">
+			{root ? (
+				<p className="goal-status">The request's inputs and expected outputs stay as they are.</p>
+			) : (
+				<>
+					<div>
+						<label className="lab" htmlFor="goalInput">
+							Inputs (one per line)
+						</label>
+						<textarea
+							className="field"
+							id="goalInput"
+							rows={2}
+							value={edit.input.join("\n")}
+							disabled={disabled}
+							onChange={(event) => onChange({ ...edit, input: event.target.value.split("\n") })}
+						/>
+					</div>
+					<div>
+						<label className="lab" htmlFor="goalOutput">
+							Expected outputs (one per line)
+						</label>
+						<textarea
+							className="field"
+							id="goalOutput"
+							rows={2}
+							value={edit.output.join("\n")}
+							disabled={disabled}
+							onChange={(event) => onChange({ ...edit, output: event.target.value.split("\n") })}
+						/>
+					</div>
+				</>
+			)}
+			<div className="when" id="goalCost">
 				<Icon name="clock" size={14} />
-				Related goals and dependencies are reviewed, unaffected work is kept, and the run pauses for review.
+				<span>{`${cost} Ctrl+Enter saves.`}</span>
 			</div>
 			{stale ? (
 				<p className="goal-alert" role="alert">
@@ -312,7 +361,7 @@ export function GoalEditor({
 				<button type="button" className="btn" onClick={onClose}>
 					{requested ? "Close" : "Cancel"}
 				</button>
-				<button type="submit" className="btn primary" disabled={disabled || stale || !edit.goal.trim()}>
+				<button type="submit" className="btn primary" disabled={blocked} aria-keyshortcuts="Control+Enter Meta+Enter">
 					Save goal and repair related work
 				</button>
 			</div>

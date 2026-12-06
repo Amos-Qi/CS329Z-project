@@ -523,6 +523,17 @@ describe("buildPanel: a live run", () => {
 		expect(defaultRow(panel, "change", "M2")).toBe("plan:1");
 	});
 
+	it("a note still undelivered when the run ended is no longer queued", () => {
+		const b = trace().start().plan(["M1"]);
+		b.begin("M1").edit("shop/a.py");
+		const note = b.intervene("note", { note: "Keep it small" });
+		expect(panelOf(b.events, { control: LIVE }).now.queued.map((q) => q.interventionId)).toEqual([note]);
+		b.end("completed");
+		const panel = panelOf(b.events);
+		expect(panel.now.queued).toEqual([]);
+		expect(panel.summary?.interventions.find((i) => i.id === note)?.undelivered).toBe(true);
+	});
+
 	it("replaying: the same trace with every control hidden", () => {
 		const { events } = working();
 		const panel = panelOf(events, { control: LIVE, replaying: true });
@@ -941,10 +952,29 @@ describe("buildPanel: review fixes", () => {
 		b.begin("M1").edit("a.py");
 		raw(b, { type: "attempt_ended", attemptId: "M1.1", status: "failed" });
 		b.begin("M2").edit("b.py").test(1).finish("M2").begin("M3").edit("c.py").end("error", "Model call failed");
-		const now = panelOf(b.events).now;
+		const panel = panelOf(b.events);
+		const now = panel.now;
 		expect(now.kind).toBe("error");
 		expect(now.module?.id).toBe("M3");
 		expect(now.stoppedWhere).toBe("in");
+		// the agent never said M3 failed: the run error stopped it (M1 is the one that failed)
+		expect([panel.byId.M1!.status, panel.byId.M3!.status]).toEqual(["failed", "stopped"]);
+	});
+
+	it("the incomplete-plan error leaves the open module unverified and flagged, not failed", () => {
+		const b = trace().start().plan(["M1", "M2"]);
+		b.begin("M1").edit("a.py");
+		b.end(
+			"error",
+			"The agent stopped before completing the plan. Next unfinished module: M1. Planned modules must be started and finished through the module tools.",
+		);
+		const panel = panelOf(b.events);
+		expect(panel.byId.M1!.status).toBe("unverified");
+		expect(panel.flags.map((f) => f.text)).toEqual(["M1 was never finished (no finish_module)"]);
+		expect(panel.summary?.modules.map((m) => [m.id, m.outcome])).toEqual([
+			["M1", "unfinished"],
+			["M2", "pending"],
+		]);
 	});
 
 	it("a failed read is never folded", () => {

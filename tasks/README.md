@@ -11,7 +11,26 @@ hidden_tests/    behavioral tests the agent never sees; used by grade.py
 `task.yaml` fields: `id`, `title`, `split` (`dev` | `pilot` | `eval`), `source`, `prompt` (human-written
 requirements), `test_command` (`python -m pytest -q`, or e.g. `npm test` for a JavaScript task; the agent is
 told to run the tests with it), `hidden_tests` (optional), `setup` (optional shell commands run in the
-workspace), `notes` (task source and selection criteria), and `variants` (seeded failures).
+workspace), `notes` (task source and selection criteria), `snapshot_exclude` (optional, below), and `variants`
+(seeded failures).
+
+Workspace snapshots (`runs/<id>/snapshots.git`, `packages/server/src/checkpointer.ts`) hold every file in the
+workspace, including files the repository's `.gitignore` hides, so the panel diffs and a redo restores
+everything the agent wrote. Only `SNAPSHOT_EXCLUDES` is left out: dependency installs and virtualenvs
+(`.venv/`, `venv/`, `node_modules/`, `.tox/`, `.nox/`, `.eggs/`, `*.egg-info/`), caches (`__pycache__/`, `*.pyc`,
+`.pytest_cache/`, `.mypy_cache/`, `.ruff_cache/`, `.hypothesis/`, `.cache/`), coverage output and OS noise
+(`.coverage`, `.coverage.*`, `htmlcov/`, `.DS_Store`) and local secrets (`.env`, `.env.*`, but not
+`.env.example` or `.env.sample`). Excluded paths are never diffed and a redo leaves them as they are.
+`snapshot_exclude` adds patterns for one task, in gitignore syntax: a list, or a single pattern. Use it for bulk
+folders the agent or the setup commands create (datasets, build caches). A snapshot that adds more than 2,000 new
+files prints a warning naming the folder. Do not exclude build output the tests depend on: a redo would then keep
+stale files from the discarded work.
+
+```yaml
+snapshot_exclude:
+  - data/raw/
+  - "*.parquet"
+```
 
 Seeded-failure variant kinds (docs/design.md §8):
 

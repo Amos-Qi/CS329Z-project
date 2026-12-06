@@ -2,54 +2,13 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type FauxResponseStep, fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/compat";
-import { createFauxSession, type FauxSessionOptions } from "@vcm/extension/testing";
-import { computeFlags, displayStatus, queuedNotes, reduceTrace, type TraceEvent } from "@vcm/protocol";
+import { type FauxResponseStep, fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/compat";
+import { computeFlags, displayStatus, queuedNotes, reduceTrace } from "@vcm/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEMO_TASK, demoSessionFactory } from "../src/demo-agent.ts";
 import { Run } from "../src/run.ts";
-import type { SessionFactory } from "../src/session.ts";
 import { loadTask } from "../src/tasks.ts";
-
-function toolCall(name: string, args: object) {
-	return fauxToolCall(name, args as Parameters<typeof fauxToolCall>[1]);
-}
-
-function call(name: string, args: object) {
-	return fauxAssistantMessage(toolCall(name, args), { stopReason: "toolUse" });
-}
-
-const PLAN = {
-	rationale: "Two steps.",
-	modules: [
-		{ title: "Draft", purpose: "Write a draft", instructions: "Write a.txt with v1", validation: ["a.txt exists"] },
-		{ title: "Finish", purpose: "Write b.txt", instructions: "Write b.txt", dependsOn: ["Draft"] },
-	],
-};
-
-function fauxFactory(
-	responses: FauxResponseStep[],
-	cleanups: (() => void)[],
-	planning: Pick<FauxSessionOptions, "planDecisions" | "goalReviews"> = {},
-): SessionFactory {
-	return async ({ workspace, agentDir, sessionDir, extension }) => {
-		const faux = await createFauxSession(extension, responses, { cwd: workspace, agentDir, sessionDir, ...planning });
-		cleanups.push(faux.cleanup);
-		return { session: faux.session, model: "faux/faux-1" };
-	};
-}
-
-function waitFor(events: TraceEvent[], run: Run, predicate: (e: TraceEvent) => boolean): Promise<void> {
-	return new Promise((resolve) => {
-		if (events.some(predicate)) return resolve();
-		const off = run.trace.subscribe((e) => {
-			if (predicate(e)) {
-				off();
-				resolve();
-			}
-		});
-	});
-}
+import { call, fauxFactory, makeTask, PLAN, toolCall, waitFor } from "./helpers.ts";
 
 describe("Run", () => {
 	const cleanups: (() => void)[] = [];
@@ -57,21 +16,8 @@ describe("Run", () => {
 		while (cleanups.length) cleanups.pop()?.();
 	});
 
-	function makeTask(): string {
-		const root = mkdtempSync(join(tmpdir(), "vcm-run-"));
-		cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-		const taskDir = join(root, "tasks", "toy");
-		mkdirSync(join(taskDir, "repo"), { recursive: true });
-		writeFileSync(join(taskDir, "repo", "README.md"), "toy\n");
-		writeFileSync(
-			join(taskDir, "task.yaml"),
-			"id: toy\ntitle: Toy\nsplit: dev\nsource:\n  path: repo\nprompt: Write the files.\ntest_command: 'true'\n",
-		);
-		return root;
-	}
-
 	it("continues after plan review with tracked modules and blocks shell work before start_module", async () => {
-		const root = makeTask();
+		const root = makeTask(cleanups);
 		const run = await Run.create({
 			runId: "tracked-continue",
 			runDir: join(root, "runs", "tracked-continue"),
@@ -109,7 +55,7 @@ describe("Run", () => {
 	it.each(["unstarted", "active", "failed"])(
 		"does not report an %s plan as completed when the model stops",
 		async (mode) => {
-			const root = makeTask();
+			const root = makeTask(cleanups);
 			const steps: FauxResponseStep[] = [call("plan_modules", PLAN)];
 			if (mode !== "unstarted") steps.push(call("start_module", { id: "M1" }));
 			if (mode === "failed")
@@ -131,7 +77,7 @@ describe("Run", () => {
 	);
 
 	it("repairs a goal at the review pause, retains files and pauses before the revised workflow starts", async () => {
-		const root = makeTask();
+		const root = makeTask(cleanups);
 		const spec = (goal: string) => ({ goal, description: goal, input: [], output: [goal] });
 		const run = await Run.create({
 			runId: "goal-repair",
@@ -194,7 +140,7 @@ describe("Run", () => {
 	});
 
 	it("keeps the old plan and returns to review when a goal repair fails", async () => {
-		const root = makeTask();
+		const root = makeTask(cleanups);
 		const run = await Run.create({
 			runId: "goal-failure",
 			runDir: join(root, "runs", "goal-failure"),
@@ -231,7 +177,7 @@ describe("Run", () => {
 	});
 
 	it("stops an in-flight goal repair without committing a partial plan", async () => {
-		const root = makeTask();
+		const root = makeTask(cleanups);
 		let entered!: () => void;
 		const reviewing = new Promise<void>((resolve) => {
 			entered = resolve;
@@ -274,7 +220,7 @@ describe("Run", () => {
 	});
 
 	it("revises a finished module: rewinds conversation and workspace, then re-runs with the edit", async () => {
-		const root = makeTask();
+		const root = makeTask(cleanups);
 		let contextAfterRewind = "";
 		const responses: FauxResponseStep[] = [
 			call("plan_modules", PLAN),
@@ -354,8 +300,55 @@ describe("Run", () => {
 		expect(state.audit?.unassignedActions).toBe(0);
 	});
 
+	it("a task .gitignore does not hide the agent's files", async () => {
+		const root = makeTask(cleanups, { ".gitignore": "out/\n" });
+		const report = {
+			rationale: "One step.",
+			modules: [{ title: "Report", purpose: "Write a report", instructions: "Write out/r.txt" }],
+		};
+		const factory = fauxFactory(
+			[
+				call("plan_modules", report),
+				call("start_module", { id: "M1" }),
+				call("bash", { command: "mkdir -p out && echo x > out/r.txt" }),
+				call("finish_module", { id: "M1", status: "completed", summary: "Wrote the report." }),
+				fauxAssistantMessage(fauxText("Done.")),
+				// the redo: M1 again, without the report
+				call("start_module", { id: "M1" }),
+				call("finish_module", { id: "M1", status: "completed", summary: "Nothing to write." }),
+				fauxAssistantMessage(fauxText("Done.")),
+			],
+			cleanups,
+		);
+		const run = await Run.create({
+			runId: "gitignored",
+			runDir: join(root, "runs", "gitignored"),
+			task: loadTask(join(root, "tasks", "toy")),
+			createSession: factory,
+		});
+		run.start();
+		await waitFor(run.trace.events, run, (e) => e.type === "run_ended");
+		await run.settled();
+		const report1 = join(run.workspace, "out", "r.txt");
+		expect(existsSync(report1)).toBe(true);
+		let state = reduceTrace(run.trace.events);
+		expect(state.attempts["M1.1"]?.fileChanges?.map((c) => c.path)).toContain("out/r.txt");
+		expect(computeFlags(state).map((f) => f.id)).toContain("command_change:M1.1:out/r.txt");
+
+		await run.revise("M1.1", [{ moduleId: "M1", changes: { instructions: "Write nothing" } }], "No report needed");
+		await waitFor(run.trace.events, run, (e) => e.type === "run_ended" && e.seq > state.lastSeq);
+		await run.settled();
+		state = reduceTrace(run.trace.events);
+		expect(state.attemptOrder).toEqual(["M1.1", "M1.2"]);
+		expect(existsSync(report1)).toBe(false); // restored away although .gitignore hides out/
+		expect(readFileSync(join(run.workspace, ".gitignore"), "utf8")).toBe("out/\n");
+		// fauxFactory keeps the session it created
+		expect(factory.sessions).toHaveLength(1);
+		expect(JSON.stringify(factory.sessions[0]?.session.messages)).toContain("No report needed");
+	});
+
 	it("records a stop as an aborted run", async () => {
-		const root = makeTask();
+		const root = makeTask(cleanups);
 		const run = await Run.create({
 			runId: "stop-run",
 			runDir: join(root, "runs", "stop-run"),
@@ -376,7 +369,7 @@ describe("Run", () => {
 	// stop() aborts the session itself, so this guards the server path; the extension's own handling of
 	// a stopped batch (for hosts that do not abort) is tested in packages/extension/test/modules.test.ts
 	it("does not run the other tool calls of a batch stopped at a boundary", async () => {
-		const root = makeTask();
+		const root = makeTask(cleanups);
 		const run = await Run.create({
 			runId: "stop-batch",
 			runDir: join(root, "runs", "stop-batch"),
@@ -409,16 +402,8 @@ describe("Run interventions", () => {
 	});
 
 	function toyTask(): { root: string; task: ReturnType<typeof loadTask> } {
-		const root = mkdtempSync(join(tmpdir(), "vcm-run-"));
-		cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-		const taskDir = join(root, "tasks", "toy");
-		mkdirSync(join(taskDir, "repo"), { recursive: true });
-		writeFileSync(join(taskDir, "repo", "README.md"), "toy\n");
-		writeFileSync(
-			join(taskDir, "task.yaml"),
-			"id: toy\ntitle: Toy\nsplit: dev\nsource:\n  path: repo\nprompt: Write the files.\ntest_command: 'true'\n",
-		);
-		return { root, task: loadTask(taskDir) };
+		const root = makeTask(cleanups);
+		return { root, task: loadTask(join(root, "tasks", "toy")) };
 	}
 
 	it("delivers a note with steer and records when it reached the agent", async () => {

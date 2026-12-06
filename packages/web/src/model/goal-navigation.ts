@@ -1,4 +1,5 @@
-import type { PlanGoalNode } from "@vcm/protocol";
+import type { ModuleId, PlanGoalNode } from "@vcm/protocol";
+import { joinAnd } from "./format.ts";
 import { type ModView, type OverviewRow, type Panel, rollUpStatus, STATUS_LABEL } from "./panel.ts";
 
 export function goalTrail(root: PlanGoalNode, id: string): PlanGoalNode[] | undefined {
@@ -12,6 +13,57 @@ export function goalTrail(root: PlanGoalNode, id: string): PlanGoalNode[] | unde
 
 export function goalLeaves(node: PlanGoalNode): string[] {
 	return node.moduleId ? [node.moduleId] : node.children.flatMap(goalLeaves);
+}
+
+/**
+ * The modules a change to goal `nodeId` re-runs at the least, in plan order: the leaves under it plus
+ * every module of the current plan that depends on one of them, directly or through others. A floor:
+ * the repair's review may pull in related goals too. For the root, every leaf.
+ */
+export function likelyAffected(panel: Panel, nodeId: string): ModuleId[] {
+	const root = panel.overview?.tree;
+	const node = root ? goalTrail(root, nodeId)?.at(-1) : undefined;
+	if (!node) return [];
+	const hit = new Set(goalLeaves(node));
+	for (let grew = true; grew; ) {
+		grew = false;
+		for (const [from, to] of panel.edges)
+			if (hit.has(from) && !hit.has(to)) {
+				hit.add(to);
+				grew = true;
+			}
+	}
+	const rank = (id: ModuleId) => {
+		const i = panel.ids.indexOf(id);
+		return i < 0 ? panel.ids.length : i;
+	};
+	return [...hit].sort((a, b) => rank(a) - rank(b));
+}
+
+/** Ids for a sentence, at most `max`: `M1, M2 and M3`, or `M1, …, M6 and 9 more`. */
+function someIds(ids: readonly string[], max = 8): string {
+	return joinAnd(ids.length > max ? [...ids.slice(0, max - 2), `${ids.length - (max - 2)} more`] : ids);
+}
+
+/**
+ * What changing goal `nodeId` costs, for the goal editor: the root re-plans every goal (all its modules
+ * run again); any other goal re-plans what is under it, and at least `likelyAffected` runs again.
+ */
+export function goalChangeCost(panel: Panel, nodeId: string): string {
+	const root = panel.overview?.tree;
+	const node = root ? goalTrail(root, nodeId)?.at(-1) : undefined;
+	const affected = likelyAffected(panel, nodeId);
+	const pause = "The run pauses before the next module.";
+	if (nodeId === root?.id) {
+		const n = affected.length;
+		const all = n === 0 ? "" : n === 1 ? ": its one module runs again" : `: all ${n} modules run again`;
+		return `Changing the request re-plans every goal${all} (files are kept). ${pause}`;
+	}
+	const planned = node?.children.length ? `Goals under ${nodeId} are re-planned.` : "This goal is re-planned.";
+	const rerun = affected.length
+		? ` At least ${someIds(affected)} ${affected.length === 1 ? "runs" : "run"} again; the review may add related goals.`
+		: " The review may add related goals.";
+	return `${planned}${rerun} Unaffected work is kept. ${pause}`;
 }
 
 /**

@@ -26,7 +26,15 @@ export interface CheckpointRequest {
  */
 export interface ModulesHost {
 	emit(event: TraceEventBody): void;
-	/** Resolves immediately unless the user asked to pause at the next boundary. */
+	/**
+	 * Resolves immediately unless the user asked to pause at the next boundary.
+	 *
+	 * Before resolving with `stop` or `revise`, clear the session's message queue
+	 * (`AgentSession.clearQueue()`). The tool then aborts the run, and pi polls queued steering after an
+	 * abort: it would put the first queued message into the transcript, unanswered, and stream once more
+	 * with the aborted signal; the rest would reach the next prompt. The extension cannot do this itself
+	 * (its context has no clearQueue). pi's TUI does it in its abort handler; an SDK host must do it here.
+	 */
 	boundary(request: BoundaryRequest, signal?: AbortSignal): Promise<BoundaryDecision>;
 	checkpoint?(request: CheckpointRequest): Promise<Checkpoint | undefined>;
 	/** Files changed between two checkpoints, with patches. */

@@ -3,9 +3,13 @@ import {
 	type Action,
 	computeFlags,
 	criteria,
+	currentAction,
 	decision,
 	displayStatus,
 	fileStats,
+	incompletePlanError,
+	isBlocked,
+	isIncompletePlan,
 	pauseSlot,
 	reduceTrace,
 	STUCK_AFTER,
@@ -89,6 +93,15 @@ function trace() {
 			push({ type: "boundary_paused", boundaryId: "b1", boundary, moduleId });
 			return api;
 		},
+		/** Any event, e.g. one this builder has no helper for. */
+		raw(body: TraceEventBody) {
+			push(body);
+			return api;
+		},
+		end(status: "completed" | "aborted" | "error", error?: string) {
+			push({ type: "run_ended", status, error });
+			return api;
+		},
 		state: () => reduceTrace(events),
 	};
 	function lastAttempt(): string | null {
@@ -162,5 +175,141 @@ describe("derive", () => {
 		t.pause("after_finish", "M1");
 		expect(pauseSlot(t.state())).toBeUndefined();
 		expect(decision(t.state())).toMatchObject({ after: "M1", next: "M2", redo: { moduleId: "M1", attemptId: "M1.1" } });
+	});
+});
+
+describe("derive: goal edits, incomplete plans, closed attempts and blocked calls", () => {
+	const GOAL_REASON = "Goal n1 changed; recompute affected results";
+
+	it("a goal edit's invalidation discards nothing: an unassigned edit inside the old window still flags", () => {
+		for (const cause of [undefined, "goal_edit" as const]) {
+			const t = trace().start().plan().begin("M1").edit("a.py").test(true).finish("M1");
+			t.edit("stray.txt", null).begin("M2").edit("notes.md").test(true).finish("M2");
+			t.raw({ type: "attempts_invalidated", attemptIds: ["M1.1", "M2.1"], reason: GOAL_REASON, cause });
+			const state = t.state();
+			expect(state.discarded).toEqual([]);
+			expect([state.attempts["M1.1"]?.invalidatedBy, state.attempts["M2.1"]?.invalidatedBy]).toEqual([
+				"goal_edit",
+				"goal_edit",
+			]);
+			expect(computeFlags(state).map((f) => f.text)).toEqual(["Edit outside any module: stray.txt"]);
+		}
+	});
+
+	it("after a goal edit the files stay, so their last writers stay valid for recorded dependencies", () => {
+		const t = trace().start().plan().begin("M1").edit("notes.md").test(true).finish("M1");
+		t.raw({ type: "attempts_invalidated", attemptIds: ["M1.1"], reason: GOAL_REASON });
+		t.raw({
+			type: "attempt_started",
+			attempt: { attemptId: "M2.1", moduleId: "M2", moduleVersion: 1, n: 1, status: "running", startedAt: 0 },
+		});
+		t.act("read", { path: "notes.md" }, { attemptId: "M2.1" });
+		expect(t.state().dependencies).toEqual([{ from: "M1", to: "M2", kind: "recorded", label: "notes.md" }]);
+	});
+
+	it("a redo's invalidation still discards its span and forgets its writes", () => {
+		for (const cause of [undefined, "redo" as const]) {
+			const t = trace().start().plan().begin("M1").edit("notes.md").test(true).finish("M1");
+			t.edit("stray.txt", null);
+			t.raw({ type: "attempts_invalidated", attemptIds: ["M1.1"], reason: "The overseer revised M1", cause });
+			t.raw({
+				type: "attempt_started",
+				attempt: { attemptId: "M2.1", moduleId: "M2", moduleVersion: 1, n: 1, status: "running", startedAt: 0 },
+			});
+			t.act("read", { path: "notes.md" }, { attemptId: "M2.1" });
+			const state = t.state();
+			expect(state.attempts["M1.1"]?.invalidatedBy).toBe("redo");
+			expect(state.discarded).toHaveLength(1);
+			expect(computeFlags(state)).toEqual([]);
+			expect(state.dependencies).toEqual([]);
+		}
+	});
+
+	it("an older incomplete-plan error: the open module is unverified and flagged never finished", () => {
+		const state = trace().start().plan().begin("M1").edit("a.py").end("error", incompletePlanError("M1")).state();
+		expect(isIncompletePlan(state)).toBe(true);
+		expect([state.endReason, state.endNext]).toEqual(["incomplete_plan", "M1"]);
+		expect(displayStatus(state, "M1")).toBe("unverified");
+		expect(computeFlags(state).map((f) => f.text)).toEqual(["M1 was never finished (no finish_module)"]);
+	});
+
+	it("a model error with a module open: stopped, not failed (the agent never said it failed), no flag", () => {
+		const state = trace().start().plan().begin("M1").edit("a.py").end("error", "Model call failed: 529").state();
+		expect(isIncompletePlan(state)).toBe(false);
+		expect(state.endReason).toBeUndefined();
+		expect(displayStatus(state, "M1")).toBe("stopped");
+		expect(computeFlags(state)).toEqual([]);
+	});
+
+	it("an attempt closed as unfinished is unverified and flagged", () => {
+		const t = trace().start().plan().begin("M1").edit("a.py");
+		t.raw({ type: "attempt_ended", attemptId: "M1.1", status: "abandoned", cause: "unfinished" });
+		t.raw({ type: "run_ended", status: "error", reason: "incomplete_plan", nextModule: "M1", error: "x" });
+		const state = t.state();
+		expect(state.attempts["M1.1"]?.closedBy).toBe("unfinished");
+		expect(displayStatus(state, "M1")).toBe("unverified");
+		expect(computeFlags(state).map((f) => f.id)).toEqual(["unverified:M1.1"]);
+		expect(criteria(state, "M1")).toEqual([{ text: "works", status: "pending" }]);
+	});
+
+	it("a host read the gate refused is blocked: not the current action, no recorded dependency", () => {
+		const gate =
+			"[modules] Blocked: no module is active. Call plan_modules (if you have no plan yet) and start_module first; then retry this change.";
+		const t = trace().start().plan().begin("M1").edit("notes.md").test(true).finish("M1");
+		t.raw({
+			type: "attempt_started",
+			attempt: { attemptId: "M2.1", moduleId: "M2", moduleVersion: 1, n: 1, status: "running", startedAt: 0 },
+		});
+		// older servers: a failed host action with the gate's text
+		t.raw({
+			type: "action_started",
+			action: { actionId: "h1", attemptId: "M2.1", tool: "read", args: { path: "x.md" }, startedAt: 0, source: "host" },
+		});
+		t.raw({ type: "action_ended", actionId: "h1", isError: true, resultPreview: gate });
+		// newer servers: blocked from the start, so the refused read of notes.md records no dependency
+		t.raw({
+			type: "action_started",
+			action: {
+				actionId: "h2",
+				attemptId: "M2.1",
+				tool: "read",
+				args: { path: "notes.md" },
+				startedAt: 0,
+				blocked: "no_module",
+			},
+		});
+		t.raw({ type: "action_ended", actionId: "h2", isError: true, resultPreview: gate });
+		const state = t.state();
+		expect([state.actions.h1?.blocked, state.actions.h2?.blocked]).toEqual(["no_module", "no_module"]);
+		expect(isBlocked(state.actions.h1 as Action)).toBe(true);
+		expect(currentAction(state)).toBeUndefined();
+		expect(state.dependencies).toEqual([]);
+		// a host action that failed for another reason is not blocked
+		t.raw({
+			type: "action_started",
+			action: { actionId: "h3", attemptId: "M2.1", tool: "edit", args: { path: "a.py" }, startedAt: 0, source: "host" },
+		});
+		t.raw({ type: "action_ended", actionId: "h3", isError: true, resultPreview: "Validation failed." });
+		expect(t.state().actions.h3?.blocked).toBeUndefined();
+		expect(currentAction(t.state())?.actionId).toBe("h3");
+	});
+
+	it("with no module active, a refused call after the plan is not the current action; a call that ran is", () => {
+		const t = trace().start().plan();
+		t.act("read", { path: "README.md" }, { attemptId: null });
+		t.raw({
+			type: "action_started",
+			action: { actionId: "h1", attemptId: null, tool: "bash", args: { command: "ls" }, startedAt: 0, source: "host" },
+		});
+		t.raw({
+			type: "action_ended",
+			actionId: "h1",
+			isError: true,
+			resultPreview:
+				"[modules] Blocked: no module is active. Call plan_modules (if you have no plan yet) and start_module first; then retry this change.",
+		});
+		const state = t.state();
+		expect(state.actions.h1?.blocked).toBe("no_module");
+		expect(currentAction(state)?.actionId).toBe("a1");
 	});
 });

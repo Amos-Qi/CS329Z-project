@@ -146,12 +146,24 @@ describe("POST /api/study/log", () => {
 	});
 
 	const big = entry({ detail: { pad: "x".repeat(STUDY_MAX_BYTES) } });
+	/** Refused before the body is read: by its content type (415) or its size (413). */
+	const unread: [string, number, string, () => Promise<Reply>][] = [
+		["a content type other than JSON", 415, "unsupported_media_type", () => post(entry(), "text/plain")],
+		["no content type", 415, "unsupported_media_type", () => request(JSON.stringify(entry()), undefined)],
+		["a form body", 415, "unsupported_media_type", () => post("pid=P03", "application/x-www-form-urlencoded")],
+		["a body over 8 KB", 413, "body_too_large", () => post(big)],
+		["a body over 8 KB sent without a length", 413, "body_too_large", () => post(big, "application/json", true)],
+	];
+	for (const [what, status, code, send] of unread) {
+		it(`rejects ${what} with ${status} and writes nothing`, async () => {
+			const res = await send();
+			expect(res.status).toBe(status);
+			expect(await res.json()).toEqual({ error: expect.any(String), code });
+			expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([]);
+		});
+	}
+
 	const rejected: [string, () => Promise<Reply>][] = [
-		["a content type other than JSON", () => post(entry(), "text/plain")],
-		["no content type", () => request(JSON.stringify(entry()), undefined)],
-		["a form body", () => post("pid=P03", "application/x-www-form-urlencoded")],
-		["a body over 8 KB", () => post(big)],
-		["a body over 8 KB sent without a length", () => post(big, "application/json", true)],
 		["malformed JSON", () => post('{"pid": "P03",')],
 		["an array", () => post([entry()])],
 		["a missing pid", () => post(entry({ pid: undefined }))],
@@ -181,7 +193,10 @@ describe("POST /api/study/log", () => {
 		it(`rejects ${what} with 400 and writes nothing`, async () => {
 			const res = await send();
 			expect(res.status).toBe(400);
-			expect((await res.json()).error).toEqual(expect.any(String));
+			expect(await res.json()).toEqual({
+				error: expect.any(String),
+				code: expect.stringMatching(/^(bad_json|bad_request)$/),
+			});
 			expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([]);
 		});
 	}
@@ -208,7 +223,7 @@ describe("POST /api/study/log", () => {
 		endless.url = "/api/study/log";
 		endless.headers = { "content-type": "application/json", "transfer-encoding": "chunked" };
 		const res = await handle(endless);
-		expect(res.status).toBe(400);
+		expect(res.status).toBe(413);
 		expect(res.headers.connection).toBe("close");
 		expect(endless.destroyed).toBe(true);
 		// the limit, the chunk past it, and the one buffered ahead

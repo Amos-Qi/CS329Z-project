@@ -1,9 +1,15 @@
 /**
  * Talking to the server: REST for tasks/runs/info and starting runs, one WebSocket per open run
- * for its trace and control state (packages/server/src/main.ts).
+ * for its trace and control state (packages/server/src/main.ts, app.ts).
+ *
+ * A server started with VCM_TOKEN needs its token on every request: open the panel once with
+ * `?token=<token>`. The token is kept for the tab (sessionStorage) and taken out of the address, then
+ * sent as `Authorization: Bearer` on REST calls and as `?token=` where no header can be set (the
+ * WebSocket, sendBeacon).
  */
 
 import type {
+	ApiErrorCode,
 	ClientMessage,
 	RunControlState,
 	RunSummary,
@@ -17,10 +23,105 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 export type { ServerInfo, StartRunRequest };
 
-async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
-	const res = await fetch(path, init);
-	const body = await res.json();
-	if (!res.ok) throw new Error(body?.error ?? res.statusText);
+/** sessionStorage key of the server token. */
+export const TOKEN_KEY = "vcm.token";
+
+let token: string | undefined;
+
+/**
+ * The `token` parameter of `search`, percent-decoded but with '+' kept: URLSearchParams would turn the '+'
+ * of a base64 token pasted as is into a space.
+ */
+function tokenParam(search: string): string | null {
+	for (const part of search.replace(/^\?/, "").split("&")) {
+		if (!part.startsWith("token=")) continue;
+		const raw = part.slice("token=".length);
+		try {
+			return decodeURIComponent(raw);
+		} catch {
+			return raw; // a bare '%' (not an escape): the token as typed
+		}
+	}
+	return null;
+}
+
+/**
+ * Reads the server token: `?token=` in the address (stored for the tab and removed from the address,
+ * keeping the other parameters), else the one stored for the tab. Runs once at load; returns the token.
+ */
+export function readToken(): string | undefined {
+	if (typeof location === "undefined") return token;
+	const params = new URLSearchParams(location.search);
+	const given = tokenParam(location.search);
+	if (given) {
+		token = given;
+		try {
+			sessionStorage.setItem(TOKEN_KEY, given);
+		} catch {
+			// private mode: the token lasts until the page reloads
+		}
+		params.delete("token");
+		const query = params.toString();
+		try {
+			history.replaceState(history.state, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
+		} catch {
+			// browsers throttle history updates; the token then just stays visible
+		}
+		return token;
+	}
+	try {
+		token = sessionStorage.getItem(TOKEN_KEY) ?? token;
+	} catch {
+		// no storage: no stored token
+	}
+	return token;
+}
+
+readToken();
+
+/** The server token for this tab, if the panel was opened with one. */
+export function apiToken(): string | undefined {
+	return token;
+}
+
+/** `path` with `?token=` (or `&token=`) added when there is a token, for requests that cannot carry a header. */
+export function withToken(path: string): string {
+	return token ? `${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}` : path;
+}
+
+/** The WebSocket address of the server (through the page's own host, as Vite proxies it). */
+export function wsUrl(): string {
+	const protocol = location.protocol === "https:" ? "wss" : "ws";
+	return withToken(`${protocol}://${location.host}/ws`);
+}
+
+/** A non-2xx answer: the server's message, its HTTP status, and its machine-readable code when it sent one. */
+export class ApiRequestError extends Error {
+	readonly status: number;
+	readonly code: ApiErrorCode | undefined;
+
+	constructor(status: number, code: ApiErrorCode | undefined, message: string) {
+		super(message);
+		this.name = "ApiRequestError";
+		this.status = status;
+		this.code = code;
+	}
+}
+
+async function getJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+	const headers = new Headers(init.headers);
+	if (token) headers.set("authorization", `Bearer ${token}`);
+	const res = await fetch(path, { ...init, headers });
+	// a proxy error (Vite answers 502 text/plain while the server restarts) has no JSON body
+	const body: unknown = await res.json().catch(() => undefined);
+	if (!res.ok) {
+		// an error body is ApiErrorBody when the server sent it; anything else falls back to the status
+		const fields: { error?: unknown; code?: unknown } = typeof body === "object" && body !== null ? body : {};
+		const message = typeof fields.error === "string" ? fields.error : res.statusText || `HTTP ${res.status}`;
+		const code = typeof fields.code === "string" ? (fields.code as ApiErrorCode) : undefined;
+		throw new ApiRequestError(res.status, code, message);
+	}
+	if (body === undefined) throw new ApiRequestError(res.status, undefined, "The server's answer is not JSON");
 	return body as T;
 }
 
@@ -39,6 +140,21 @@ export const api = {
 			body: JSON.stringify(request),
 		}),
 };
+
+/**
+ * Why the server refuses this page (its 401/403 message), else undefined. A refused WebSocket handshake
+ * shows only as a close, so useRun asks over HTTP. It asks with a POST, because a same-origin GET carries
+ * no Origin while a handshake always does. The server checks access before routing, and /api/info takes
+ * only GET, so a page it allows gets 405 and nothing runs.
+ */
+export async function accessProblem(): Promise<string | undefined> {
+	try {
+		await getJson("/api/info", { method: "POST" });
+	} catch (error) {
+		if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) return error.message;
+	}
+	return undefined;
+}
 
 /** One open run: its trace so far, the server's control state, and a way to send control messages. */
 export interface RunConnection {
@@ -62,6 +178,9 @@ const RECONNECT_MS = [500, 1000, 2000, 4000, 8000];
  * Subscribes to one run over the WebSocket: full trace first, then live events and control state.
  * When the socket drops, the control state is cleared (no controls, no ticking clock: nothing can be
  * sent) and it reconnects with backoff; the server then sends the full trace and control state again.
+ * When the first socket closes without ever opening, it asks once why (accessProblem): a server that
+ * refuses the page (no token, an origin outside its allowlist) is shown as an error, not as a run that
+ * never starts.
  */
 export function useRun(runId: string | undefined): RunConnection {
 	const [events, setEvents] = useState<TraceEvent[]>([]);
@@ -76,14 +195,16 @@ export function useRun(runId: string | undefined): RunConnection {
 		setControl(undefined);
 		setError(undefined);
 		if (!runId) return;
-		const protocol = location.protocol === "https:" ? "wss" : "ws";
 		let closed = false;
+		let opened = false;
+		let asked = false;
 		let attempt = 0;
 		let timer = 0;
 		const connect = () => {
-			const socket = new WebSocket(`${protocol}://${location.host}/ws`);
+			const socket = new WebSocket(wsUrl());
 			socketRef.current = socket;
 			socket.onopen = () => {
+				opened = true;
 				attempt = 0;
 				setConnected(true);
 				socket.send(JSON.stringify({ type: "subscribe", runId } satisfies ClientMessage));
@@ -94,6 +215,14 @@ export function useRun(runId: string | undefined): RunConnection {
 				// the server may hold the run no longer (or anything else may have changed): nothing is live until it says so
 				setControl(undefined);
 				if (closed) return;
+				if (!opened && !asked) {
+					asked = true;
+					void accessProblem().then((problem) => {
+						if (!problem || closed || opened) return;
+						setError(problem);
+						setErrorId((n) => n + 1);
+					});
+				}
 				timer = window.setTimeout(connect, RECONNECT_MS[Math.min(attempt++, RECONNECT_MS.length - 1)]);
 			};
 			socket.onmessage = (raw) => {
