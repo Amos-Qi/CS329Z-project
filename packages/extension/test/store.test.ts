@@ -256,6 +256,26 @@ describe("ModuleStore.plan dependency checks", () => {
 		expect(events).toHaveLength(count);
 	});
 
+	it("an agent re-plan that repeats its dependsOn keeps the overseer's only while it names this plan's modules without a cycle", () => {
+		const { store: s } = store();
+		s.plan([mod("M1", "Storage"), mod("M2", "Help"), mod("M3", "Report", "M1")], "v1", "agent");
+		// a goal repair split M1
+		s.plan(
+			[mod("M1.1", "Storage A"), mod("M1.2", "Storage B"), mod("M2", "Help"), mod("M3", "Report", "M1.1", "M1.2")],
+			"repair",
+			"user",
+		);
+		s.plan([mod("M1", "Storage"), mod("M2", "Help"), mod("M3", "Report", "M1")], "v3", "agent");
+		expect(s.latest("M3")?.dependsOn).toEqual(["M1"]);
+		// still valid: kept
+		s.plan([mod("M1", "Storage"), mod("M2", "Help"), mod("M3", "Report", "M2")], "user order", "user");
+		s.plan([mod("M1", "Storage"), mod("M2", "Help"), mod("M3", "Report", "M1")], "v5", "agent");
+		expect(s.latest("M3")?.dependsOn).toEqual(["M2"]);
+		// kept, it would close a cycle with the agent's new dependency: the agent's
+		s.plan([mod("M1", "Storage"), mod("M2", "Help", "M3"), mod("M3", "Report", "M1")], "v6", "agent");
+		expect([s.latest("M2")?.dependsOn, s.latest("M3")?.dependsOn]).toEqual([["M3"], ["M1"]]);
+	});
+
 	it("resolves title dependencies case-insensitively", () => {
 		const { store: s } = store();
 		s.plan([DRAFT, { ...FINISH, dependsOn: ["  draft "] }], "first", "agent");

@@ -219,6 +219,20 @@ export class ModuleStore {
 		});
 		const cycle = findCycle(ids.map((id, i) => ({ id, dependsOn: dependsOn[i] })));
 		if (cycle) throw new Error(`The plan has a dependency cycle: ${cycle.join(" → ")}.`);
+		// the dependencies each module ends with: an agent that repeats its own last proposal keeps the current
+		// ones (see the merge below), but only while they name other modules of this plan without a cycle (a
+		// goal repair's split modules may be gone again); otherwise the agent's checked ones
+		const finalDeps = dependsOn.map((deps, i) => {
+			const moduleId = ids[i] as string;
+			const current = this.latest(moduleId)?.dependsOn;
+			const proposed = this.proposals.get(moduleId)?.dependsOn;
+			const repeated = author === "agent" && proposed && JSON.stringify(deps) === JSON.stringify(proposed);
+			return repeated && current?.every((dep) => dep !== moduleId && ids.includes(dep)) ? current : deps;
+		});
+		for (let loop = findCycle(ids.map((id, i) => ({ id, dependsOn: finalDeps[i] }))); loop; ) {
+			for (const id of loop) finalDeps[ids.indexOf(id)] = dependsOn[ids.indexOf(id)] as string[];
+			loop = findCycle(ids.map((id, i) => ({ id, dependsOn: finalDeps[i] })));
+		}
 		const tree = goalTree
 			? linkGoalTree(goalTree, ids, resolveDep, this.treeLimits)
 			: JSON.stringify(this.currentPlan?.moduleOrder) === JSON.stringify(ids)
@@ -250,6 +264,7 @@ export class ModuleStore {
 				for (const key of SPEC_KEYS) {
 					if (JSON.stringify(spec[key]) === JSON.stringify(proposed[key])) fields[key] = previous[key];
 				}
+				spec.dependsOn = finalDeps[i] as string[];
 			}
 			if (previous && sameSpec(previous, spec)) return;
 			const version: ModuleVersion = {

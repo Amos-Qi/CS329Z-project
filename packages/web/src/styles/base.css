@@ -1225,17 +1225,28 @@ textarea.field {
 .ov-goal-editor .goal-status {
 	color: var(--muted-fg);
 }
-/* the rail: the line's dotted future turned down the plan, solid into a module once it has started */
-.ovr + .ovr::before {
+/* the rail: the line's dotted future turned down the plan, solid into a module once it has started. It joins
+   glyph to glyph whatever the rows' heights (a goal repair's tag on two or three lines makes a row taller):
+   into each row from its top (across the 2px row gap) to its glyph, and out of each row from its glyph to its
+   bottom. The glyph (18px) is centred in its row */
+.ovr + .ovr::before,
+.ovr:has(+ .ovr)::after {
 	content: "";
 	position: absolute;
 	left: 16px;
-	bottom: calc(50% + 10px);
-	height: calc(100% - 18px);
 	border-left: 2px dotted var(--pend-line);
 	pointer-events: none;
 }
-.ovr.ran::before {
+.ovr + .ovr::before {
+	top: -2px;
+	height: calc(50% - 8px);
+}
+.ovr:has(+ .ovr)::after {
+	top: calc(50% + 10px);
+	bottom: 0;
+}
+.ovr.ran::before,
+.ovr:has(+ .ovr.ran)::after {
 	border-left-style: solid;
 	border-color: var(--line-done);
 }
@@ -1265,6 +1276,11 @@ textarea.field {
 	}
 	.ov-g {
 		visibility: hidden;
+	}
+	/* a goal repair's tag ("1 changed · 1 new · 1 runs again") wraps between its parts: its one line would widen
+	   the facts' shared auto column before the titles' 1fr gets any width */
+	.ov-f .tag {
+		max-width: min-content;
 	}
 }
 /* a phone: the goal comes back on a second line under the title, across the row, the facts on a third

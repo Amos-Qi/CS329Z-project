@@ -4,7 +4,7 @@
  * whose failures may be retried (protocol vcm-modules/2.1).
  */
 
-import { normalizeGoal, type PlanNodeDecision, validateDecision } from "./plan-tree.ts";
+import { normalizeGoal, type PlanNodeDecision, type PlanNodeSpec, validateDecision } from "./plan-tree.ts";
 
 /** A planner answer that may be asked again: it was well-formed JSON with a fixable mistake, not a limit. */
 export class PlanAnswerError extends Error {
@@ -105,11 +105,15 @@ export function topoOrder<T extends { id?: string; dependsOn?: string[] }>(
 	return ordered;
 }
 
-/** Where a planner answer was given: the node's BFS path, its goal and its depth (the root has depth 0). */
+/**
+ * Where a planner answer was given: the node's BFS path, its goal and its depth (the root has depth 0), and the
+ * prerequisites the planner was shown for it (its own dependsOn).
+ */
 export interface PlanAnswerNode {
 	path: string;
 	goal: string;
 	depth: number;
+	dependsOn?: readonly string[];
 }
 
 /**
@@ -119,12 +123,14 @@ export interface PlanAnswerNode {
  * After the structural check (plan-tree's validateDecision), a split must stay within `maxDepth`, must not
  * repeat a goal (among its children, or the node's or an ancestor's goal), and each child's `dependsOn` may
  * name only its siblings' goals (compared like goals: trimmed, spacing collapsed, case ignored), never the
- * child itself, the node or an ancestor, and the siblings must not wait on one another in a cycle.
+ * child itself, the node or an ancestor, and the siblings must not wait on one another in a cycle. A child may
+ * also repeat a prerequisite of the node or of an ancestor: the prompt shows those, and the child inherits them
+ * anyway, so an accepted answer has them removed from the child's dependsOn (only sibling goals remain).
  */
 export function checkPlanAnswer(
 	decision: unknown,
 	node: PlanAnswerNode,
-	ancestors: readonly { goal: string }[],
+	ancestors: readonly { goal: string; dependsOn?: readonly string[] }[],
 	opts: { maxDepth: number },
 ): asserts decision is PlanNodeDecision {
 	try {
@@ -143,8 +149,12 @@ export function checkPlanAnswer(
 		seen.add(goal);
 	}
 	const siblings = new Map(decision.children.map((child) => [normalizeGoal(child.goal), child.goal]));
+	// what the node or an ancestor already waits for: a child that repeats one is redundant, not wrong
+	const inherited = new Set([...ancestors, node].flatMap((spec) => (spec.dependsOn ?? []).map(normalizeGoal)));
+	const siblingDeps = new Map<PlanNodeSpec, string[]>();
 	for (const child of decision.children) {
 		const own = normalizeGoal(child.goal);
+		const kept: string[] = [];
 		for (const dep of child.dependsOn ?? []) {
 			const target = normalizeGoal(dep);
 			if (target === own) throw new PlanAnswerError(`Goal ${quoteGoal(child.goal)} lists itself as a prerequisite.`);
@@ -152,22 +162,25 @@ export function checkPlanAnswer(
 				throw new PlanAnswerError(
 					`Goal ${quoteGoal(child.goal)} depends on ${quoteGoal(dep)}, which contains it; a subgoal cannot wait for its own parent.`,
 				);
-			if (!siblings.has(target)) {
+			if (siblings.has(target)) kept.push(dep);
+			else if (!inherited.has(target)) {
 				const others = decision.children.filter((other) => other !== child).map((other) => quoteGoal(other.goal));
 				throw new PlanAnswerError(
 					`Goal ${quoteGoal(child.goal)} depends on ${quoteGoal(dep)}, which is not one of its siblings (${others.join(", ")}).`,
 				);
 			}
 		}
+		siblingDeps.set(child, kept);
 	}
 	const cycle = findCycle(
 		decision.children.map((child) => ({
 			id: child.goal,
-			dependsOn: (child.dependsOn ?? []).map((dep) => siblings.get(normalizeGoal(dep)) as string),
+			dependsOn: (siblingDeps.get(child) ?? []).map((dep) => siblings.get(normalizeGoal(dep)) as string),
 		})),
 	);
 	if (cycle)
 		throw new PlanAnswerError(
 			`Subgoals of ${quoteGoal(node.goal)} form a dependency cycle: ${cycle.map((goal) => shortGoal(goal)).join(" → ")}.`,
 		);
+	for (const child of decision.children) if (child.dependsOn) child.dependsOn = siblingDeps.get(child);
 }

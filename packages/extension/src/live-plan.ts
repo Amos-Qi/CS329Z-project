@@ -102,7 +102,7 @@ export async function buildLivePlan(
 				decision = await decompose(
 					rejected === undefined ? context : { ...context, prompt: retryPrompt(context.prompt, rejected) },
 				);
-				checkPlanAnswer(decision, node, context.ancestors, { maxDepth });
+				checkPlanAnswer(decision, { ...node, dependsOn: context.node.dependsOn }, context.ancestors, { maxDepth });
 			} catch (error) {
 				// bad JSON (from the decomposer's parse) or a fixable mistake; provider errors, aborts and limits fail at once
 				if (!(error instanceof PlanAnswerError || error instanceof SyntaxError)) throw error;

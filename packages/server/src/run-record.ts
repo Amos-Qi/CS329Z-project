@@ -17,6 +17,7 @@ import type { SessionStats } from "@earendil-works/pi-coding-agent";
 import {
 	computeFlags,
 	type InterventionKind,
+	legacyGoalEdit,
 	type ModelUsage,
 	type ProtocolInfo,
 	planModules,
@@ -322,7 +323,12 @@ function interventionCounts(state: RunState): Record<InterventionKind, number> {
 		revise: 0,
 		stop: 0,
 	};
-	for (const { kind } of state.interventions) if (Object.hasOwn(counts, kind)) counts[kind]++;
+	// a goal change recorded the older way (the edit_instructions with the fixed note, written after its repair) is
+	// a goal change, as the reducer and the panel read it
+	for (const intervention of state.interventions) {
+		const kind = legacyGoalEdit(intervention) ? "edit_goal" : intervention.kind;
+		if (Object.hasOwn(counts, kind)) counts[kind]++;
+	}
 	return counts;
 }
 

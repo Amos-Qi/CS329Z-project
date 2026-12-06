@@ -16,6 +16,9 @@
  * redone; a redo being set up reads the same way) and the review after it (T10: the overview opens at the review
  * hold with what the repair changed marked, the Log's held row says so).
  */
+
+import { readFileSync } from "node:fs";
+import { URL as NodeURL } from "node:url";
 import {
 	type AttemptCloseCause,
 	type Author,
@@ -1404,6 +1407,44 @@ describe("T3: while the plan is revised after a goal change, or a redo is set up
 		expect(live(repaired.events, busy()).revising).toEqual({ what: "goal" });
 	});
 
+	it("a goal change at a hold after a redo was set up is a goal change, not the redo (today's server)", () => {
+		const setup = () =>
+			trace()
+				.start()
+				.plan(TREE1, ["M1", "M2.1", "M2.2", "M3"])
+				.begin("M1")
+				.finish("M1")
+				.begin("M2.1")
+				.redo("M1", ["M1.1", "M2.1"]);
+		// the interrupted turn's last words come before the rewind; still setting up
+		const rewinding = trace()
+			.start()
+			.plan(TREE1, ["M1", "M2.1", "M2.2", "M3"])
+			.begin("M1")
+			.finish("M1")
+			.begin("M2.1")
+			.redoStarted("M1", "M1.1")
+			.raw({ type: "assistant_text", attemptId: "M2.1", text: "Editing the cart" })
+			.raw({
+				type: "attempts_invalidated",
+				attemptIds: ["M1.1", "M2.1"],
+				reason: "The overseer revised M1",
+				cause: "redo",
+			});
+		expect(live(rewinding.events, busy()).revising).toEqual({ what: "redo", moduleId: "M1" });
+		expect(live(setup().events, busy()).revising).toEqual({ what: "redo", moduleId: "M1" });
+		// set up: the agent was prompted and is held before M1 (a pause armed before the redo), where the goal changed
+		const panel = live(setup().held("before_start", undefined, "M1").events, busy());
+		expect(panel.revising).toEqual({ what: "goal" });
+		expect(text(bar(panel))).toContain("Revising the plan · after your goal change");
+		expect(text(bar(panel, { pop: "stop" }))).toContain(
+			"The plan revision is cancelled and the run ends. Code is kept.",
+		);
+		// or on its way to start_module
+		const said = setup().raw({ type: "assistant_text", attemptId: null, text: "Starting M1 again" });
+		expect(live(said.events, busy()).revising).toEqual({ what: "goal" });
+	});
+
 	it("says what Stop cancels while the plan is revised", () => {
 		const panel = live(upToChange().events, busy());
 		expect(text(bar(panel, { pop: "stop" }))).toContain(
@@ -1477,8 +1518,18 @@ describe("T10: the plan after a goal repair, reviewed at the hold that follows i
 			`M2 Cart integration with stacking, ${m2.statusLabel}, 3 subgoals, 1 changed · 1 new · 1 runs again after your goal change`,
 		);
 		const html = overviewHtml(panel);
-		// drawn with no-break spaces inside each part, so a narrow row wraps it only between them
-		expect(html).toContain('<span class="tag">1\u00a0changed · 1\u00a0new · 1\u00a0runs\u00a0again</span>');
+		// drawn with no-break spaces inside each part and before its dot, so a narrow row wraps it only between them
+		expect(html).toContain('<span class="tag">1\u00a0changed\u00a0· 1\u00a0new\u00a0· 1\u00a0runs\u00a0again</span>');
+		// and a narrow overview wraps it there: on one line it would widen the facts' shared auto column, which
+		// takes its width from every title (the narrow rows' titles are minmax(0, 1fr))
+		const base = readFileSync(new NodeURL("../src/styles/base.css", import.meta.url), "utf8").replace(
+			/\/\*[\s\S]*?\*\//g,
+			"",
+		);
+		const narrow = base.slice(base.indexOf("@container workflow (max-width: 768px)"));
+		expect(narrow.slice(0, narrow.indexOf("@container workflow (max-width: 480px)"))).toMatch(
+			/\.ov-f \.tag \{\s*max-width: min-content;\s*\}/,
+		);
 		expect(html).not.toContain("Dropped by the repair");
 		expect(rowWith(panel, /^Held after plan/)?.text).toBe(
 			"Held after plan · review the repaired plan · waiting for you",
@@ -1559,7 +1610,7 @@ describe("T10: the plan after a goal repair, reviewed at the hold that follows i
 		const root = renderToStaticMarkup(
 			createElement(GoalDetails, { panel, node: TREE2, ui: ui({ goalPath: ["root"] }) }),
 		);
-		expect(root).toContain(tag("1\u00a0changed · 1\u00a0new · 1\u00a0runs\u00a0again"));
+		expect(root).toContain(tag("1\u00a0changed\u00a0· 1\u00a0new\u00a0· 1\u00a0runs\u00a0again"));
 	});
 
 	it("holds after a failed repair with the plan as it was: no marks, the held row says it failed", () => {

@@ -1133,9 +1133,9 @@ class Builder {
 	/**
 	 * Panel.revising, only while the run is live: a goal change whose repair has not ended (from the trace, so in
 	 * replay too); else, live, the server's busy state (control.busy), worded by its busyReason, or for a server that
-	 * does not send one: a redo when the latest redo has had no attempt started and no goal change recorded since,
-	 * else a goal change. A trace with the change gives its goal and start; the server's busySince gives the start
-	 * otherwise.
+	 * does not send one: a redo when the latest redo has had no attempt started, no goal change recorded and the
+	 * agent has not acted since (it acts only once the redo is set up), else a goal change. A trace with the change
+	 * gives its goal and start; the server's busySince gives the start otherwise.
 	 */
 	private revisingNow(): Revising | undefined {
 		const { state, ctx } = this;
@@ -1161,7 +1161,18 @@ class Builder {
 			const goalSince = state.interventions.some(
 				(i) => (i.kind === "edit_goal" || !!legacyGoalEdit(i)) && seqOf(i) > lastSeq,
 			);
-			const redo = last && lastSeq >= 0 && lastStart < lastSeq && !goalSince ? last : undefined;
+			// the setup ends when the agent is prompted, which the trace does not mark: the agent acting after the
+			// redo's rewind (its attempts_invalidated, written once the interrupted turn has settled, so not that turn's
+			// last words) means the redo is set up, e.g. busy at a hold before the redone module is a goal change there
+			const rewound = ctx.events.find((e) => e.seq > lastSeq && e.type === "attempts_invalidated")?.seq;
+			const acted =
+				rewound !== undefined &&
+				ctx.events.some(
+					(e) =>
+						e.seq > rewound &&
+						(e.type === "boundary_paused" || e.type === "action_started" || e.type === "assistant_text"),
+				);
+			const redo = last && lastSeq >= 0 && lastStart < lastSeq && !goalSince && !acted ? last : undefined;
 			const reason = ctx.control.busyReason ?? (redo ? "redo" : "goal_repair");
 			found = { what: reason === "redo" ? "redo" : "goal" };
 			if (found.what === "redo" && redo?.moduleId) found.moduleId = redo.moduleId;

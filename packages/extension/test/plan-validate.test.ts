@@ -111,6 +111,26 @@ describe("checkPlanAnswer", () => {
 		);
 	});
 
+	it("accepts a child that repeats a prerequisite of the node or an ancestor (shown in the prompt), and drops it", () => {
+		const answer = split(spec("UI", ["  backend "]), spec("API client", ["Backend", "UI", "Schema"]));
+		checkPlanAnswer(
+			answer,
+			{ path: "root.2", goal: "Frontend", depth: 1, dependsOn: ["Backend"] },
+			[{ goal: "Build app", dependsOn: ["Schema"] }],
+			{ maxDepth: 8 },
+		);
+		expect(answer.children.map((child) => child.dependsOn)).toEqual([[], ["UI"]]);
+		// a goal that is neither a sibling nor a prerequisite the planner was shown is still rejected
+		expect(() =>
+			checkPlanAnswer(
+				split(spec("UI"), spec("API client", ["Database"])),
+				{ path: "root.2", goal: "Frontend", depth: 1, dependsOn: ["Backend"] },
+				[{ goal: "Build app" }],
+				{ maxDepth: 8 },
+			),
+		).toThrow('Goal "API client" depends on "Database", which is not one of its siblings ("UI").');
+	});
+
 	it("rejects a cycle among the siblings, naming it", () => {
 		rejects(
 			split(spec("A", ["C"]), spec("B", ["A"]), spec("C", ["B"])),

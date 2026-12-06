@@ -239,6 +239,36 @@ describe("live plan refinement", () => {
 			]);
 		});
 
+		it("accepts a planner child that repeats its parent's prerequisite (the prompt shows it); the child inherits it", async () => {
+			const { prompts, decompose } = scripted([
+				split(spec("Backend"), spec("Frontend", ["Backend"])),
+				{ splittable: false },
+				split(spec("UI"), spec("API client", ["Backend"])),
+			]);
+			const plan = await buildLivePlan("Build app", decompose, { retries: 0 });
+			expect(prompts[2]?.prompt).toContain('"currentNode":{"goal":"Frontend","description":"Frontend"');
+			expect(prompts[2]?.node.dependsOn).toEqual(["Backend"]);
+			expect(plan.modules.map((module) => [module.id, module.title, module.dependsOn])).toEqual([
+				["M1", "Backend", []],
+				["M2.1", "UI", ["M1"]],
+				["M2.2", "API client", ["M1"]],
+			]);
+			// a draft's prerequisite, repeated by a planner child of that draft
+			const drafts = scripted([{ splittable: false }, split(spec("Load"), spec("Apply changes", ["Registry"]))]);
+			const fromDrafts = await buildLivePlan("Build app", drafts.decompose, {
+				modules: [
+					{ id: "M1", title: "Registry", purpose: "Registry", instructions: "Registry" },
+					{ id: "M2", title: "Apply", purpose: "Apply", instructions: "Apply", dependsOn: ["Registry"] },
+				],
+				retries: 0,
+			});
+			expect(fromDrafts.modules.map((module) => [module.id, module.dependsOn])).toEqual([
+				["M1", []],
+				["M2.1", ["M1"]],
+				["M2.2", ["M1"]],
+			]);
+		});
+
 		it("does not check seeded drafts like planner answers: drafts may depend across branches", async () => {
 			const plan = await buildLivePlan("Build app", async () => ({ splittable: false }), {
 				modules: [

@@ -9,6 +9,8 @@ import {
 	computeFlags,
 	DEFAULT_KNOBS,
 	GATE_TEXT,
+	goalRepairRationale,
+	legacyGoalEditNote,
 	type ModelUsage,
 	PROTOCOL_VERSION,
 	planModules,
@@ -256,6 +258,56 @@ describe("buildRunRecord", () => {
 		expect(record.usage.total?.cost).toBeCloseTo(0.144, 10);
 		expect(record.usage.planningShare).toBeCloseTo(0.002 / 0.144, 10);
 		expect(record.compliance).toMatchObject({ plannings: 1, failedPlannings: 0, planningCalls: 2 });
+	});
+
+	it("counts a goal change as edit_goal, also one recorded the older way (edit_instructions with the fixed note)", () => {
+		const events = trace(
+			[1000, started()],
+			[
+				1100,
+				{
+					type: "plan_version",
+					plan: { version: 1, moduleOrder: ["M1", "M2"], author: "agent", createdAt: 1100 },
+					modules: [],
+				},
+			],
+			[
+				1200,
+				{
+					type: "plan_version",
+					plan: {
+						version: 2,
+						moduleOrder: ["M1", "M2"],
+						author: "user",
+						rationale: goalRepairRationale("M2"),
+						createdAt: 1200,
+					},
+					modules: [],
+				},
+			],
+			[
+				1300,
+				{
+					type: "intervention",
+					intervention: {
+						interventionId: "i1",
+						kind: "edit_instructions",
+						moduleId: "M2",
+						note: legacyGoalEditNote("M2"),
+						at: 1300,
+					},
+				},
+			],
+			[
+				1400,
+				{
+					type: "intervention",
+					intervention: { interventionId: "i2", kind: "edit_instructions", moduleId: "M1", note: "Shorter", at: 1400 },
+				},
+			],
+			[1800, { type: "run_ended", status: "completed", reason: "done" }],
+		);
+		expect(buildRunRecord(events, SESSION).interventions).toMatchObject({ edit_instructions: 1, edit_goal: 1 });
 	});
 
 	it("reads an older trace: defaults for the settings, no protocol, unknown planner usage and total", () => {

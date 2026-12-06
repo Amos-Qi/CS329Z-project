@@ -358,8 +358,9 @@ export function changeCount(leaves: readonly { change?: ChangeMark }[]): ChangeC
 }
 
 /**
- * A parent's tag: `2 changed · 1 new · 1 runs again` (only the kinds it has). `space`: the space inside a part;
- * where the tag is drawn, a no-break space (NO_BREAK), so a narrow row wraps it only between its parts.
+ * A parent's tag: `2 changed · 1 new · 1 runs again` (only the kinds it has). `space`: the space inside a part
+ * and before its dot; where the tag is drawn, a no-break space (NO_BREAK), so a narrow row wraps it only between
+ * its parts, each dot staying with the part before it.
  */
 export function changeCountText(count: ChangeCount, space = " "): string {
 	return [
@@ -369,7 +370,7 @@ export function changeCountText(count: ChangeCount, space = " "): string {
 	]
 		.filter(Boolean)
 		.map((part) => part.replaceAll(" ", space))
-		.join(" · ");
+		.join(`${space}· `);
 }
 
 /** A no-break space (changeCountText's `space` where a tag is drawn). */
