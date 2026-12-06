@@ -11,6 +11,10 @@
  * write (edit_goal intervention first, plan_version author "repair" with its cause, attempts_invalidated cause
  * goal_edit, goal_repair_ended, the review hold with its cause) and in the shape it writes today (no cause, the
  * fixed rationale and reason, the post-success edit_instructions), which must read the same.
+ *
+ * Then the panel while the repair runs (T3: "Revising the plan", Stop only, nothing can be changed, corrected or
+ * redone; a redo being set up reads the same way) and the review after it (T10: the overview opens at the review
+ * hold with what the repair changed marked, the Log's held row says so).
  */
 import {
 	type AttemptCloseCause,
@@ -36,8 +40,9 @@ import { GoalDetails } from "../src/components/GoalDetails.tsx";
 import { LogView } from "../src/components/LogView.tsx";
 import { Metro } from "../src/components/Metro.tsx";
 import { RunSummary, Work } from "../src/components/ModuleCard.tsx";
+import { NowBar } from "../src/components/NowBar.tsx";
 import { PlanOverview } from "../src/components/PlanOverview.tsx";
-import { changeWords, goalTarget, rerunWords } from "../src/model/goal-change.ts";
+import { changeCountText, changeWords, goalTarget, planChanges, rerunWords } from "../src/model/goal-change.ts";
 import { goalRow, topLevelPlan } from "../src/model/goal-navigation.ts";
 import {
 	buildPanel,
@@ -49,7 +54,7 @@ import {
 	planLead,
 	STATUS_LABEL,
 } from "../src/model/panel.ts";
-import { initialUi, type Ui, visibleEvents } from "../src/state/ui.ts";
+import { bindActions, initialUi, type Ui, UiStore, visibleEvents } from "../src/state/ui.ts";
 
 const T0 = 1_000_000;
 
@@ -84,6 +89,15 @@ const TREE2 = node("root", "Add discount codes to the cart", [
 	),
 	node("M3", "Tests"),
 ]);
+/** Plan v2 of a change to M2 whose repair dropped M2.2 (its goal went into M2.3). */
+const TREE3 = node("root", "Add discount codes to the cart", [
+	node("M1", "Discount model"),
+	node("M2", "Cart integration with stacking", [node("M2.1", "Apply code"), node("M2.3", "Stack and round codes")], {
+		description: "Cart integration.",
+		input: ["shop/cart.py", "shop/codes.py"],
+	}),
+	node("M3", "Tests"),
+]);
 const contract = (n: PlanGoalNode): GoalContract => ({
 	goal: n.goal,
 	description: n.description,
@@ -99,6 +113,7 @@ type Shape = "new" | "legacy";
 function trace() {
 	const events: TraceEvent[] = [];
 	let actions = 0;
+	let boundaries = 0;
 	const time = () => T0 + 1000 * events.length;
 	const push = (body: TraceEventBody) => {
 		events.push({ ...body, seq: events.length, t: time() } as TraceEvent);
@@ -120,6 +135,7 @@ function trace() {
 	});
 	const b = {
 		events,
+		version,
 		start() {
 			push({
 				type: "run_started",
@@ -136,10 +152,19 @@ function trace() {
 			});
 			return b;
 		},
-		/** The goal repair's plan: v2 over TREE2. new: author "repair" with its cause; legacy: author "user", no cause. */
-		repairPlan(shape: Shape, nodeId = "M2", tree = TREE2, order = ["M1", "M2.1", "M2.2", "M2.3", "M3"]) {
+		/**
+		 * The goal repair's plan: v2 over TREE2. new: author "repair" with its cause; legacy: author "user", no cause.
+		 * `rewritten`: the modules it writes a new version of (default: every one but M1).
+		 */
+		repairPlan(
+			shape: Shape,
+			nodeId = "M2",
+			tree = TREE2,
+			order = ["M1", "M2.1", "M2.2", "M2.3", "M3"],
+			rewritten = order.filter((id) => id !== "M1"),
+		) {
 			const author: Author = shape === "new" ? "repair" : "user";
-			const changed = order.filter((id) => id !== "M1");
+			const changed = rewritten;
 			return b.plan(
 				tree,
 				order,
@@ -259,6 +284,30 @@ function trace() {
 				...(cause ? { cause } : {}),
 			});
 			push({ type: "boundary_resumed", boundaryId: `b${events.length - 1}`, decision: "continue" });
+			return b;
+		},
+		/** A hold the agent waits at (no answer yet). */
+		held(boundary: "after_plan" | "before_start", cause?: HoldCause, moduleId?: string) {
+			push({
+				type: "boundary_paused",
+				boundaryId: `h${++boundaries}`,
+				boundary,
+				...(moduleId ? { moduleId } : {}),
+				...(cause ? { cause } : {}),
+			});
+			return b;
+		},
+		/** Continue at the hold `held` started. */
+		resume() {
+			push({ type: "boundary_resumed", boundaryId: `h${boundaries}`, decision: "continue" });
+			return b;
+		},
+		/** The redo's intervention alone: the server is still setting it up (abort, restore, rewind). */
+		redoStarted(moduleId: string, attemptId: string) {
+			push({
+				type: "intervention",
+				intervention: { interventionId: "r1", kind: "revise", moduleId, attemptId, at: time() },
+			});
 			return b;
 		},
 		redo(moduleId: string, ids: string[], legacy = false) {
@@ -924,7 +973,10 @@ describe("review fixes: what a goal change set aside, in every place that names 
 		expect(top).toMatchObject({ status: "replaced", statusLabel: GOAL_EDIT_LABEL });
 		expect(top.tip).toContain(`— ${GOAL_EDIT_LABEL}.`);
 		const rows = new Map(panel.overview!.rows.map((r) => [r.id, r]));
-		expect(goalRow(TREE1.children[1]!, rows).label).toBe(`M2 Cart integration, ${GOAL_EDIT_LABEL}, 2 subgoals`);
+		// both leaves set aside and rewritten by the repair: they read changed until each runs again (T10)
+		expect(goalRow(TREE1.children[1]!, rows).label).toBe(
+			`M2 Cart integration, ${GOAL_EDIT_LABEL}, 2 subgoals, 2 changed after your goal change`,
+		);
 		const plan = row(panel, "plan:2");
 		if (plan?.detail.kind !== "plan") throw new Error("no plan detail");
 		const m2 = plan.detail.tree?.children[1];
@@ -977,5 +1029,344 @@ describe("review fixes: carried items", () => {
 		expect(topLevelPlan(panel).byId.M1!.tip).toContain(`— ${NEVER_FINISHED_LABEL}.`);
 		const html = renderToStaticMarkup(createElement(Metro, { panel, ui: ui() }));
 		expect(html).toContain(`aria-label="M1 Module M1, ${NEVER_FINISHED_LABEL}`);
+	});
+});
+
+// ---- T3: the panel while the repair (or a redo's setup) runs -----------------------------------------
+
+describe("T3: while the plan is revised after a goal change, or a redo is set up", () => {
+	const busy = (extra: Partial<RunControlState> = {}): RunControlState => ({ ...LIVE, busy: true, ...extra });
+	const live = (events: TraceEvent[], control: RunControlState, now = (events.at(-1)?.t ?? T0) + 500) =>
+		buildPanel(reduceTrace(events), { events, now, replaying: false, control });
+	const bar = (panel: Panel, init: Parameters<typeof initialUi>[0] = {}) => {
+		const store = new UiStore(init);
+		return renderToStaticMarkup(createElement(NowBar, { panel, ui: { ...bindActions(store), s: store.state } }));
+	};
+
+	it("today's server, busy while M2.1 runs: Revising the plan, Stop only, nothing to change, correct or redo", () => {
+		const b = upToChange();
+		const panel = live(b.events, busy());
+		expect(panel.now.kind).toBe("revising");
+		// today's server says neither why nor since when: a goal change, no clock
+		expect(panel.revising).toEqual({ what: "goal" });
+		expect(panel.now.revising).toEqual({ what: "goal" });
+		expect(panel.now.module).toBeUndefined();
+		expect(panel.byId["M2.1"]!.canCorrect).toBe(false);
+		for (const id of panel.ids) {
+			const m = panel.byId[id]!;
+			expect([id, m.canChange, m.canCorrect, m.canRedo, m.primary]).toEqual([id, false, false, false, null]);
+		}
+		expect(panel.now).toMatchObject({ armed: false, slot: undefined, decision: undefined });
+		const html = bar(panel);
+		expect(text(html)).toContain("Revising the plan · after your goal change");
+		expect(html).toContain('data-k="stopbtn"');
+		expect(html).not.toContain('data-k="pausebtn"');
+		expect(html).not.toContain('data-k="notebtn"');
+		expect(html).not.toContain("Revising for");
+		// the same moment, not busy: M2.1 is worked on, with every control
+		const free = live(b.events, LIVE);
+		expect(free.now.kind).toBe("working");
+		expect(free.revising).toBeUndefined();
+		expect(free.byId["M2.1"]!.canCorrect).toBe(true);
+		expect(free.byId.M3!.canChange).toBe(true);
+		expect(bar(free)).toContain('data-k="pausebtn"');
+	});
+
+	it("parks no train between modules while revising", () => {
+		const b = trace().start().plan(TREE1, ["M1", "M2.1", "M2.2", "M3"]).begin("M1").finish("M1");
+		expect(live(b.events, LIVE).between).toEqual({ after: "M1", next: "M2.1" });
+		expect(live(b.events, busy()).between).toBeUndefined();
+	});
+
+	it("names the goal and shows the clock when the server says why and since when", () => {
+		const b = upToChange();
+		const now = (b.events.at(-1)?.t ?? T0) + 60_000;
+		const panel = live(b.events, busy({ busyReason: "goal_repair", busySince: now - 42_000 }), now);
+		expect(panel.revising).toEqual({ what: "goal", since: now - 42_000, clock: "0:42" });
+		const html = bar(panel);
+		expect(html).toContain('aria-label="Revising for 0:42"');
+		expect(text(html)).toContain("0:42");
+	});
+
+	it("reads the goal change from the trace (edit_goal, its repair not ended), also in a replay without a server", () => {
+		const b = upToChange().editGoal();
+		const at = b.events.at(-1)!.t;
+		const panel = buildPanel(reduceTrace(b.events), { events: b.events, now: at + 7000, replaying: true });
+		expect(panel.now.kind).toBe("revising");
+		expect(panel.revising).toEqual({ what: "goal", nodeId: "M2", root: false, since: at, clock: "0:07" });
+		const html = bar(panel);
+		expect(text(html)).toContain("Revising the plan · after your change to M2");
+		// a replay sends nothing: no controls
+		expect(html).not.toContain('data-k="stopbtn"');
+		// the repair ended: no longer revising
+		const ended = b
+			.repairPlan("new")
+			.invalidate("new", ["M2.1.1"])
+			.repairEnded("applied", { affected: ["M2.1"] });
+		expect(panelOf(ended.events, true).now.kind).not.toBe("revising");
+	});
+
+	it("names the request for a change to the root", () => {
+		const b = upToChange().editGoal("root", contract(TREE1), { ...contract(TREE1), goal: "Add stacked codes" });
+		const panel = live(b.events, busy({ busyReason: "goal_repair" }));
+		expect(panel.revising).toMatchObject({ what: "goal", nodeId: "root", root: true });
+		expect(text(bar(panel))).toContain("Revising the plan · after your change to the request");
+	});
+
+	it("a redo being set up: Setting up the redo from M1, its card selected, Stop cancels it", () => {
+		const b = trace()
+			.start()
+			.plan(TREE1, ["M1", "M2.1", "M2.2", "M3"])
+			.begin("M1")
+			.finish("M1")
+			.begin("M2.1")
+			.edit("M2.1.1", "shop/cart.py")
+			.redoStarted("M1", "M1.1");
+		// today's server: the latest intervention is a redo nothing has started since
+		const panel = live(b.events, busy());
+		expect(panel.revising).toEqual({ what: "redo", moduleId: "M1" });
+		expect(panel.now).toMatchObject({ kind: "revising", module: { id: "M1" } });
+		expect(panel.defaultSel).toBe("M1");
+		expect(text(bar(panel))).toContain("Setting up the redo from M1");
+		// today's server still restores the files after a Stop in the setup: no "Code is kept"
+		const stop = text(bar(panel, { pop: "stop" }));
+		expect(stop).toContain("The run ends before M1 runs again. Files go back to before M1.");
+		expect(stop).not.toContain("Code is kept");
+		// the server's reason wins over the inference
+		expect(live(b.events, busy({ busyReason: "goal_repair" })).revising).toEqual({ what: "goal" });
+		expect(live(b.events, busy({ busyReason: "redo" })).revising).toEqual({ what: "redo", moduleId: "M1" });
+		// a redo that has started since is not what the server is busy with now
+		const later = b.begin("M1", 2).edit("M1.2", "shop/discounts.py");
+		expect(live(later.events, busy()).revising).toEqual({ what: "goal" });
+	});
+
+	it("a Stop or a pause toggled during the redo's setup leaves it a redo (busy until the run has ended)", () => {
+		const setup = () =>
+			trace()
+				.start()
+				.plan(TREE1, ["M1", "M2.1", "M2.2", "M3"])
+				.begin("M1")
+				.finish("M1")
+				.begin("M2.1")
+				.redoStarted("M1", "M1.1");
+		// today's server: Stop records its intervention at once and stays busy while the run ends
+		const stopped = setup().stop();
+		const panel = live(stopped.events, busy());
+		expect(panel.revising).toEqual({ what: "redo", moduleId: "M1" });
+		expect(text(bar(panel))).toContain("Setting up the redo from M1");
+		// a pause armed (or disarmed) from another tab meanwhile
+		const paused = setup();
+		paused.events.push({
+			type: "intervention",
+			intervention: { interventionId: "p1", kind: "pause", at: T0 },
+			seq: paused.events.length,
+			t: T0 + 1000 * paused.events.length,
+		} as TraceEvent);
+		expect(live(paused.events, busy()).revising).toEqual({ what: "redo", moduleId: "M1" });
+		// a goal change recorded after the redo (an older server's note after its repair): the redo is not it
+		const repaired = setup().legacyNote();
+		expect(live(repaired.events, busy()).revising).toEqual({ what: "goal" });
+	});
+
+	it("says what Stop cancels while the plan is revised", () => {
+		const panel = live(upToChange().events, busy());
+		expect(text(bar(panel, { pop: "stop" }))).toContain(
+			"The plan revision is cancelled and the run ends. Code is kept.",
+		);
+	});
+
+	it("shows no decision while busy at a hold (the hold the repair answers is still on record)", () => {
+		const b = trace().start().plan(TREE1, ["M1", "M2.1", "M2.2", "M3"]).held("after_plan");
+		expect(live(b.events, LIVE).now.kind).toBe("waiting");
+		const panel = live(b.events, busy());
+		expect(panel.now.kind).toBe("revising");
+		expect(panel.now.decision).toBeUndefined();
+		expect(bar(panel)).not.toContain('data-k="dc-cont"');
+	});
+
+	it("a run that ended is not revising, whatever the server says", () => {
+		const b = upToChange().stop().audit().end("aborted", "stopped");
+		const panel = live(b.events, busy());
+		expect(panel.revising).toBeUndefined();
+		expect(panel.now.kind).toBe("stopped");
+	});
+});
+
+// ---- T10: the review after a repair ------------------------------------------------------------------
+
+describe("T10: the plan after a goal repair, reviewed at the hold that follows it", () => {
+	const ORDER = ["M1", "M2.1", "M2.2", "M2.3", "M3"];
+	/**
+	 * The change to M2 applied: plan v2 rewrites M2.2 and adds M2.3; M2.1's work is set aside (it runs again as it
+	 * is); M1 and M3 are untouched.
+	 */
+	const repaired = (shape: Shape, tree = TREE2, order = ORDER, rewritten = ["M2.2", "M2.3"]) => {
+		const b = upToChange();
+		if (shape === "new") b.editGoal();
+		b.repairPlan(shape, "M2", tree, order, rewritten).invalidate(shape, ["M2.1.1"]);
+		if (shape === "new") b.repairEnded("applied", { affected: ["M2.1"] });
+		else b.legacyNote();
+		return b;
+	};
+	const rowsOf = (panel: Panel) => new Map(panel.overview!.rows.map((r) => [r.id, r]));
+	const overviewHtml = (panel: Panel) => renderToStaticMarkup(createElement(PlanOverview, { panel, ui: ui() }));
+
+	it("opens the overview at the host's review hold, with what the repair changed marked", () => {
+		const panel = panelOf(repaired("new").held("after_plan", "goal_repair").events, true);
+		expect(panel.now.kind).toBe("waiting");
+		const ov = panel.overview!;
+		expect(ov.expand).toBe(true);
+		expect(ov.changes).toMatchObject({
+			planVersion: 2,
+			nodeId: "M2",
+			marks: { "M2.1": "rerun", "M2.2": "changed", "M2.3": "new" },
+			dropped: [],
+		});
+		const rows = rowsOf(panel);
+		expect(rows.get("M2.3")).toMatchObject({
+			change: "new",
+			label: "M2.3 Module M2.3, Not started, new after your goal change",
+		});
+		expect(rows.get("M2.2")?.desc).toMatch(/^Changed after your goal change · /);
+		// a module set aside already says it runs again in its status words
+		expect(rows.get("M2.1")).toMatchObject({ change: "rerun", statusLabel: GOAL_EDIT_LABEL });
+		expect(rows.get("M2.1")?.label).toBe(`M2.1 Module M2.1, ${GOAL_EDIT_LABEL}`);
+		expect(rows.get("M1")?.change).toBeUndefined();
+		expect(rows.get("M3")?.change).toBeUndefined();
+		// the parent goal counts its leaves' marks, in its tag and its name
+		const m2 = goalRow(TREE2.children[1]!, rows);
+		expect(m2.changeCount).toEqual({ new: 1, changed: 1, rerun: 1 });
+		expect(changeCountText(m2.changeCount!)).toBe("1 changed · 1 new · 1 runs again");
+		expect(m2.label).toBe(
+			`M2 Cart integration with stacking, ${m2.statusLabel}, 3 subgoals, 1 changed · 1 new · 1 runs again after your goal change`,
+		);
+		const html = overviewHtml(panel);
+		// drawn with no-break spaces inside each part, so a narrow row wraps it only between them
+		expect(html).toContain('<span class="tag">1\u00a0changed · 1\u00a0new · 1\u00a0runs\u00a0again</span>');
+		expect(html).not.toContain("Dropped by the repair");
+		expect(rowWith(panel, /^Held after plan/)?.text).toBe(
+			"Held after plan · review the repaired plan · waiting for you",
+		);
+	});
+
+	it("today's server: opens at the first hold after the repair's plan (its armed pause), with the same marks", () => {
+		const old = panelOf(repaired("legacy").held("before_start", undefined, "M2.1").events, true);
+		const fresh = panelOf(repaired("new").held("after_plan", "goal_repair").events, true);
+		expect(old.overview?.expand).toBe(true);
+		expect(old.overview?.changes?.marks).toEqual(fresh.overview?.changes?.marks);
+		expect(old.overview?.rows.map((r) => r.label)).toEqual(fresh.overview?.rows.map((r) => r.label));
+		expect(rowWith(old, /^Held before M2\.1/)?.text).toBe(
+			"Held before M2.1 · review the repaired plan · waiting for you",
+		);
+	});
+
+	it("today's server: the agent re-plans before the hold; that hold is still the review, with the repair's marks", () => {
+		// the server prompts the agent after the repair; the scripted agent plans again (nothing changed) and holds
+		const b = repaired("legacy").plan(TREE2, ORDER, { version: 3 }, []).held("after_plan");
+		const panel = panelOf(b.events, true);
+		expect(panel.overview?.version).toBe(3);
+		expect(panel.overview?.expand).toBe(true);
+		expect(panel.overview?.changes).toMatchObject({
+			planVersion: 2,
+			marks: { "M2.1": "rerun", "M2.2": "changed", "M2.3": "new" },
+		});
+		expect(rowWith(panel, /^Held after plan/)?.text).toBe(
+			"Held after plan · review the repaired plan · waiting for you",
+		);
+		// a module the agent's re-plan added is not the repair's
+		const base = repaired("legacy");
+		const added = base.plan(TREE2, [...ORDER, "M4"], { version: 3 }, [base.version("M4")]).held("after_plan");
+		expect(panelOf(added.events, true).overview?.changes?.marks.M4).toBeUndefined();
+	});
+
+	it("keeps a mark until its module starts again; the review is over once one has started", () => {
+		const b = repaired("new").held("after_plan", "goal_repair").resume().begin("M2.1", 2);
+		let panel = panelOf(b.events, true);
+		expect(panel.overview?.expand).toBe(false);
+		expect(panel.overview?.changes?.marks).toEqual({ "M2.2": "changed", "M2.3": "new" });
+		expect(goalRow(TREE2.children[1]!, rowsOf(panel)).changeCount).toEqual({ new: 1, changed: 1, rerun: 0 });
+		// a later hold is not the review: the overview stays folded, the held row says nothing more
+		b.finish("M2.1", 2).held("before_start", undefined, "M2.2");
+		panel = panelOf(b.events, true);
+		expect(panel.overview?.expand).toBe(false);
+		expect(rowWith(panel, /^Held before M2\.2/)?.text).toBe("Held before M2.2 · waiting for you");
+		b.resume().begin("M2.2", 1, 2).finish("M2.2").begin("M2.3");
+		panel = panelOf(b.events, true);
+		expect(panel.overview?.changes).toBeUndefined();
+		expect(panel.overview?.rows.some((r) => r.change)).toBe(false);
+		expect(overviewHtml(panel)).not.toContain('class="tag"');
+	});
+
+	it("lists what the repair dropped under the overview's header", () => {
+		const b = repaired("new", TREE3, ["M1", "M2.1", "M2.3", "M3"], ["M2.3"]).held("after_plan", "goal_repair");
+		const panel = panelOf(b.events, true);
+		expect(panel.overview?.changes?.dropped).toEqual([{ id: "M2.2", title: "Module M2.2" }]);
+		const html = overviewHtml(panel);
+		expect(text(html)).toContain("Dropped by the repair: M2.2 Module M2.2");
+		expect(html).toContain('<span class="mono">M2.2</span>');
+		// one line, cut at a narrow width: focusable, with all of it in its tooltip (as the lead line above it)
+		expect(html).toContain('class="ov-why ov-drop" tabindex="0" data-tip="Dropped by the repair: M2.2 Module M2.2"');
+	});
+
+	it("tags the goal card's folders as the overview tags its rows", () => {
+		const panel = panelOf(repaired("new").held("after_plan", "goal_repair").events, true);
+		const html = renderToStaticMarkup(
+			createElement(GoalDetails, { panel, node: TREE2.children[1]!, ui: ui({ goalPath: ["M2"] }) }),
+		);
+		// drawn with no-break spaces inside a part, never broken mid-word, so a narrow card wraps it only between parts
+		const tag = (words: string) =>
+			`<span class="tag" style="overflow-wrap:normal">${words}<span class="sr-only"> after your goal change</span></span>`;
+		expect(html).toContain(tag("runs\u00a0again"));
+		expect(html).toContain(tag("changed"));
+		expect(html).toContain(tag("new"));
+		// the root's folders count the leaves under M2
+		const root = renderToStaticMarkup(
+			createElement(GoalDetails, { panel, node: TREE2, ui: ui({ goalPath: ["root"] }) }),
+		);
+		expect(root).toContain(tag("1\u00a0changed · 1\u00a0new · 1\u00a0runs\u00a0again"));
+	});
+
+	it("holds after a failed repair with the plan as it was: no marks, the held row says it failed", () => {
+		const b = upToChange()
+			.editGoal()
+			.close("M2.1.1", "goal_revision", GOAL_REVISION_SUMMARY)
+			.repairEnded("failed", { error: "The planner gave up" })
+			.held("after_plan", "goal_repair_failed");
+		const panel = panelOf(b.events, true);
+		expect(panel.overview?.changes).toBeUndefined();
+		expect(rowWith(panel, /^Held after plan/)?.text).toBe(
+			"Held after plan · the goal change failed, the plan stays · waiting for you",
+		);
+	});
+
+	it("marks nothing for a plan the agent re-planned, or one a redo restored", () => {
+		const b = trace()
+			.start()
+			.plan(TREE1, ["M1", "M2.1", "M2.2", "M3"])
+			.begin("M1")
+			.finish("M1")
+			.plan(TREE2, ORDER, { version: 2 })
+			.held("after_plan");
+		const panel = panelOf(b.events, true);
+		expect(planChanges(reduceTrace(b.events), b.events)).toBeUndefined();
+		expect(panel.overview?.expand).toBe(true);
+		expect(panel.overview?.rows.some((r) => r.change)).toBe(false);
+		expect(rowWith(panel, /^Held after plan/)?.text).toBe("Held after plan · waiting for you");
+		// a redo past the repair restores the plan before it (cause redo_restore): nothing is marked any more
+		const restored = repaired("new")
+			.held("after_plan", "goal_repair")
+			.resume()
+			.plan(
+				TREE1,
+				["M1", "M2.1", "M2.2", "M3"],
+				{
+					version: 3,
+					author: "user",
+					rationale: "Restored the plan from before M1 for the redo",
+					cause: { kind: "redo_restore", moduleId: "M1" },
+				},
+				[],
+			);
+		expect(panelOf(restored.events, true).overview?.changes).toBeUndefined();
 	});
 });

@@ -278,7 +278,7 @@ function RunPanel({ runId, initialView, initialT, study, probe, log: logSetup, o
 	);
 	const controls = useControls(replaying ? undefined : runId, connection, state.pendingBoundary?.boundaryId);
 	const ui = useUi(panel, controls, { view: initialView, theme: shownTheme() });
-	const { keydown, dismissPop, setView, toggleTheme, suspend } = ui;
+	const { keydown, dismissPop, setView, toggleTheme, suspend, serverError } = ui;
 	const view = ui.s.view;
 	useWaiting(panel.now.kind === "waiting");
 
@@ -368,9 +368,13 @@ function RunPanel({ runId, initialView, initialT, study, probe, log: logSetup, o
 	}, [at]);
 
 	// ---- server errors and a lost connection ----
+	// a refused request also tells what waited on its answer to stop waiting (a goal change refused before the
+	// run turned busy: GoalDetails' "Goal revision requested")
 	useEffect(() => {
-		if (connection.errorId && connection.error) toast(connection.error, { error: true });
-	}, [connection.errorId, connection.error]);
+		if (!connection.errorId || !connection.error) return;
+		toast(connection.error, { error: true });
+		serverError();
+	}, [connection.errorId, connection.error, serverError]);
 	const wasConnected = useRef(false);
 	useEffect(() => {
 		if (connection.connected) wasConnected.current = true;

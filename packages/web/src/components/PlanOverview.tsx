@@ -7,7 +7,9 @@
  * instructions. Every goal, including the root and parents, has a contract editor in a live run;
  * saving repairs the related plan before execution resumes at a review boundary.
  *
- * It opens while the plan can still be shaped before its work starts (the hold after the plan) and
+ * It opens while the plan can still be shaped before its work starts (the hold after the plan, and the
+ * review hold after a goal repair, where each row the repair touched carries a tag: `new`, `changed`, `runs
+ * again`, a parent its count, and a line under the header names what it dropped) and
  * folds to its header line once the work goes on (Continue folds it); the toggle at its top right
  * opens it again at any time. The overview sits above the card instead of replacing it: a row (like
  * its station) selects that module's card, which stays the detail (instructions, criteria in full) and
@@ -20,6 +22,7 @@
 
 import type { PlanGoalNode } from "@vcm/protocol";
 import { type CSSProperties, type RefObject, useLayoutEffect, useRef } from "react";
+import { CHANGE_TAG, changeCountText, NO_BREAK } from "../model/goal-change.ts";
 import { goalRow, topGoalId } from "../model/goal-navigation.ts";
 import type { OverviewRow } from "../model/panel.ts";
 import { overviewOpen, type PanelProps, type Ui } from "../state/ui.ts";
@@ -106,6 +109,11 @@ function useComeAndGo(ref: RefObject<HTMLElement | null>, present: boolean): voi
 	});
 }
 
+/** The dropped line in plain text, for its tooltip: `Dropped by the repair: M2.2 Round totals, M2.4 Log codes`. */
+function droppedText(dropped: readonly { id: string; title: string }[]): string {
+	return `Dropped by the repair: ${dropped.map((d) => `${d.id} ${d.title}`).join(", ")}`;
+}
+
 /** `<section class="ov" id="planOv">` in a slot that keeps its place in the page while it comes and goes. */
 export function PlanOverview({ panel, ui }: PlanOverviewProps) {
 	const ov = panel.overview;
@@ -147,6 +155,23 @@ export function PlanOverview({ panel, ui }: PlanOverviewProps) {
 							<Icon name="chevd" size={18} />
 						</button>
 					</header>
+					{/* what the goal repair took out of the plan (its files stay): the rows cannot show it; one line, cut
+					    at a narrow width like the lead above, so it is focusable and its tooltip has all of it */}
+					{ov.changes?.dropped.length ? (
+						// biome-ignore lint/a11y/noNoninteractiveTabindex: focusable so its tooltip (the whole line) shows on keyboard focus
+						<p className="ov-why ov-drop" tabIndex={0} data-tip={droppedText(ov.changes.dropped)}>
+							<Icon name="cut" size={14} />
+							<span className="ov-wt">
+								Dropped by the repair:{" "}
+								{ov.changes.dropped.map((d, i) => (
+									<span key={d.id}>
+										{i ? ", " : ""}
+										<span className="mono">{d.id}</span> {d.title}
+									</span>
+								))}
+							</span>
+						</p>
+					) : null}
 					<div className="ov-body" ref={bodyRef}>
 						{open ? <GoalContainers panel={panel} ui={ui} /> : null}
 					</div>
@@ -211,6 +236,12 @@ function Row({
 	const k = `ov-${r.id}`;
 	/* the rail into a module is travelled once it has started (as on the line) */
 	const ran = r.status !== "pending" && r.status !== "replaced";
+	/* after a goal repair: what it did to this goal (its name says it in words) */
+	const tag = r.change
+		? CHANGE_TAG[r.change].replaceAll(" ", NO_BREAK)
+		: r.changeCount
+			? changeCountText(r.changeCount, NO_BREAK)
+			: undefined;
 	return (
 		<li
 			className={ran ? "ovr ran" : "ovr"}
@@ -254,6 +285,7 @@ function Row({
 					) : null}
 				</span>
 				<span className="ov-f">
+					{tag ? <span className="tag">{tag}</span> : null}
 					{branch?.children.length ? (
 						<Icon name="chevr" size={16} />
 					) : r.yours ? (

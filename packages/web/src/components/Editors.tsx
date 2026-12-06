@@ -6,11 +6,24 @@
  *   consequence preview (Restore files, Rewind strip, Agent stops/idle) from redoPreview(). Port of
  *   redoPanel()/rewindStrip().
  * Neither knows which view it is in: what they send and where focus returns is up to the UI store.
+ * While the plan is revised after a goal change (or a redo set up), both stay open with your text, their send
+ * button says it waits (aria-disabled, a `.when` line) and the UI store sends nothing (web-live-gaps T3). A
+ * change whose module got a new version while it was open (a goal repair rewrote it) says so above its text.
  */
 
 import type { ModuleId } from "@vcm/protocol";
 import { joinAnd } from "../model/format.ts";
-import { byIcon, type ModView, type RedoPreview, redoPreview, type VersionView } from "../model/panel.ts";
+import {
+	BUSY_UNTIL,
+	busyWhat,
+	byIcon,
+	byWords,
+	type ModView,
+	type Panel,
+	type RedoPreview,
+	redoPreview,
+	type VersionView,
+} from "../model/panel.ts";
 import type { PanelProps } from "../state/ui.ts";
 import { Icon } from "../ui/icons.tsx";
 import { Glyph } from "../ui/primitives.tsx";
@@ -32,10 +45,17 @@ function VersionStep({ cur }: { cur: VersionView }) {
 	);
 }
 
+/** While the server is busy (a goal repair, a redo's setup): what sending waits for (`the plan revision finishes`). */
+function heldUntil(panel: Panel): string | undefined {
+	const what = busyWhat(panel);
+	return what ? BUSY_UNTIL[what] : undefined;
+}
+
 /** `<div class="ed" id="edPanel">` for `ui.s.editor` of kind change or correct. */
 export function Editor({ panel, ui, mod }: EditorProps) {
 	const ed = ui.s.editor;
 	if (!ed || ed.kind === "redo") return null;
+	const until = heldUntil(panel);
 	const field = (
 		<textarea
 			id="edText"
@@ -54,6 +74,8 @@ export function Editor({ panel, ui, mod }: EditorProps) {
 		</button>
 	);
 	if (ed.kind === "change") {
+		// the instructions moved on since your text started from them (a goal repair rewrote them): Save asks first
+		const moved = ed.base !== undefined && ed.base !== mod.cur.v;
 		return (
 			// biome-ignore lint/a11y/useSemanticElements: the mockup's role="group" (a fieldset would restyle it)
 			<div className="ed" id="edPanel" role="group" aria-labelledby="edH">
@@ -62,14 +84,34 @@ export function Editor({ panel, ui, mod }: EditorProps) {
 					Instructions for <span className="mono">{mod.id}</span>
 					<VersionStep cur={mod.cur} />
 				</div>
+				{moved ? (
+					<div className="flagbar" role="note">
+						<Icon name="flag" size={16} />
+						<span>
+							Instructions changed to v{mod.cur.v} by {byWords(mod.cur.by)} since you opened this
+						</span>
+					</div>
+				) : null}
 				{field}
 				<div className="when">
 					<Icon name="clock" size={14} />
 					Used when {mod.id} starts
 				</div>
+				{until ? (
+					<div className="when">
+						<Icon name="clock" size={14} />
+						Saving waits until {until}
+					</div>
+				) : null}
 				<div className="row">
 					{cancel}
-					<button type="button" className="btn primary" data-k="edsave" onClick={ui.saveEditor}>
+					<button
+						type="button"
+						className="btn primary"
+						data-k="edsave"
+						aria-disabled={until ? true : undefined}
+						onClick={ui.saveEditor}
+					>
 						<Icon name="check" size={16} />
 						Save as v{mod.cur.v + 1}
 					</button>
@@ -87,11 +129,17 @@ export function Editor({ panel, ui, mod }: EditorProps) {
 			{field}
 			<div className="when">
 				<Icon name="clock" size={14} />
-				{panel.now.when}
+				{until ? `Sending waits until ${until}` : panel.now.when}
 			</div>
 			<div className="row">
 				{cancel}
-				<button type="button" className="btn primary" data-k="edsave" onClick={ui.saveEditor}>
+				<button
+					type="button"
+					className="btn primary"
+					data-k="edsave"
+					aria-disabled={until ? true : undefined}
+					onClick={ui.saveEditor}
+				>
 					<Icon name="send" size={16} />
 					Send correction
 				</button>
@@ -145,6 +193,7 @@ export function RedoPanel({ panel, ui, mod }: EditorProps) {
 		totalEvents: panel.events.length,
 	};
 	const running = preview.running;
+	const until = heldUntil(panel);
 	return (
 		<section className="redo" id="redoPanel" aria-labelledby="redoH">
 			<div className="redo-h">
@@ -231,16 +280,22 @@ export function RedoPanel({ panel, ui, mod }: EditorProps) {
 					</span>
 				</li>
 			</ul>
+			{until ? (
+				<div className="when">
+					<Icon name="clock" size={14} />
+					Redo waits until {until}
+				</div>
+			) : null}
 			<div className="row">
 				<button type="button" className="btn" data-k="rdcancel" onClick={() => ui.closeEditor(false)}>
 					Cancel
 				</button>
-				{/* while the server sets up a redo, another one would be refused */}
+				{/* while the server sets up a redo or revises the plan, a redo would be refused */}
 				<button
 					type="button"
 					className="btn danger"
 					data-k="rdgo"
-					aria-disabled={panel.busy || undefined}
+					aria-disabled={until ? true : undefined}
 					onClick={ui.redoGo}
 				>
 					<Icon name="undo" size={16} />
