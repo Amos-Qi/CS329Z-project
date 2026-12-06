@@ -33,18 +33,26 @@ import {
 	legacyGoalEditNote,
 	type ModuleEdit,
 	normalizePath,
+	PROTOCOL_VERSION,
+	type ProtocolKnobs,
 	type RunControlState,
 	type RunEndReason,
+	type RunSettings,
 	type RunSummary,
 	redoInvalidation,
 	redoRestoreRationale,
 	reduceTrace,
+	resolveKnobs,
+	TRACE_VERSION,
 	type TraceEventBody,
+	UNASSIGNED,
 } from "@vcm/protocol";
 import type { ShutdownOutcome } from "./app.ts";
 import { BoundaryGate } from "./boundary-gate.ts";
 import { Checkpointer } from "./checkpointer.ts";
+import { codeVersion } from "./config.ts";
 import { ApiError } from "./errors.ts";
+import { buildRunRecord, runStats, writeRecordFile } from "./run-record.ts";
 import type { SessionFactory } from "./session.ts";
 import { settlesWithin } from "./shutdown.ts";
 import { makeRewriter, prepareWorkspace, type TaskSpec, type Variant } from "./tasks.ts";
@@ -61,9 +69,13 @@ export interface RunOptions {
 	workspace?: string;
 	/** Preserve an external benchmark's exact instruction as the user prompt. */
 	prompt?: string;
-	requirePlan?: boolean;
-	/** Block edit/write outside a module (the extension's light gate). */
-	gateEdits?: boolean;
+	/**
+	 * The protocol knobs, merged over DEFAULT_KNOBS (the production defaults: gate "all", 2 calls before a plan,
+	 * limits 8 / 200 / 200) and range-checked (an invalid knob throws). run_started records the effective set.
+	 */
+	knobs?: Partial<ProtocolKnobs>;
+	/** How the run was started, for run_started.settings: the agent (default "model") and its thinking level. */
+	settings?: Partial<Pick<RunSettings, "agent" | "thinking">>;
 }
 
 /** Raw session events worth archiving for the omission audit (streaming deltas are skipped). */
@@ -126,6 +138,8 @@ export class Run {
 	private sealed = false;
 	private disposed = false;
 	private readonly promptOverride: string | undefined;
+	/** run_started.settings. */
+	private readonly settings: RunSettings;
 	private interventions = 0;
 	/** Steered notes and corrections not yet delivered to the agent: intervention id → steered text. */
 	private readonly steered = new Map<string, string>();
@@ -144,6 +158,12 @@ export class Run {
 		this.runDir = options.runDir;
 		this.workspace = options.workspace ?? join(options.runDir, "workspace");
 		this.promptOverride = options.prompt;
+		this.settings = {
+			agent: options.settings?.agent ?? "model",
+			arm: "modules",
+			...(options.settings?.thinking !== undefined && { thinking: options.settings.thinking }),
+			pauseAfterPlan: options.pauseAfterPlan ?? false,
+		};
 		this.rawFile = join(options.runDir, "raw.jsonl");
 		this.trace = trace;
 		this.store = extension.store;
@@ -159,6 +179,9 @@ export class Run {
 	}
 
 	static async create(options: RunOptions): Promise<Run> {
+		// an invalid knob throws here, before the run folder exists. The server's defaults are the production ones
+		// (gate "all"), not the extension library's (gate "off")
+		const knobs = resolveKnobs(options.knobs);
 		mkdirSync(options.runDir, { recursive: true });
 		const trace = new TraceStore(join(options.runDir, "trace.jsonl"));
 		// The extension needs the host before the Run exists, so route its calls through a late-bound reference.
@@ -189,10 +212,7 @@ export class Run {
 			diffCheckpoints: (from, to) => (run as Run).checkpointer.diff(from, to),
 			rewriteToolResult: makeRewriter(options.variant),
 		};
-		const extension = createModulesExtension(host, {
-			gateEdits: options.gateEdits ?? true,
-			requirePlan: options.requirePlan,
-		});
+		const extension = createModulesExtension(host, { knobs });
 		run = new Run(options, extension, trace, host);
 
 		if (!options.workspace) await prepareWorkspace(options.task, options.variant, run.workspace);
@@ -272,6 +292,10 @@ export class Run {
 				model: this.model,
 				variant: this.variant?.id,
 				workspace: this.workspace,
+				traceVersion: TRACE_VERSION,
+				// the knobs the extension resolved: what the run really used
+				protocol: { version: PROTOCOL_VERSION, knobs: this.extension.knobs, ...codeVersion() },
+				settings: this.settings,
 			},
 			prompt: this.prompt,
 		});
@@ -359,8 +383,9 @@ export class Run {
 		// 5. stats (never throws)
 		this.writeStats();
 		// 6.
-		this.appendRunEnded(ending);
-		// 7. hook (A-run-records): write record.json, in try/catch
+		const ended = this.appendRunEnded(ending);
+		// 7. record.json (never throws), only after this end's run_ended; a redo after the end rewrites it
+		if (ended) this.writeRecord();
 		// 8. an armed pause belongs to the run that ended: a later redo must not hold at its first boundary
 		this.disarm();
 	}
@@ -391,11 +416,12 @@ export class Run {
 		return { status: "completed", reason: "done", ...detail };
 	}
 
-	/** Appends run_ended unless this opening already has one (shutdown's fallback may have written it). */
-	private appendRunEnded(ending: RunEnding): void {
-		if (this.finalized || this.endState === "ended") return;
+	/** Appends run_ended unless this opening already has one (shutdown's fallback may have written it); true if it did. */
+	private appendRunEnded(ending: RunEnding): boolean {
+		if (this.finalized || this.endState === "ended") return false;
 		this.trace.append({ type: "run_ended", ...ending });
 		this.endState = "ended";
+		return true;
 	}
 
 	/**
@@ -496,6 +522,7 @@ export class Run {
 		this.trace.append({ type: "run_ended", status: "aborted", reason: "shutdown", detail });
 		this.endState = "ended";
 		this.sealed = true;
+		this.writeRecord();
 		this.disarm();
 	}
 
@@ -810,19 +837,43 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 				unattributedChanges.push({ attemptId: null, path: change.path, patch: change.patch });
 			}
 		}
+		// calls the module gate refused never ran: counted apart, in neither number (D-T5c)
+		const blocked = state.actionOrder.filter((id) => state.actions[id]?.blocked).length;
+		const unassigned = (state.actionsByAttempt[UNASSIGNED] ?? []).filter((id) => !state.actions[id]?.blocked).length;
 		return {
 			missingActions: [...this.rawToolCalls].filter((id) => !traced.has(id)),
 			unattributedChanges,
-			assignedActions: state.actionOrder.length - (state.actionsByAttempt.unassigned?.length ?? 0),
-			unassignedActions: state.actionsByAttempt.unassigned?.length ?? 0,
+			assignedActions: state.actionOrder.length - blocked - unassigned,
+			unassignedActions: unassigned,
+			blockedActions: blocked,
 		};
 	}
 
+	/** stats.json: pi's session stats, plus the planner's usage from the trace (runStats). */
 	private writeStats(): void {
 		try {
-			writeFileSync(join(this.runDir, "stats.json"), JSON.stringify(this.session.getSessionStats(), null, 2));
+			writeFileSync(
+				join(this.runDir, "stats.json"),
+				JSON.stringify(runStats(this.session.getSessionStats(), this.trace.events), null, 2),
+			);
 		} catch {
 			// Stats are a convenience; never fail a run over them.
+		}
+	}
+
+	/** record.json (run-record.ts), after run_ended. Session stats pi cannot give are recorded as unknown (null). */
+	private writeRecord(): void {
+		let stats: ReturnType<AgentSession["getSessionStats"]> | undefined;
+		try {
+			stats = this.session.getSessionStats();
+		} catch {
+			stats = undefined;
+		}
+		try {
+			writeRecordFile(this.runDir, buildRunRecord(this.trace.events, stats));
+		} catch (e) {
+			// like the stats, a record is never worth failing a run over
+			console.error(`[vcm] writing record.json for ${this.runId} failed:`, e);
 		}
 	}
 

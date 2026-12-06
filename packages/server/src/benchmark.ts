@@ -1,9 +1,11 @@
 /** Run the real module workflow in Harbor's prepared repository, keeping verifier execution in Harbor. */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import { reduceTrace } from "@vcm/protocol";
+import { DEFAULT_KNOBS, reduceTrace } from "@vcm/protocol";
 import { Run } from "./run.ts";
+import { buildRunRecord, readStats } from "./run-record.ts";
 import type { SessionFactory } from "./session.ts";
+import { installShutdown, type ShutdownOptions } from "./shutdown.ts";
 
 export interface BenchmarkOptions {
 	workspace: string;
@@ -11,7 +13,15 @@ export interface BenchmarkOptions {
 	instruction: string;
 	createSession: SessionFactory;
 	signal?: AbortSignal;
+	/** The model's thinking level, for run_started.settings. */
+	thinking?: string;
 }
+
+/**
+ * The benchmark's protocol: a plan before anything but reads, and the full gate. Independent of the server's
+ * environment (a Harbor container has no repo .env), so every benchmark run uses the same rules.
+ */
+export const BENCHMARK_KNOBS = Object.freeze({ ...DEFAULT_KNOBS, requirePlan: true, gate: "all" as const });
 
 export async function runBenchmark(options: BenchmarkOptions) {
 	const workspace = resolve(options.workspace);
@@ -28,8 +38,8 @@ export async function runBenchmark(options: BenchmarkOptions) {
 		runDir: outputDir,
 		workspace,
 		prompt: options.instruction,
-		requirePlan: true,
-		gateEdits: true,
+		knobs: BENCHMARK_KNOBS,
+		settings: { agent: "benchmark", thinking: options.thinking },
 		pauseAfterPlan: false,
 		task: {
 			id: "harbor-task",
@@ -66,25 +76,20 @@ export async function runBenchmark(options: BenchmarkOptions) {
 		await (interrupted ?? run.settled());
 		const state = reduceTrace(run.trace.events);
 		const plan = run.store.currentPlan;
+		// the same record endRun wrote to record.json (the output dir is the run dir)
+		const record = buildRunRecord(run.trace.events, readStats(outputDir));
 		const summary = {
 			status: state.status === "completed" && !plan ? "error" : state.status,
 			error: !plan && state.status === "completed" ? "Agent did not produce a module plan." : state.error,
 			model: run.model,
 			modules: plan?.moduleOrder.length ?? 0,
 			attempts: state.attemptOrder.length,
-			completedModules:
-				plan?.moduleOrder.filter(
-					(id) =>
-						state.attemptOrder
-							.map((key) => state.attempts[key])
-							.filter(
-								(attempt) =>
-									attempt?.moduleId === id && attempt.status !== "invalidated" && attempt.status !== "abandoned",
-							)
-							.at(-1)?.status === "completed",
-				).length ?? 0,
+			completedModules: record.compliance.completedModules,
 			verifier: "Harbor evaluates the modified task repository after agent execution.",
-			usageScope: "stats.json contains execution-session usage; planning calls are not included.",
+			/** Session, planning and repair usage, and their total (record.json's usage block). */
+			usage: record.usage,
+			protocol: record.protocol,
+			wallSeconds: record.wallSeconds,
 		};
 		writeFileSync(resolve(outputDir, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
 		writeFileSync(resolve(outputDir, "plan.json"), `${JSON.stringify(plan ?? null, null, 2)}\n`);
@@ -96,4 +101,34 @@ export async function runBenchmark(options: BenchmarkOptions) {
 		options.signal?.removeEventListener("abort", stop);
 		run.dispose();
 	}
+}
+
+/**
+ * benchmark-cli's signals (SIGINT, SIGTERM): the first one aborts the benchmark ("Benchmark interrupted"), which
+ * ends the run as the host (run_ended{aborted, reason "shutdown", detail}), and waits for runBenchmark to write its
+ * files. Repeats that arrive with it (Harbor or a terminal signalling the whole process group) are ignored; a
+ * second Ctrl-C a second or more later, or the deadline, exits at once (130, 1). A clean interrupt does not exit:
+ * the CLI prints the summary and ends as usual. Returns a function that removes the handlers.
+ */
+export function interruptOnSignal(
+	abort: AbortController,
+	benchmark: () => Promise<unknown> | undefined,
+	options: Pick<ShutdownOptions, "proc" | "exit" | "now" | "log"> & { deadlineMs?: number } = {},
+): () => void {
+	const exit = options.exit ?? ((code: number) => process.exit(code));
+	return installShutdown({
+		signals: ["SIGINT", "SIGTERM"],
+		// Run.shutdown's budget (4 s) plus the summary, plan and patch export
+		deadlineMs: options.deadlineMs ?? 15_000,
+		shutdown: async () => {
+			abort.abort(new Error("Benchmark interrupted"));
+			await benchmark()?.catch(() => undefined);
+		},
+		exit: (code) => {
+			if (code !== 0) exit(code);
+		},
+		...(options.proc && { proc: options.proc }),
+		...(options.now && { now: options.now }),
+		...(options.log && { log: options.log }),
+	});
 }
