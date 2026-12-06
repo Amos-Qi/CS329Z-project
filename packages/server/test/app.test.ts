@@ -72,6 +72,7 @@ function fakeBackend(over: Partial<RunBackend> = {}, live: Record<string, LiveRu
 	const started: StartRunRequest[] = [];
 	const backend: RunBackend = {
 		listRuns: () => [SUMMARY],
+		runSummary: (runId) => (runId === "r1" ? SUMMARY : undefined),
 		trace: (runId) => (runId === "r1" ? EVENTS : undefined),
 		live: (runId) => (Object.hasOwn(live, runId) ? live[runId] : undefined),
 		listTasks: () => [{ id: "toy", title: "Toy", split: "dev", variants: [], scripted: true }],
@@ -359,6 +360,24 @@ describe("HTTP: reading", () => {
 		expect(known.json()).toEqual(EVENTS);
 	});
 
+	it("serves one run's summary at /api/runs/:id, checking the id the same way", async () => {
+		const app = makeApp();
+		const known = await call(app, { url: "/api/runs/r1" });
+		expect(known.status).toBe(200);
+		expect(known.json()).toEqual(SUMMARY);
+		expect(known.headers["cache-control"]).toBe("no-store");
+		expectError(await call(app, { url: "/api/runs/missing-run" }), 404, "unknown_run");
+		expectError(await call(app, { url: "/api/runs/..%2F..%2Fpackage" }), 400, "bad_run_id");
+		expectError(await call(app, { url: "/api/runs/%E0%A4%A" }), 400, "bad_run_id");
+		expectError(await call(app, { url: "/api/runs/a%20b" }), 400, "bad_run_id");
+		// URL normalisation turns it into /api/
+		expectError(await call(app, { url: "/api/runs/%2e%2e" }), 404, "not_found");
+		expectError(await call(app, { url: "/api/runs/r1/other" }), 404, "not_found");
+		const post = await call(app, { method: "POST", url: "/api/runs/r1", headers: JSON_TYPE, body: "{}" });
+		expectError(post, 405, "method_not_allowed");
+		expect(post.headers.allow).toBe("GET");
+	});
+
 	it("answers 404 for unknown paths and 405 with Allow for the wrong method", async () => {
 		const app = makeApp();
 		expectError(await call(app, { url: "/api/nope" }), 404, "not_found");
@@ -607,9 +626,47 @@ describe("RunManager as the backend", () => {
 		mkdirSync(join(dir, "harbor"));
 		const app = makeApp({ backend: m });
 		expectError(await call(app, { url: "/api/runs/harbor/trace" }), 404, "unknown_run");
+		expectError(await call(app, { url: "/api/runs/harbor" }), 404, "unknown_run");
 		const sent: ServerMessage[] = [];
 		await app.connect((message) => sent.push(message)).message(JSON.stringify({ type: "subscribe", runId: "harbor" }));
 		expect(sent[0]).toEqual({ type: "events", runId: "harbor", events: [] });
+	});
+
+	it("lists a Harbor trial and serves its summary, trace and subscription by its harbor.<job>.<trial> id", async () => {
+		const { m, dir } = manager();
+		const trialDir = join(dir, "harbor", "job1", "trial1");
+		mkdirSync(join(trialDir, "agent", "vcm"), { recursive: true });
+		const harborEvents = [
+			{ ...EVENTS[0], run: { runId: "harbor-task", taskId: "harbor-task", model: "m", workspace: "/testbed" } },
+		] as TraceEvent[];
+		writeFileSync(join(trialDir, "agent", "vcm", "trace.jsonl"), `${JSON.stringify(harborEvents[0])}\n`);
+		writeFileSync(
+			join(trialDir, "result.json"),
+			JSON.stringify({ task_name: "django__django-11099", verifier_result: { rewards: { reward: 1 } } }),
+		);
+		const app = makeApp({ backend: m });
+		const benchmark = {
+			dataset: "swebench",
+			job: "job1",
+			trial: "trial1",
+			instance: "django__django-11099",
+			reward: 1,
+		};
+		const runs = await call(app, { url: "/api/runs" });
+		expect(runs.json()).toEqual([
+			expect.objectContaining({ runId: "harbor.job1.trial1", title: "django__django-11099", benchmark }),
+		]);
+		const one = await call(app, { url: "/api/runs/harbor.job1.trial1" });
+		expect(one.status).toBe(200);
+		expect(one.json()).toMatchObject({ runId: "harbor.job1.trial1", status: "incomplete", benchmark });
+		expect((await call(app, { url: "/api/runs/harbor.job1.trial1/trace" })).json()).toEqual(harborEvents);
+		expectError(await call(app, { url: "/api/runs/harbor.job1.trial1%2F..%2F../trace" }), 400, "bad_run_id");
+		expectError(await call(app, { url: "/api/runs/harbor.job1../trace" }), 404, "unknown_run");
+		const sent: ServerMessage[] = [];
+		await app
+			.connect((message) => sent.push(message))
+			.message(JSON.stringify({ type: "subscribe", runId: "harbor.job1.trial1" }));
+		expect(sent[0]).toEqual({ type: "events", runId: "harbor.job1.trial1", events: harborEvents });
 	});
 
 	it("refuses an agent that is not configured, an unknown task and an unknown variant, and creates nothing", async () => {

@@ -44,6 +44,8 @@ export interface LiveRunHandle {
 /** What the HTTP/WS layer needs from runs. RunManager implements it; phase 3's guest server supplies its own. */
 export interface RunBackend {
 	listRuns(): RunSummary[];
+	/** One run's summary, as listRuns gives it (with `benchmark` for a benchmark trial); undefined: no such run. */
+	runSummary(runId: string): RunSummary | undefined;
 	/** undefined: no such run, live or recorded. */
 	trace(runId: string): TraceEvent[] | undefined;
 	live(runId: string): LiveRunHandle | undefined;
@@ -100,6 +102,19 @@ const MAX_LOGGED_REFUSALS = 100;
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** The run id in a URL path segment, decoded and checked (400 bad_run_id) before it reaches the backend. */
+function runIdParam(raw: string): string {
+	let runId: string;
+	try {
+		runId = decodeURIComponent(raw);
+	} catch {
+		throw new ApiError(400, "bad_run_id", "The run id is not valid (a malformed %-escape)");
+	}
+	if (!isRunId(runId))
+		throw new ApiError(400, "bad_run_id", "The run id is not valid (letters, digits, '.', '_', '-')");
+	return runId;
+}
+
 export function createApp(options: AppOptions): App {
 	const { backend, policy, info, studyLog } = options;
 	const log = options.log ?? console;
@@ -125,17 +140,21 @@ export function createApp(options: AppOptions): App {
 			},
 		},
 		{
+			path: /^\/api\/runs\/([^/]+)$/,
+			methods: {
+				GET: (_req, res, [raw = ""]) => {
+					const runId = runIdParam(raw);
+					const summary = backend.runSummary(runId);
+					if (!summary) throw new ApiError(404, "unknown_run", `No run ${runId}`);
+					sendJson(res, 200, summary);
+				},
+			},
+		},
+		{
 			path: /^\/api\/runs\/([^/]+)\/trace$/,
 			methods: {
 				GET: (_req, res, [raw = ""]) => {
-					let runId: string;
-					try {
-						runId = decodeURIComponent(raw);
-					} catch {
-						throw new ApiError(400, "bad_run_id", "The run id is not valid (a malformed %-escape)");
-					}
-					if (!isRunId(runId))
-						throw new ApiError(400, "bad_run_id", "The run id is not valid (letters, digits, '.', '_', '-')");
+					const runId = runIdParam(raw);
 					const events = backend.trace(runId);
 					if (!events) throw new ApiError(404, "unknown_run", `No run ${runId}`);
 					sendJson(res, 200, events);
