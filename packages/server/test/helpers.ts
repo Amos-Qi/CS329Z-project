@@ -3,7 +3,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { type FauxResponseStep, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/compat";
+import {
+	type FauxResponseFactory,
+	type FauxResponseStep,
+	fauxAssistantMessage,
+	fauxText,
+	fauxToolCall,
+} from "@earendil-works/pi-ai/compat";
 import { createFauxSession, type FauxSession, type FauxSessionOptions } from "@vcm/extension/testing";
 import type { TraceEvent } from "@vcm/protocol";
 import type { Run } from "../src/run.ts";
@@ -16,6 +22,27 @@ export function toolCall(name: string, args: object) {
 /** An assistant turn that makes one tool call. */
 export function call(name: string, args: object) {
 	return fauxAssistantMessage(toolCall(name, args), { stopReason: "toolUse" });
+}
+
+/**
+ * A model call that does not answer until it is aborted (Stop, a redo, a goal edit): the agent is "thinking".
+ * `called` resolves when the call starts, so a test can act mid-module without a sleeping subprocess.
+ */
+export function untilAborted(): { step: FauxResponseFactory; called: Promise<void> } {
+	let entered!: () => void;
+	const called = new Promise<void>((resolve) => {
+		entered = resolve;
+	});
+	const step: FauxResponseFactory = (_context, options) =>
+		new Promise((resolve) => {
+			entered();
+			const signal = options?.signal;
+			// pi sees the aborted signal and records an aborted message instead of this text
+			const answer = () => resolve(fauxAssistantMessage(fauxText("(interrupted)")));
+			if (signal?.aborted) answer();
+			else signal?.addEventListener("abort", answer, { once: true });
+		});
+	return { step, called };
 }
 
 /** A two-module plan: M1 writes a.txt, M2 (depends on M1) writes b.txt. */

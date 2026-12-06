@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type FauxResponseStep, fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/compat";
-import { computeFlags, displayStatus, queuedNotes, reduceTrace } from "@vcm/protocol";
+import { computeFlags, displayStatus, incompletePlanError, queuedNotes, reduceTrace } from "@vcm/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEMO_TASK, demoSessionFactory } from "../src/demo-agent.ts";
 import { Run } from "../src/run.ts";
@@ -73,6 +73,23 @@ describe("Run", () => {
 			const state = reduceTrace(run.trace.events);
 			expect(state.status).toBe("error");
 			expect(state.error).toContain("Next unfinished module: M1");
+			// the wording since #17, built from the protocol constant (older readers parse it)
+			expect(state.error).toBe(incompletePlanError("M1"));
+			const ended = run.trace.events.at(-1);
+			expect(ended).toMatchObject({ type: "run_ended", reason: "incomplete_plan", nextModule: "M1" });
+			const closes = run.trace.events.filter((e) => e.type === "attempt_ended" && e.status === "abandoned");
+			if (mode === "active") {
+				// the agent ended its turn with M1 open: closed as unfinished, shown unverified and flagged
+				expect(closes).toEqual([expect.objectContaining({ attemptId: "M1.1", cause: "unfinished" })]);
+				expect(displayStatus(state, "M1")).toBe("unverified");
+				expect(computeFlags(state).find((f) => f.id === "unverified:M1.1")?.text).toBe(
+					"M1 was never finished (no finish_module)",
+				);
+			} else {
+				expect(closes).toEqual([]);
+				expect(displayStatus(state, "M1")).toBe(mode === "failed" ? "failed" : "pending");
+			}
+			expect(Object.values(state.attempts).some((a) => a.status === "running")).toBe(false);
 		},
 	);
 
@@ -364,6 +381,11 @@ describe("Run", () => {
 		const state = reduceTrace(run.trace.events);
 		expect(state.status).toBe("aborted");
 		expect(state.interventions.map((i) => i.kind)).toEqual(["stop"]);
+		// held after the plan, nothing open: a run_end checkpoint without an attempt, then the audit and the end
+		expect(run.trace.events.slice(-3).map((e) => e.type)).toEqual(["checkpoint", "audit", "run_ended"]);
+		const end = run.trace.events.at(-3);
+		expect(end?.type === "checkpoint" && end.checkpoint).toMatchObject({ kind: "run_end", attemptId: undefined });
+		expect(run.trace.events.at(-1)).toMatchObject({ status: "aborted", reason: "stopped" });
 	});
 
 	// stop() aborts the session itself, so this guards the server path; the extension's own handling of
