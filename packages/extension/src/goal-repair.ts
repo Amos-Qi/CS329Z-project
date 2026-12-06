@@ -1,6 +1,7 @@
 import type { GoalEdit, PlanGoalNode } from "@vcm/protocol";
-import { buildLivePlan, type LivePlanProgress } from "./live-plan.ts";
+import { buildLivePlan, type LivePlanProgress, type PlanAnswerRejection } from "./live-plan.ts";
 import type { PlanNodeDecomposer } from "./plan-tree.ts";
+import { topoOrder } from "./plan-validate.ts";
 import type { PlannedModuleInput } from "./store.ts";
 
 export interface GoalRepairOptions {
@@ -10,8 +11,12 @@ export interface GoalRepairOptions {
 	 */
 	maxDepth?: number;
 	maxNodes?: number;
+	/** Retries of a rejected planner answer per node (knob planNodeRetries); absent: buildLivePlan's default. */
+	retries?: number;
 	/** Each node of every rebuilt subtree, as buildLivePlan reports it (paths are relative to that subtree). */
 	onProgress?(progress: LivePlanProgress): void;
+	/** Each rejected planner answer in a rebuilt subtree, as buildLivePlan reports it. */
+	onInvalid?(rejection: PlanAnswerRejection): void;
 }
 
 export interface GoalPatch {
@@ -198,7 +203,14 @@ ${JSON.stringify({ edit, allowedNodeIds: [...allowed], tree: oldTree, modules: o
 					...context,
 					prompt: `Repair only the current subtree. Preserve existing useful work and honor these edited contracts.\n${JSON.stringify({ overallGoal: tree.goal, edit, updates: [...patches.values()], oldSubtree: oldRoot, revisedContract: root })}\n${context.prompt}`,
 				}),
-			{ signal, maxDepth: options.maxDepth, maxNodes: options.maxNodes, onProgress: options.onProgress },
+			{
+				signal,
+				maxDepth: options.maxDepth,
+				maxNodes: options.maxNodes,
+				retries: options.retries,
+				onProgress: options.onProgress,
+				onInvalid: options.onInvalid,
+			},
 		);
 		const mapping = new Map<string, string>();
 		const oldByGoal = new Map<string, PlanGoalNode[]>();
@@ -307,19 +319,12 @@ ${JSON.stringify({ edit, allowedNodeIds: [...allowed], tree: oldTree, modules: o
 				grew = true;
 			}
 	}
-	const ordered: PlannedModuleInput[] = [];
-	const done = new Set<string>();
-	const candidates = [...modules.values()].sort(
-		(a, b) => (order.get(a.id as string) ?? Infinity) - (order.get(b.id as string) ?? Infinity),
+	// the old plan's order where it still applies; rebuilt modules take their predecessors' place
+	const ordered = topoOrder(
+		[...modules.values()],
+		"Goal repair introduced a dependency cycle",
+		(module) => order.get(module.id as string) ?? Number.POSITIVE_INFINITY,
 	);
-	while (ordered.length < modules.size) {
-		const ready = candidates.find(
-			(module) => !done.has(module.id as string) && (module.dependsOn ?? []).every((id) => done.has(id)),
-		);
-		if (!ready) throw new Error("Goal repair introduced a dependency cycle.");
-		ordered.push(ready);
-		done.add(ready.id as string);
-	}
 	signal?.throwIfAborted();
 	return { tree, modules: ordered, affected: [...changed] };
 }

@@ -301,7 +301,54 @@ describe("modules extension", () => {
 		expect(reduceTrace(events).planning[0]?.usage?.tokens.total).toBe(250);
 	});
 
-	it("records a malformed planner answer with its usage and fails the planning", async () => {
+	it("records each malformed planner answer as invalid with its usage, asks the node once more, then fails", async () => {
+		const events: TraceEvent[] = [];
+		const { factory } = createModulesExtension({
+			emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
+			boundary: async () => ({ action: "continue" }),
+		});
+		const prompts: string[] = [];
+		ctx = await createFauxSession(
+			factory,
+			[call("plan_modules", { goal: "Build app", rationale: "Plan first" }), fauxAssistantMessage(fauxText("No."))],
+			{
+				planDecisions: [() => "not json", () => "still not json"],
+				planUsage: { output: 7, totalTokens: 7 },
+				planPrompts: prompts,
+			},
+		);
+		await ctx.session.prompt("Build app");
+		const planning = events.filter((e) => e.type.startsWith("planning_"));
+		const invalid = {
+			type: "planning_step",
+			purpose: "plan-node",
+			path: "root",
+			goal: "Build app",
+			outcome: "invalid",
+			error: expect.stringContaining("JSON"),
+			checked: 0,
+			pending: 0,
+			usage: { tokens: { output: 7, total: 7 } },
+		};
+		expect(planning).toMatchObject([
+			{ type: "planning_started", kind: "plan" },
+			invalid,
+			invalid,
+			{
+				type: "planning_ended",
+				status: "failed",
+				error: expect.stringMatching(/^Planning "Build app" \(root\) failed after 2 answers: .*JSON/),
+				checked: 0,
+				calls: 2,
+				usage: { tokens: { output: 14, total: 14 } },
+			},
+		]);
+		expect(prompts[1]).toContain("Your previous answer was rejected:");
+		expect(planning.at(-1)).not.toHaveProperty("planVersion");
+		expect(reduceTrace(events).plans).toEqual([]);
+	});
+
+	it("a corrected answer after a malformed one completes the plan; both answers are counted", async () => {
 		const events: TraceEvent[] = [];
 		const { factory } = createModulesExtension({
 			emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
@@ -309,35 +356,110 @@ describe("modules extension", () => {
 		});
 		ctx = await createFauxSession(
 			factory,
-			[call("plan_modules", { goal: "Build app", rationale: "Plan first" }), fauxAssistantMessage(fauxText("No."))],
-			{ planDecisions: [() => "not json"], planUsage: { output: 7, totalTokens: 7 } },
+			[call("plan_modules", { goal: "Build app", rationale: "Plan first" }), fauxAssistantMessage(fauxText("Ok."))],
+			{ planDecisions: [() => "```json\n{splittable: false}\n```", { splittable: false }] },
 		);
 		await ctx.session.prompt("Build app");
-		const planning = events.filter((e) => e.type.startsWith("planning_"));
-		expect(planning).toMatchObject([
-			{ type: "planning_started", kind: "plan" },
-			{
-				type: "planning_step",
-				purpose: "plan-node",
-				path: "root",
-				goal: "Build app",
-				outcome: "error",
-				error: expect.stringContaining("JSON"),
-				checked: 0,
-				pending: 0,
-				usage: { tokens: { output: 7, total: 7 } },
-			},
-			{
-				type: "planning_ended",
-				status: "failed",
-				error: expect.stringContaining("JSON"),
-				checked: 0,
-				calls: 1,
-				usage: { tokens: { output: 7, total: 7 } },
-			},
+		const steps = events.filter((e) => e.type === "planning_step");
+		expect(steps.map((s) => [s.path, s.outcome, s.checked])).toEqual([
+			["root", "invalid", 0],
+			["root", "leaf", 1],
 		]);
-		expect(planning.at(-1)).not.toHaveProperty("planVersion");
-		expect(reduceTrace(events).plans).toEqual([]);
+		expect(events.find((e) => e.type === "planning_ended")).toMatchObject({
+			status: "completed",
+			checked: 1,
+			calls: 2,
+			planVersion: 1,
+		});
+		expect(reduceTrace(events).plans[0]?.moduleOrder).toEqual(["M1"]);
+	});
+
+	it("the agent sees why a plan was rejected", async () => {
+		const events: TraceEvent[] = [];
+		const { factory } = createModulesExtension({
+			emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
+			boundary: async () => ({ action: "continue" }),
+		});
+		const spec = (goal: string, dependsOn?: string[]) => ({
+			goal,
+			description: goal,
+			input: [],
+			output: [],
+			dependsOn,
+		});
+		const selfDependent = { splittable: true, children: [spec("A"), spec("B", ["B"])] };
+		ctx = await createFauxSession(
+			factory,
+			[call("plan_modules", { goal: "Build app", rationale: "Plan first" }), fauxAssistantMessage(fauxText("No."))],
+			{ planDecisions: [selfDependent, selfDependent] },
+		);
+		await ctx.session.prompt("Build app");
+		const result = ctx.session.messages.find((m) => m.role === "toolResult" && m.toolName === "plan_modules");
+		expect(JSON.stringify(result)).toContain("lists itself as a prerequisite");
+		expect(JSON.stringify(result)).toContain("failed after 2 answers");
+		expect(events.filter((e) => e.type === "plan_version")).toEqual([]);
+		expect(events.filter((e) => e.type === "planning_step")).toMatchObject([
+			{ path: "root", outcome: "invalid", error: 'Goal "B" lists itself as a prerequisite.' },
+			{ path: "root", outcome: "invalid", error: 'Goal "B" lists itself as a prerequisite.' },
+		]);
+		expect(events.find((e) => e.type === "planning_ended")).toMatchObject({ status: "failed", calls: 2 });
+	});
+
+	it("keeps the rejection reason in the recorded errors when the user's request (the root goal) is long", async () => {
+		const events: TraceEvent[] = [];
+		const { factory } = createModulesExtension({
+			emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
+			boundary: async () => ({ action: "continue" }),
+		});
+		const spec = (goal: string, dependsOn?: string[]) => ({
+			goal,
+			description: goal,
+			input: [],
+			output: [],
+			dependsOn,
+		});
+		const cyclic = { splittable: true, children: [spec("A", ["B"]), spec("B", ["A"])] };
+		const request = `Build a shop.\n\n${"Keep every price in cents and round half up. ".repeat(30)}`;
+		ctx = await createFauxSession(
+			factory,
+			[call("plan_modules", { goal: request, rationale: "Plan first" }), fauxAssistantMessage(fauxText("No."))],
+			{ planDecisions: [cyclic, cyclic] },
+		);
+		await ctx.session.prompt(request);
+		const steps = events.filter((e) => e.type === "planning_step");
+		expect(steps).toHaveLength(2);
+		for (const step of steps)
+			expect(step).toMatchObject({ error: expect.stringMatching(/dependency cycle: A → B → A\.$/) });
+		expect(events.find((e) => e.type === "planning_ended")).toMatchObject({
+			status: "failed",
+			error: expect.stringMatching(
+				/^Planning "Build a shop\. Keep .*" \(root\) failed after 2 answers: .*cycle: A → B → A\.$/,
+			),
+		});
+	});
+
+	it("knob planNodeRetries 0: the first rejected answer fails the planning", async () => {
+		const events: TraceEvent[] = [];
+		const extension = createModulesExtension(
+			{
+				emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
+				boundary: async () => ({ action: "continue" }),
+			},
+			{ knobs: { planNodeRetries: 0 } },
+		);
+		expect(extension.knobs.planNodeRetries).toBe(0);
+		ctx = await createFauxSession(
+			extension.factory,
+			[call("plan_modules", { goal: "Build app", rationale: "Plan first" }), fauxAssistantMessage(fauxText("No."))],
+			{ planDecisions: [() => "not json", { splittable: false }] },
+		);
+		await ctx.session.prompt("Build app");
+		expect(events.filter((e) => e.type === "planning_step").map((e) => e.outcome)).toEqual(["invalid"]);
+		expect(events.find((e) => e.type === "planning_ended")).toMatchObject({
+			status: "failed",
+			error: expect.stringContaining("failed after 1 answer:"),
+			calls: 1,
+		});
 	});
 
 	it("records a provider's error answer with its message and usage, and fails the planning", async () => {
@@ -374,7 +496,7 @@ describe("modules extension", () => {
 		expect(reduceTrace(events).plans).toEqual([]);
 	});
 
-	it("records a parsed answer that breaks the tree as invalid", async () => {
+	it("records a parsed answer that breaks the tree as invalid, for the first answer and the retry", async () => {
 		const events: TraceEvent[] = [];
 		const { factory } = createModulesExtension({
 			emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
@@ -384,16 +506,46 @@ describe("modules extension", () => {
 		ctx = await createFauxSession(
 			factory,
 			[call("plan_modules", { goal: "Build app", rationale: "Plan first" }), fauxAssistantMessage(fauxText("No."))],
-			{ planDecisions: [{ splittable: true, children: [only] }] },
+			{
+				planDecisions: [
+					{ splittable: true, children: [only] },
+					{ splittable: true, children: [only] },
+				],
+			},
 		);
 		await ctx.session.prompt("Build app");
 		const steps = events.filter((e) => e.type === "planning_step");
-		expect(steps).toMatchObject([
-			{ path: "root", outcome: "invalid", error: "A split must produce at least two child subgoals." },
+		const invalid = { path: "root", outcome: "invalid", error: "A split must produce at least two child subgoals." };
+		expect(steps).toMatchObject([invalid, invalid]);
+		expect(events.find((e) => e.type === "planning_ended")).toMatchObject({
+			status: "failed",
+			error: 'Planning "Build app" (root) failed after 2 answers: A split must produce at least two child subgoals.',
+			calls: 2,
+		});
+	});
+
+	it("records an accepted answer that hits a limit as invalid, without asking again", async () => {
+		const events: TraceEvent[] = [];
+		const { factory } = createModulesExtension(
+			{
+				emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
+				boundary: async () => ({ action: "continue" }),
+			},
+			{ knobs: { maxDepth: 0 } },
+		);
+		const spec = (goal: string) => ({ goal, description: goal, input: [], output: [] });
+		ctx = await createFauxSession(
+			factory,
+			[call("plan_modules", { goal: "Build app", rationale: "Plan first" }), fauxAssistantMessage(fauxText("No."))],
+			{ planDecisions: [{ splittable: true, children: [spec("A"), spec("B")] }, { splittable: false }] },
+		);
+		await ctx.session.prompt("Build app");
+		expect(events.filter((e) => e.type === "planning_step")).toMatchObject([
+			{ path: "root", outcome: "invalid", error: "Plan tree exceeds maxDepth at root." },
 		]);
 		expect(events.find((e) => e.type === "planning_ended")).toMatchObject({
 			status: "failed",
-			error: "A split must produce at least two child subgoals.",
+			error: "Plan tree exceeds maxDepth at root.",
 			calls: 1,
 		});
 	});
@@ -450,6 +602,57 @@ describe("modules extension", () => {
 		const count = events.length;
 		await extension.reviseGoal({ ...edit, planVersion: 2 });
 		expect(events.slice(count).filter((e) => e.type.startsWith("planning_"))).toEqual([]);
+	});
+
+	it("records a goal repair's rejected node answer as an invalid repair-decompose step and re-asks it", async () => {
+		const events: TraceEvent[] = [];
+		const extension = createModulesExtension({
+			emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
+			boundary: async () => ({ action: "continue" }),
+		});
+		extension.store.plan(
+			["M1", "M2"].map((id) => ({ id, title: id, purpose: id, instructions: id })),
+			"initial",
+			"agent",
+			{
+				id: "root",
+				goal: "Build app",
+				children: [
+					{ id: "M1", goal: "Storage", moduleId: "M1" },
+					{ id: "M2", goal: "Help", moduleId: "M2" },
+				],
+			},
+		);
+		const spec = (goal: string, dependsOn?: string[]) => ({
+			goal,
+			description: goal,
+			input: [],
+			output: [goal],
+			dependsOn,
+		});
+		ctx = await createFauxSession(extension.factory, [fauxAssistantMessage(fauxText("Ready."))], {
+			planDecisions: [
+				{ splittable: true, children: [spec("Read SQL", ["SQL storage"]), spec("Write SQL")] },
+				{ splittable: true, children: [spec("Read SQL"), spec("Write SQL", ["Read SQL"])] },
+				{ splittable: false },
+				{ splittable: false },
+			],
+		});
+		await ctx.session.prompt("Build app");
+		const edit = { planVersion: 1, nodeId: "M1", goal: "SQL storage", description: "SQLite", input: [], output: [] };
+		const repaired = await extension.reviseGoal(edit);
+		expect(repaired.plan.version).toBe(2);
+		expect(extension.store.latest("M1.2")?.dependsOn).toEqual(["M1.1"]);
+		const steps = events.filter((e) => e.type === "planning_step");
+		expect(steps.map((s) => [s.purpose, s.outcome, s.path])).toEqual([
+			["repair-review", "review", undefined],
+			["repair-decompose", "invalid", "root"],
+			["repair-decompose", "split", "root"],
+			["repair-decompose", "leaf", "root.1"],
+			["repair-decompose", "leaf", "root.2"],
+		]);
+		expect(steps[1]).toMatchObject({ error: expect.stringContaining("a subgoal cannot wait for its own parent") });
+		expect(events.find((e) => e.type === "planning_ended")).toMatchObject({ status: "completed", calls: 5 });
 	});
 
 	it("does not publish a partial tree when node assessment fails", async () => {

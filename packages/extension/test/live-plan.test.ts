@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { buildLivePlan, type LivePlanProgress } from "../src/live-plan.ts";
+import { buildLivePlan, type LivePlanProgress, type PlanAnswerRejection } from "../src/live-plan.ts";
+import type { PlanNodeContext, PlanNodeDecision } from "../src/plan-tree.ts";
+
+const spec = (goal: string, dependsOn?: string[]) => ({
+	goal,
+	description: goal,
+	input: [],
+	output: [goal],
+	...(dependsOn ? { dependsOn } : {}),
+});
+const split = (...children: ReturnType<typeof spec>[]) => ({ splittable: true as const, children });
 
 describe("live plan refinement", () => {
 	it("recursively refines a flat draft instead of accepting its coarse modules as leaves", async () => {
@@ -105,5 +115,194 @@ describe("live plan refinement", () => {
 			{ maxNodes: 4, maxDepth: 1 },
 		);
 		expect(plan.modules.map((module) => module.id)).toEqual(["M1", "M2", "M3"]);
+	});
+
+	describe("checking planner answers at the node", () => {
+		/** A decomposer that answers from a script per call and records the prompts it was given. */
+		function scripted(answers: unknown[]) {
+			const prompts: PlanNodeContext[] = [];
+			const decompose = async (context: PlanNodeContext): Promise<PlanNodeDecision> => {
+				prompts.push(context);
+				const answer = answers.shift() ?? { splittable: false };
+				if (answer instanceof Error) throw answer;
+				return answer as PlanNodeDecision;
+			};
+			return { prompts, decompose };
+		}
+		const selfDependent = split(spec("A"), spec("B", ["B"]));
+
+		it("with retries 0, a child that lists itself fails the planning at once", async () => {
+			const { prompts, decompose } = scripted([selfDependent]);
+			const rejections: PlanAnswerRejection[] = [];
+			await expect(
+				buildLivePlan("Build app", decompose, { retries: 0, onInvalid: (r) => rejections.push(r) }),
+			).rejects.toThrow('Planning "Build app" (root) failed after 1 answer: Goal "B" lists itself as a prerequisite.');
+			expect(prompts).toHaveLength(1);
+			expect(rejections).toEqual([
+				{
+					path: "root",
+					depth: 0,
+					goal: "Build app",
+					error: 'Goal "B" lists itself as a prerequisite.',
+					answer: 1,
+					retrying: false,
+				},
+			]);
+		});
+
+		it("with retries 1, a corrected second answer succeeds; the planner saw why the first was rejected", async () => {
+			const { prompts, decompose } = scripted([selfDependent, split(spec("A"), spec("B", ["a"]))]);
+			const rejections: PlanAnswerRejection[] = [];
+			const plan = await buildLivePlan("Build app", decompose, { retries: 1, onInvalid: (r) => rejections.push(r) });
+			expect(plan.modules.map((module) => [module.id, module.dependsOn])).toEqual([
+				["M1", []],
+				["M2", ["M1"]],
+			]);
+			expect(rejections.map((r) => [r.path, r.answer, r.retrying])).toEqual([["root", 1, true]]);
+			expect(prompts[1]?.node.id).toBe("root");
+			expect(prompts[1]?.prompt).toBe(
+				`${prompts[0]?.prompt}\n\nYour previous answer was rejected: Goal "B" lists itself as a prerequisite.\nReturn corrected JSON only.`,
+			);
+		});
+
+		it("re-asks after bad JSON (a SyntaxError) but never after a provider error", async () => {
+			const bad = scripted([new SyntaxError("Unexpected token 'n'"), { splittable: false }]);
+			const plan = await buildLivePlan("Build app", bad.decompose);
+			expect(plan.modules).toHaveLength(1);
+			expect(bad.prompts[1]?.prompt).toContain("Your previous answer was rejected: Unexpected token 'n'");
+			const failing = scripted([new Error("429 Too Many Requests"), { splittable: false }]);
+			await expect(buildLivePlan("Build app", failing.decompose)).rejects.toThrow(/^429 Too Many Requests$/);
+			expect(failing.prompts).toHaveLength(1);
+		});
+
+		it("uses DEFAULT_KNOBS.planNodeRetries (1) when no retries are given", async () => {
+			const { prompts, decompose } = scripted([selfDependent, selfDependent, { splittable: false }]);
+			await expect(buildLivePlan("Build app", decompose)).rejects.toThrow(
+				'Planning "Build app" (root) failed after 2 answers: Goal "B" lists itself',
+			);
+			expect(prompts).toHaveLength(2);
+		});
+
+		it("does not ask again once the planning was aborted, even with retries left", async () => {
+			const abort = new AbortController();
+			const prompts: PlanNodeContext[] = [];
+			const rejections: PlanAnswerRejection[] = [];
+			const decompose = async (context: PlanNodeContext): Promise<PlanNodeDecision> => {
+				prompts.push(context);
+				abort.abort();
+				return selfDependent;
+			};
+			await expect(
+				buildLivePlan("Build app", decompose, {
+					signal: abort.signal,
+					retries: 3,
+					onInvalid: (r) => rejections.push(r),
+				}),
+			).rejects.toThrow(/aborted/);
+			expect(prompts).toHaveLength(1);
+			expect(rejections.map((r) => [r.answer, r.retrying])).toEqual([[1, false]]);
+		});
+
+		it("does not retry the depth limit (a limit, not a bad answer)", async () => {
+			const { prompts, decompose } = scripted([split(spec("A"), spec("B")), split(spec("A1"), spec("A2"))]);
+			await expect(buildLivePlan("Build app", decompose, { maxDepth: 1, retries: 3 })).rejects.toThrow(
+				"Plan tree exceeds maxDepth at root.1.",
+			);
+			expect(prompts).toHaveLength(2);
+		});
+
+		it("rejects dependencies on non-siblings and on the parent, and sibling cycles", async () => {
+			const fail = (decision: unknown) => buildLivePlan("Build app", scripted([decision]).decompose, { retries: 0 });
+			await expect(fail(split(spec("A"), spec("B", ["Database"])))).rejects.toThrow(
+				'Goal "B" depends on "Database", which is not one of its siblings ("A").',
+			);
+			await expect(fail(split(spec("A", ["Build app"]), spec("B")))).rejects.toThrow(
+				"a subgoal cannot wait for its own parent",
+			);
+			await expect(fail(split(spec("A", ["B"]), spec("B", ["A"])))).rejects.toThrow(
+				'Subgoals of "Build app" form a dependency cycle: A → B → A.',
+			);
+		});
+
+		it("resolves a planner child's prerequisite to its sibling even when another branch has the same goal", async () => {
+			const { decompose } = scripted([
+				split(spec("Storage"), spec("Server")),
+				split(spec("Schema"), spec("Tests", ["schema"])),
+				split(spec("Schema"), spec("Routes", ["Schema"])),
+			]);
+			const plan = await buildLivePlan("Build app", decompose);
+			expect(plan.modules.map((module) => [module.id, module.title, module.dependsOn])).toEqual([
+				["M1.1", "Schema", []],
+				["M1.2", "Tests", ["M1.1"]],
+				["M2.1", "Schema", []],
+				["M2.2", "Routes", ["M2.1"]],
+			]);
+		});
+
+		it("does not check seeded drafts like planner answers: drafts may depend across branches", async () => {
+			const plan = await buildLivePlan("Build app", async () => ({ splittable: false }), {
+				modules: [
+					{ title: "Read", purpose: "Read", instructions: "Read" },
+					{ title: "Write", purpose: "Write", instructions: "Write", dependsOn: ["Help"] },
+					{ title: "Help", purpose: "Help", instructions: "Help" },
+				],
+				tree: {
+					goal: "Build app",
+					children: [{ goal: "Storage", children: [{ goal: "Read" }, { goal: "Write" }] }, { goal: "Help" }],
+				},
+				retries: 0,
+			});
+			expect(plan.modules.map((module) => [module.id, module.dependsOn])).toEqual([
+				["M1.1", []],
+				["M2", []],
+				["M1.2", ["M2"]],
+			]);
+		});
+
+		it("names the cycle of seeded drafts", async () => {
+			await expect(
+				buildLivePlan("Build app", async () => ({ splittable: false }), {
+					modules: [
+						{ id: "M1", title: "Read", purpose: "Read", instructions: "Read", dependsOn: ["Write"] },
+						{ id: "M2", title: "Write", purpose: "Write", instructions: "Write", dependsOn: ["Read"] },
+					],
+				}),
+			).rejects.toThrow("Plan has a dependency cycle: M1 → M2 → M1");
+			// across branches of a submitted tree
+			await expect(
+				buildLivePlan("Build app", async () => ({ splittable: false }), {
+					modules: [
+						{ title: "Read", purpose: "Read", instructions: "Read", dependsOn: ["Help"] },
+						{ title: "Write", purpose: "Write", instructions: "Write" },
+						{ title: "Help", purpose: "Help", instructions: "Help", dependsOn: ["Read"] },
+					],
+					tree: {
+						goal: "Build app",
+						children: [{ goal: "Storage", children: [{ goal: "Read" }, { goal: "Write" }] }, { goal: "Help" }],
+					},
+				}),
+			).rejects.toThrow("Plan has a dependency cycle: M1.1 → M2 → M1.1");
+		});
+
+		it("keeps the reason readable when the root goal is the user's whole request", async () => {
+			const request = `Build a shop.\n\n${"Details. ".repeat(150)}`;
+			const { decompose } = scripted([split(spec("A", ["B"]), spec("B", ["A"]))]);
+			const error: Error = await buildLivePlan(request, decompose, { retries: 0 }).catch((e) => e);
+			expect(error.message).toMatch(
+				/^Planning "Build a shop\. Details\. [^"]*…" \(root\) failed after 1 answer: Subgoals of "[^"]*…" form a dependency cycle: A → B → A\.$/,
+			);
+			expect(error.message.length).toBeLessThan(300);
+		});
+
+		it("names the module whose draft prerequisite matches nothing", async () => {
+			await expect(
+				buildLivePlan("Build app", async () => ({ splittable: false }), {
+					modules: [
+						{ id: "M1", title: "Read", purpose: "Read", instructions: "Read" },
+						{ id: "M2", title: "Write", purpose: "Write", instructions: "Write", dependsOn: ["Index"] },
+					],
+				}),
+			).rejects.toThrow('Module "Write" (M2) depends on "Index", which matches no goal or module id in the plan.');
+		});
 	});
 });

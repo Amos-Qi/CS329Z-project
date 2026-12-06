@@ -36,15 +36,22 @@ const KNOB_ENV = {
 	gate: "VCM_GATE",
 	prePlanCalls: "VCM_PREPLAN_CALLS",
 	prePlanPolicy: "VCM_PREPLAN_POLICY",
+	planNodeRetries: "VCM_PLAN_RETRIES",
 } as const satisfies Partial<Record<keyof ProtocolKnobs, string>>;
 
-const INTEGER_KNOBS = new Set<keyof ProtocolKnobs>(["maxDepth", "maxNodes", "maxDraftModules", "prePlanCalls"]);
+const INTEGER_KNOBS = new Set<keyof ProtocolKnobs>([
+	"maxDepth",
+	"maxNodes",
+	"maxDraftModules",
+	"prePlanCalls",
+	"planNodeRetries",
+]);
 
 /**
  * The protocol knobs from the environment, over DEFAULT_KNOBS (the production defaults: gate "all", 2 calls
- * before a plan, limits 8 / 200 / 200). An unset or empty variable keeps the default; VCM_GATE unset with
- * VCM_GATE_EDITS=0 gives gate "off" (the older opt-out). Pure. An invalid value throws an Error naming the
- * variable, so a recording is never made under a silently defaulted knob.
+ * before a plan, limits 8 / 200 / 200, 1 retry per planner node). An unset or empty variable keeps the default;
+ * VCM_GATE unset with VCM_GATE_EDITS=0 gives gate "off" (the older opt-out). Pure. An invalid value throws an
+ * Error naming the variable, so a recording is never made under a silently defaulted knob.
  */
 export function readProtocolKnobs(source: NodeJS.ProcessEnv): ProtocolKnobs {
 	const partial: Record<string, unknown> = {};
@@ -139,7 +146,7 @@ export const config = {
 	pythonBin: envPath("VCM_PYTHON_BIN") ?? (existsSync(defaultPythonBin) ? defaultPythonBin : undefined),
 	/** Pause automatically after the agent's first plan, so the overseer can review it. */
 	pauseAfterPlan: env("VCM_PAUSE_AFTER_PLAN") === "1",
-	/** The protocol knobs runs use (VCM_PLAN_MAX_DEPTH, VCM_PLAN_MAX_NODES, VCM_PLAN_MAX_DRAFTS, VCM_GATE, VCM_PREPLAN_CALLS, VCM_PREPLAN_POLICY). */
+	/** The protocol knobs runs use (VCM_PLAN_MAX_DEPTH, VCM_PLAN_MAX_NODES, VCM_PLAN_MAX_DRAFTS, VCM_GATE, VCM_PREPLAN_CALLS, VCM_PREPLAN_POLICY, VCM_PLAN_RETRIES). */
 	knobs,
 	/**
 	 * @deprecated Derived from `knobs.gate` (true unless it is "off"; VCM_GATE_EDITS=0 still turns it off) for
