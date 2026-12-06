@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/compat";
-import { type GoalEdit, reduceTrace, type TraceEvent } from "@vcm/protocol";
+import { type GoalEdit, isLive, reduceTrace, type TraceEvent } from "@vcm/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiError, toServerError } from "../src/errors.ts";
 import { busyMessage, Run } from "../src/run.ts";
@@ -400,6 +400,130 @@ describe("redo safety", () => {
 		// a later control on the ended run adds no second end
 		await run.stop();
 		expect(ofType(run.trace.events, "run_ended")).toHaveLength(1);
+	});
+
+	const interventions = (run: Run) => reduceTrace(run.trace.events).interventions;
+
+	/** A run that finishes M1 and M2 (then `after`, the redo's turns), not started yet. */
+	async function finishing(runId: string, after: Parameters<typeof fauxFactory>[0] = []) {
+		const root = makeTask(cleanups);
+		const factory = fauxFactory(
+			[
+				call("plan_modules", PLAN),
+				call("start_module", { id: "M1" }),
+				call("write", { path: "a.txt", content: "v1" }),
+				done("M1", "Wrote v1."),
+				call("start_module", { id: "M2" }),
+				call("write", { path: "b.txt", content: "done" }),
+				done("M2", "Wrote b."),
+				fauxAssistantMessage(fauxText("Finished.")),
+				...after,
+			],
+			cleanups,
+		);
+		return Run.create({
+			runId,
+			runDir: join(root, "runs", runId),
+			task: loadTask(join(root, "tasks", "toy")),
+			createSession: factory,
+		});
+	}
+
+	/** Holds the first run_end snapshot until `release` (endRun waits there before its audit and run_ended). */
+	function holdRunEnd(run: Run) {
+		const snapshot = run.checkpointer.snapshot.bind(run.checkpointer);
+		const holding = deferred();
+		const gate = deferred();
+		let held = false;
+		run.checkpointer.snapshot = async (label: string) => {
+			if (label.startsWith("run_end") && !held) {
+				held = true;
+				holding.resolve();
+				await gate.promise;
+			}
+			return snapshot(label);
+		};
+		return { holding: holding.promise, release: gate.resolve };
+	}
+
+	it("while a failed redo ends the run, a note and a Continue are refused as not running (no note without an outcome)", async () => {
+		const { run } = await inM2("redo-fails-ending");
+		run.checkpointer.restore = async () => {
+			throw new Error("restore broke");
+		};
+		const { holding, release } = holdRunEnd(run);
+		const redo = run.revise("M1.1", [], undefined);
+		const failed = expect(redo).rejects.toThrow("restore broke");
+		await holding;
+		const runId = run.runId;
+		const recorded = interventions(run).length;
+		await expect(run.handle({ type: "note", runId, text: "Late note." })).rejects.toMatchObject({
+			code: "not_running",
+		});
+		await expect(run.handle({ type: "resume", runId, boundaryId: "b-gone" })).rejects.toMatchObject({
+			code: "not_running",
+		});
+		expect(interventions(run)).toHaveLength(recorded);
+		release();
+		await failed;
+		await run.settled();
+		expect(ofType(run.trace.events, "run_ended")).toEqual([
+			expect.objectContaining({ status: "error", reason: "exception", error: "Redo failed: restore broke" }),
+		]);
+		// every note has an outcome
+		for (const i of interventions(run).filter((x) => x.kind === "note"))
+			expect(i.deliveredAt ?? i.droppedAt).toBeDefined();
+		expect(run.controlState().busy).toBe(false);
+	});
+
+	it("a redo asked for while the run's end is written comes after that run_ended, and the redo runs live", async () => {
+		const redoTurn = untilAborted();
+		// the redo's prompt: M1 again, then thinking
+		const run = await finishing("redo-while-ending", [
+			call("start_module", { id: "M1" }),
+			redoTurn.step,
+			fauxAssistantMessage(fauxText("never")),
+		]);
+		const { holding, release } = holdRunEnd(run);
+		run.start();
+		await holding;
+		// the trace has no run_ended yet: the panel still offers Redo
+		const redo = run.handle({ type: "revise", runId: run.runId, attemptId: "M1.1", edits: [] });
+		expect(run.controlState()).toMatchObject({ busy: true, busyReason: "redo" });
+		release();
+		await redo;
+		await redoTurn.called;
+		const events = run.trace.events;
+		const firstEnd = events.findIndex((e) => e.type === "run_ended");
+		const revise = events.findIndex((e) => e.type === "intervention" && e.intervention.kind === "revise");
+		expect(firstEnd).toBeGreaterThan(-1);
+		expect(revise).toBeGreaterThan(firstEnd);
+		// the redo's agent works in M1.2 under a live run (Stop, notes and goal changes stay available)
+		expect(reduceTrace(events).attempts["M1.2"]?.status).toBe("running");
+		expect(isLive(reduceTrace(events))).toBe(true);
+		await run.stop();
+		await run.settled();
+		expect(ofType(run.trace.events, "run_ended").map((e) => e.status)).toEqual(["completed", "aborted"]);
+	});
+
+	it("a Stop while a redo waits for the run's end cancels the redo: nothing is rewound, a note held meanwhile is dropped", async () => {
+		const run = await finishing("redo-wait-stop");
+		const { holding, release } = holdRunEnd(run);
+		run.start();
+		await holding;
+		const redo = run.revise("M1.1", [], undefined);
+		await run.handle({ type: "note", runId: run.runId, text: "For the redo." });
+		const stopping = run.stop();
+		release();
+		await Promise.all([redo, stopping]);
+		await run.settled();
+		const events = run.trace.events;
+		expect(ofType(events, "run_ended")).toEqual([expect.objectContaining({ status: "completed" })]);
+		expect(ofType(events, "attempts_invalidated")).toEqual([]);
+		expect(interventions(run).map((i) => i.kind)).toEqual(["note", "stop"]);
+		expect(interventions(run)[0]?.droppedAt).toBeDefined();
+		expect(readFileSync(join(run.workspace, "a.txt"), "utf8")).toBe("v1");
+		expect(run.controlState().busy).toBe(false);
 	});
 
 	it("a redo whose abort fails does not end the run under the agent still running; its turn ends it later", async () => {

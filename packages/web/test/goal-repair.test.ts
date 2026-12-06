@@ -1374,6 +1374,19 @@ describe("T3: while the plan is revised after a goal change, or a redo is set up
 		// the server's reason wins over the inference
 		expect(live(b.events, busy({ busyReason: "goal_repair" })).revising).toEqual({ what: "goal" });
 		expect(live(b.events, busy({ busyReason: "redo" })).revising).toEqual({ what: "redo", moduleId: "M1" });
+		// once the redo's invalidation is recorded the restore is under way: a Stop ends the run with the files rewound
+		const rewinding = b.raw({
+			type: "attempts_invalidated",
+			attemptIds: ["M1.1", "M2.1"],
+			reason: "The overseer revised M1",
+			cause: "redo",
+		});
+		const restoring = live(rewinding.events, busy({ busyReason: "redo" }));
+		expect(text(bar(restoring))).toContain("Setting up the redo from M1");
+		const late = text(bar(restoring, { pop: "stop" }));
+		expect(late).toContain("The run ends before M1 runs again. Files go back to before M1.");
+		expect(late).not.toContain("Code is kept");
+		expect(restoring.revising).toEqual({ what: "redo", moduleId: "M1", rewinding: true });
 		// a redo that has started since is not what the server is busy with now
 		const later = b.begin("M1", 2).edit("M1.2", "shop/discounts.py");
 		expect(live(later.events, busy()).revising).toEqual({ what: "goal" });
@@ -1431,8 +1444,8 @@ describe("T3: while the plan is revised after a goal change, or a redo is set up
 				reason: "The overseer revised M1",
 				cause: "redo",
 			});
-		expect(live(rewinding.events, busy()).revising).toEqual({ what: "redo", moduleId: "M1" });
-		expect(live(setup().events, busy()).revising).toEqual({ what: "redo", moduleId: "M1" });
+		expect(live(rewinding.events, busy()).revising).toEqual({ what: "redo", moduleId: "M1", rewinding: true });
+		expect(live(setup().events, busy()).revising).toEqual({ what: "redo", moduleId: "M1", rewinding: true });
 		// set up: the agent was prompted and is held before M1 (a pause armed before the redo), where the goal changed
 		const panel = live(setup().held("before_start", undefined, "M1").events, busy());
 		expect(panel.revising).toEqual({ what: "goal" });

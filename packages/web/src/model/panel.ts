@@ -657,6 +657,11 @@ export interface Revising {
 	root?: boolean;
 	/** redo: the module it starts from (unknown until its revise intervention is recorded). */
 	moduleId?: ModuleId;
+	/**
+	 * redo: its attempts_invalidated is recorded, so the server is restoring the files and the conversation (a Stop
+	 * from here on still ends the run, but with the files as they were before `moduleId`). Absent before that.
+	 */
+	rewinding?: true;
 	/** Wall-clock ms it started, when known (the edit_goal intervention, else the server's busySince). */
 	since?: number;
 	/** `m:ss` since then, when `since` is known (ticks while live; frozen at the replay position). */
@@ -996,7 +1001,7 @@ export interface SummaryIntervention {
 	goalId?: string;
 	/**
 	 * `Pause armed after M3`, `Pause removed`, `Note to the agent`, `Correction`, `Changed instructions`,
-	 * `Changed goal M2` (` (failed)`, ` (cancelled)`), `Redo`, `Stopped the agent`.
+	 * `Changed goal M2` (` (failed)`, ` (cancelled)`), `Redo` (` (failed)`, ` (cancelled)`), `Stopped the agent`.
 	 */
 	what: string;
 	/** What you wrote with it, if anything. */
@@ -1036,7 +1041,10 @@ export interface SummaryGoal {
 	id: string;
 	/** Its goal, first line. */
 	title: string;
-	/** Rolled up from its leaves' statuses (rollUpStatus, the run has ended), as its overview row and station. */
+	/**
+	 * Rolled up from its leaves' statuses (rollUpStatus, the run has ended), as its overview row and station; except
+	 * that a roll-up reading done for a goal not done (a module a redo threw away never ran again) is stopped.
+	 */
 	status: StationStatus;
 	/** `status` in words (rollUpLabel): a goal with a module the agent left open says so. */
 	statusLabel: string;
@@ -1595,6 +1603,33 @@ class Builder {
 		return out;
 	}
 
+	/**
+	 * A redo that never took effect, and why: the run ended (before a later redo, if any) without this redo's
+	 * attempts_invalidated, so nothing was invalidated or rewound. A Stop pressed after it or a shutdown cancelled it
+	 * before its restore (the code was kept), or it failed before ("Redo failed: …"). Undefined for a redo that took
+	 * effect or is still being set up, and for any other end: an older server wrote a redo asked for while an end
+	 * was being written before that end's run_ended, and the redo's invalidation came after it.
+	 */
+	private redoNotApplied(i: Intervention): "stop" | "shutdown" | "failed" | undefined {
+		const seq = this.interventionSeq.get(i.interventionId);
+		if (i.kind !== "revise" || seq === undefined) return undefined;
+		let stopped = false;
+		let ended: Extract<TraceEvent, { type: "run_ended" }> | undefined;
+		for (const e of this.ctx.events) {
+			if (e.seq <= seq) continue;
+			if (e.type === "intervention" && e.intervention.kind === "revise") break;
+			if (e.type === "attempts_invalidated" && (e.cause ?? legacyInvalidationCause(e.reason)) === "redo")
+				return undefined;
+			if (e.type === "intervention" && e.intervention.kind === "stop" && !ended) stopped = true;
+			if (e.type === "run_ended") ended = e;
+		}
+		if (!ended) return undefined;
+		if (ended.reason === "shutdown") return "shutdown";
+		if (ended.status === "aborted" && stopped) return "stop";
+		if (ended.status === "error" && ended.error?.startsWith("Redo failed")) return "failed";
+		return undefined;
+	}
+
 	// ---- notes ----------------------------------------------------------------------------------
 
 	/**
@@ -1669,7 +1704,8 @@ class Builder {
 			// the setup ends when the agent is prompted, which the trace does not mark: the agent acting after the
 			// redo's rewind (its attempts_invalidated, written once the interrupted turn has settled, so not that turn's
 			// last words) means the redo is set up, e.g. busy at a hold before the redone module is a goal change there
-			const rewound = ctx.events.find((e) => e.seq > lastSeq && e.type === "attempts_invalidated")?.seq;
+			const invalidated = ctx.events.find((e) => e.seq > lastSeq && e.type === "attempts_invalidated");
+			const rewound = invalidated?.seq;
 			const acted =
 				rewound !== undefined &&
 				ctx.events.some(
@@ -1681,6 +1717,15 @@ class Builder {
 			const reason = ctx.control.busyReason ?? (redo ? "redo" : "goal_repair");
 			found = { what: reason === "redo" ? "redo" : "goal" };
 			if (found.what === "redo" && redo?.moduleId) found.moduleId = redo.moduleId;
+			// this redo's invalidation is written: the server has started rewinding the files (it checks for a Stop
+			// only before it, so a Stop now ends the run with the files as they were before the module)
+			if (
+				found.what === "redo" &&
+				redo &&
+				invalidated?.type === "attempts_invalidated" &&
+				(invalidated.cause ?? legacyInvalidationCause(invalidated.reason)) === "redo"
+			)
+				found.rewinding = true;
 			if (ctx.control.busySince !== undefined) found.since = ctx.control.busySince;
 		}
 		if (found?.since !== undefined) found.clock = clock(ctx.now - found.since);
@@ -2940,12 +2985,22 @@ class Builder {
 							...(delivery ? { delivery } : {}),
 						});
 					} else if (i.kind === "revise") {
+						// a redo the run ended before (a Stop before its restore): it changed nothing
+						const not = this.redoNotApplied(i);
+						const end =
+							not === "stop"
+								? " · cancelled by Stop"
+								: not === "shutdown"
+									? " · cancelled · server shut down"
+									: not === "failed"
+										? " · failed"
+										: "";
 						row({
 							...base,
 							mod: i.moduleId ?? "run",
 							type: "user",
 							icon: "undo",
-							text: i.moduleId ? `Redo from ${i.moduleId} · by you` : "Redo · by you",
+							text: `${i.moduleId ? `Redo from ${i.moduleId} · by you` : "Redo · by you"}${end}`,
 							detail: i.note ? { kind: "text", icon: "user", head: "by you", text: i.note } : { kind: "none" },
 							moduleId: i.moduleId,
 							attemptId: i.attemptId,
@@ -3399,12 +3454,22 @@ class Builder {
 			if (!leaves.length) return [];
 			// as the overview's goal rows: a leaf with no module view does not count
 			const views = leaves.flatMap((id) => byId[id] ?? []);
-			const status = rollUpStatus(views, true);
-			const statusLabel = rollUpLabel(status, views);
+			let status = rollUpStatus(views, true);
+			let statusLabel = rollUpLabel(status, views);
 			const finished = leaves.filter((id) => {
 				const outcome = rows.get(id)?.outcome;
 				return outcome === "verified" || outcome === "claimed";
 			}).length;
+			// the roll-up leaves out a module a redo threw away that never ran again, so it can read done while the
+			// goal is not (goalDone): the run has ended, so the goal was left unfinished, as the outcome line counts it
+			if (
+				(status === "verified" || status === "unverified") &&
+				statusLabel === STATUS_LABEL[status] &&
+				finished < leaves.length
+			) {
+				status = "stopped";
+				statusLabel = STATUS_LABEL.stopped;
+			}
 			const title = firstLine(node.goal) || node.id;
 			return [
 				{
@@ -3619,12 +3684,15 @@ class Builder {
 				const note = i.note?.trim();
 				// a note or correction: never delivered (and why), or carried into a later prompt (noteDelivery)
 				const { delivery } = this.delivery(i);
+				// a redo the run ended before: as a goal change, cancelled or failed
+				const not = this.redoNotApplied(i);
+				const end = not === "failed" ? " (failed)" : not ? " (cancelled)" : "";
 				return {
 					id: i.interventionId,
 					kind: i.kind,
 					icon: ICON[i.kind],
 					...(i.moduleId ? { moduleId: i.moduleId } : {}),
-					what: at ? `${WHAT[i.kind]} ${at}` : WHAT[i.kind],
+					what: `${at ? `${WHAT[i.kind]} ${at}` : WHAT[i.kind]}${end}`,
 					...(note ? { note } : {}),
 					t: this.rel(i.at),
 					undelivered: delivery?.kind === "dropped",
@@ -3759,7 +3827,7 @@ function treeLeaves(node: PlanGoalNode): ModuleId[] {
 /**
  * A summary goal is done when every one of its modules in the plan finished (outcome verified or claimed): not one
  * the agent left open, and not one a redo threw away that never ran again (the roll-up leaves that one out, so
- * its glyph alone can read done).
+ * summaryGoals words such a goal as stopped).
  */
 function goalDone(goal: Pick<SummaryGoal, "finished" | "total">): boolean {
 	return goal.total > 0 && goal.finished === goal.total;

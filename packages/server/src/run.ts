@@ -141,6 +141,11 @@ export class Run {
 	 */
 	private busyState: { reason: BusyReason; since: number } | undefined;
 	/**
+	 * endWhileBusy is ending the run (still busy): no prompt follows, so a note is refused (endRun has already dropped
+	 * the held ones), as is a control that needs a settled run.
+	 */
+	private endingWhileBusy = false;
+	/**
 	 * The redos and goal revisions in flight (revise, editGoal), each from its first line to its last; they never
 	 * reject. A set, so a call that is refused while another runs cannot hide the one still running.
 	 */
@@ -473,6 +478,7 @@ export class Run {
 	 */
 	private async endWhileBusy(reason: BusyReason, failure?: RunFailure): Promise<void> {
 		this.busyState ??= { reason, since: Date.now() };
+		this.endingWhileBusy = true;
 		const end = this.endRun(failure);
 		const tracked = end.catch(() => undefined);
 		this.running = tracked;
@@ -480,6 +486,7 @@ export class Run {
 			await end;
 		} finally {
 			if (this.running === tracked) this.running = undefined;
+			this.endingWhileBusy = false;
 			this.busyState = undefined;
 			this.notifyControl();
 		}
@@ -600,9 +607,13 @@ export class Run {
 		return this.busyState !== undefined;
 	}
 
-	/** What handle() answers a control that needs a settled run while it is busy: a Stop is ending it, or busy. */
+	/**
+	 * What handle() answers a control that needs a settled run while it is busy: a Stop is ending it, a failed redo is
+	 * ending it, or busy.
+	 */
 	private busyError(): ApiError {
 		if (this.halted) return new ApiError(409, "not_running", "The run is being stopped.");
+		if (this.endingWhileBusy) return new ApiError(409, "not_running", "The run is ending.");
 		return new ApiError(409, "busy", busyMessage(this.busyState?.reason ?? "redo"));
 	}
 
@@ -677,8 +688,10 @@ export class Run {
 	private async note(text: string, moduleId: string | undefined): Promise<void> {
 		const trimmed = text.trim();
 		if (!trimmed) throw new ApiError(400, "invalid", "The note is empty");
-		// a Stop (also one a redo or goal repair saw): no prompt follows, so the note would never be read
-		if (this.halted) throw new ApiError(409, "not_running", "The agent is not running, so it cannot read a note now");
+		// a Stop (also one a redo or goal repair saw), or a failed redo ending the run: no prompt follows, so the note
+		// would never be read
+		if (this.halted || this.endingWhileBusy)
+			throw new ApiError(409, "not_running", "The agent is not running, so it cannot read a note now");
 		const waiting = this.revising;
 		if (moduleId) {
 			if (waiting) throw new ApiError(409, "busy", busyMessage(this.busyState?.reason ?? "redo"));
@@ -907,6 +920,17 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 		// the agent was stopped (the abort settled): from then on a failure ends the run (catch below)
 		let stopped = false;
 		try {
+			// the run is ending (endRun is writing its run_ended): the redo reopens it after that end, so its
+			// intervention must come after that run_ended, not under it (a run_ended after the revise would read as
+			// ended while the redo runs). A Stop or a shutdown meanwhile cancels the redo before it began: the run stays
+			// ended, and a note held meanwhile is dropped
+			if (this.endState === "ending") {
+				await this.settled();
+				if (this.finalized || this.halted) {
+					this.notes.dropAll(this.stopRequested ? "stop" : "run_ended");
+					return;
+				}
+			}
 			this.intervention("revise", { moduleId: attempt.moduleId, attemptId, note });
 			// before the release and the abort: queued notes are carried into the redo prompt below
 			this.clearQueue("discard");

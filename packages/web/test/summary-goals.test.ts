@@ -181,17 +181,25 @@ describe("SummaryView.goals: a hierarchical run by top-level goal", () => {
 		]);
 	});
 
-	it("counts a goal done only when every one of its modules finished, whatever its roll-up glyph reads", () => {
-		// M2.2's work was thrown away by a redo and never ran again: the roll-up leaves it out (M2 reads verified or
-		// unverified, as on the Metro), but M2 is not done
-		const s = run(nested(), {
+	it("counts a goal done only when every one of its modules finished, and its header does not read done", () => {
+		// M2.2's work was thrown away by a redo and never ran again: the roll-up leaves it out (M2 would read
+		// unverified, as on the Metro), but M2 is not done: its header says it was left unfinished, as the count does
+		const panel = run(nested(), {
 			done: ["M1.1.1", "M1.1.2", "M1.2", "M2.1", "M2.2"],
 			redone: ["M2.2"],
 			ended: true,
-		}).summary!;
+		});
+		const s = panel.summary!;
 		const m2 = s.goals?.find((g) => g.id === "M2");
-		expect(m2?.status).toBe("unverified");
+		expect(m2?.status).toBe("stopped");
+		expect(m2?.statusLabel).toBe(STATUS_LABEL.stopped);
+		expect(m2?.label).toBe("M2 UI, Stopped, 1 of 2 modules finished");
 		expect([m2?.finished, m2?.total]).toEqual([1, 2]);
+		// the card's goal header: its words say the same
+		const html = renderToStaticMarkup(createElement(RunSummary, { panel, ui: ui(), summary: s }));
+		const header = html.match(/<li class="sum-goal" data-id="M2"[\s\S]*?<\/li>/)?.[0] ?? "";
+		expect(header).toContain(", Stopped, 1 of 2 modules finished");
+		expect(header).not.toContain("Done");
 		expect(s.counts).toMatchObject({ goals: 2, goalsDone: 1 });
 		expect(s.outcome).toMatch(/^1 of 2 goals done · 4 of 5 modules finished/);
 	});
