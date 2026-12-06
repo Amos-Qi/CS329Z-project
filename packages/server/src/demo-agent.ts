@@ -444,7 +444,8 @@ function policy(variant: string | undefined): FauxResponseFactory {
 
 /**
  * Session factory whose agent is the scripted demo (toy-shop-discounts only). `stepDelayMs` is a pause
- * before each step, so a live demo is slow enough to pause, change and correct.
+ * before each step, so a live demo is slow enough to pause, change and correct. Each planner answer waits
+ * half of it, so the panel shows the planning progress for a moment.
  */
 export function demoSessionFactory(tokensPerSecond = 300, stepDelayMs = 0): SessionFactory {
 	return async ({ taskId, variant, workspace, agentDir, sessionDir, extension }) => {
@@ -472,6 +473,7 @@ export function demoSessionFactory(tokensPerSecond = 300, stepDelayMs = 0): Sess
 			agentDir,
 			sessionDir,
 			faux: { tokensPerSecond },
+			planDelayMs: stepDelayMs / 2,
 		});
 		return { session, model: "faux/scripted-demo" };
 	};

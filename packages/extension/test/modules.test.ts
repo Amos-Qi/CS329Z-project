@@ -141,9 +141,11 @@ describe("modules extension", () => {
 			output: [`${goal} works`],
 			dependsOn,
 		});
+		let eventsAtFirstBoundary: TraceEvent[] | undefined;
 		const { factory } = createModulesExtension({
 			emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
 			boundary: async () => {
+				eventsAtFirstBoundary ??= [...events];
 				expect(prompts).toHaveLength(7);
 				expect(reduceTrace(events).plans[0]?.moduleOrder).toEqual(["M1.1", "M1.2.1", "M1.2.2", "M2"]);
 				return { action: "continue" };
@@ -198,6 +200,243 @@ describe("modules extension", () => {
 		expect(state.attempts["M1.1.1"]?.moduleId).toBe("M1.1");
 		expect(state.actionsByAttempt["M1.1.1"]).toHaveLength(1);
 		expect(state.attempts["M1.1"]).toBeUndefined();
+
+		// planning progress: one planning, a step per model answer, ended before the gate
+		const planning = events.filter((e) => e.type.startsWith("planning_"));
+		expect(planning[0]).toEqual({
+			type: "planning_started",
+			planningId: "p1",
+			kind: "plan",
+			toolCallId: expect.any(String),
+			limits: { maxDepth: 8, maxNodes: 200 },
+			seq: expect.any(Number),
+			t: expect.any(Number),
+		});
+		const steps = events.filter((e) => e.type === "planning_step");
+		expect(steps.map((s) => [s.path, s.depth, s.goal, s.outcome, s.children, s.checked, s.pending])).toEqual([
+			["root", 0, "Build app", "split", 2, 1, 2],
+			["root.1", 1, "Server", "split", 2, 2, 3],
+			["root.2", 1, "UI", "leaf", undefined, 3, 2],
+			["root.1.1", 2, "Serve static files", "leaf", undefined, 4, 1],
+			["root.1.2", 2, "Leaderboard", "split", 2, 5, 2],
+			["root.1.2.1", 3, "Save scores", "leaf", undefined, 6, 1],
+			["root.1.2.2", 3, "Read top five", "leaf", undefined, 7, 0],
+		]);
+		for (const s of steps) {
+			expect(s).toMatchObject({
+				planningId: "p1",
+				purpose: "plan-node",
+				usage: { tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0 },
+				model: expect.stringContaining("/"),
+				durationMs: expect.any(Number),
+			});
+		}
+		expect(planning.at(-1)).toMatchObject({
+			type: "planning_ended",
+			planningId: "p1",
+			status: "completed",
+			checked: 7,
+			calls: 7,
+			usage: { tokens: { total: 0 }, cost: 0 },
+			planVersion: 1,
+		});
+		expect(planning.filter((e) => e.type === "planning_ended")).toHaveLength(1);
+		const ended = events.findIndex((e) => e.type === "planning_ended");
+		expect(ended).toBeGreaterThan(events.findIndex((e) => e.type === "plan_version"));
+		expect(eventsAtFirstBoundary?.some((e) => e.type === "planning_ended")).toBe(true);
+		expect(state.planning).toMatchObject([{ planningId: "p1", status: "completed", checked: 7, calls: 7 }]);
+	});
+
+	it("counts seeded draft goals without a step and sums the usage of every answer", async () => {
+		const events: TraceEvent[] = [];
+		const { factory } = createModulesExtension({
+			emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
+			boundary: async () => ({ action: "continue" }),
+		});
+		ctx = await createFauxSession(
+			factory,
+			[call("plan_modules", PLAN), fauxAssistantMessage(fauxText("Plan ready."))],
+			{
+				planUsage: {
+					input: 100,
+					output: 20,
+					cacheRead: 5,
+					totalTokens: 125,
+					cost: { input: 0.001, output: 0.002, cacheRead: 0, cacheWrite: 0, total: 0.003 },
+				},
+			},
+		);
+		await ctx.session.prompt("Change the greeting.");
+		const steps = events.filter((e) => e.type === "planning_step");
+		// the root's two children come from the draft: only the two drafted modules were assessed
+		expect(steps.map((s) => [s.path, s.goal, s.outcome, s.checked, s.pending])).toEqual([
+			["root.1", "Explore", "leaf", 2, 1],
+			["root.2", "Implement", "leaf", 3, 0],
+		]);
+		expect(steps[0]?.usage).toEqual({
+			tokens: { input: 100, output: 20, cacheRead: 5, cacheWrite: 0, total: 125 },
+			cost: 0.003,
+		});
+		const ended = events.find((e) => e.type === "planning_ended");
+		expect(ended).toMatchObject({
+			status: "completed",
+			checked: 3,
+			calls: 2,
+			usage: { tokens: { input: 200, output: 40, cacheRead: 10, cacheWrite: 0, total: 250 } },
+		});
+		expect(ended?.type === "planning_ended" && ended.usage.cost).toBeCloseTo(0.006);
+		expect(reduceTrace(events).planning[0]?.usage?.tokens.total).toBe(250);
+	});
+
+	it("records a malformed planner answer with its usage and fails the planning", async () => {
+		const events: TraceEvent[] = [];
+		const { factory } = createModulesExtension({
+			emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
+			boundary: async () => ({ action: "continue" }),
+		});
+		ctx = await createFauxSession(
+			factory,
+			[call("plan_modules", { goal: "Build app", rationale: "Plan first" }), fauxAssistantMessage(fauxText("No."))],
+			{ planDecisions: [() => "not json"], planUsage: { output: 7, totalTokens: 7 } },
+		);
+		await ctx.session.prompt("Build app");
+		const planning = events.filter((e) => e.type.startsWith("planning_"));
+		expect(planning).toMatchObject([
+			{ type: "planning_started", kind: "plan" },
+			{
+				type: "planning_step",
+				purpose: "plan-node",
+				path: "root",
+				goal: "Build app",
+				outcome: "error",
+				error: expect.stringContaining("JSON"),
+				checked: 0,
+				pending: 0,
+				usage: { tokens: { output: 7, total: 7 } },
+			},
+			{
+				type: "planning_ended",
+				status: "failed",
+				error: expect.stringContaining("JSON"),
+				checked: 0,
+				calls: 1,
+				usage: { tokens: { output: 7, total: 7 } },
+			},
+		]);
+		expect(planning.at(-1)).not.toHaveProperty("planVersion");
+		expect(reduceTrace(events).plans).toEqual([]);
+	});
+
+	it("records a provider's error answer with its message and usage, and fails the planning", async () => {
+		const events: TraceEvent[] = [];
+		const { factory } = createModulesExtension({
+			emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
+			boundary: async () => ({ action: "continue" }),
+		});
+		const spec = (goal: string) => ({ goal, description: goal, input: [], output: [goal] });
+		// a real provider reports a failed request as an answer with stopReason "error", not by throwing
+		const rateLimited = fauxAssistantMessage("", { stopReason: "error", errorMessage: "429 Too Many Requests" });
+		ctx = await createFauxSession(
+			factory,
+			[call("plan_modules", { goal: "Build app", rationale: "Plan first" }), fauxAssistantMessage(fauxText("No."))],
+			{ planDecisions: [{ splittable: true, children: [spec("UI"), spec("Storage")] }, rateLimited] },
+		);
+		await ctx.session.prompt("Build app");
+		const planning = events.filter((e) => e.type.startsWith("planning_"));
+		expect(planning).toMatchObject([
+			{ type: "planning_started", kind: "plan" },
+			{ type: "planning_step", path: "root", outcome: "split", children: 2, checked: 1, pending: 2 },
+			{
+				type: "planning_step",
+				path: "root.1",
+				goal: "UI",
+				outcome: "error",
+				error: "429 Too Many Requests",
+				checked: 1,
+				pending: 2,
+				usage: { tokens: { total: 0 }, cost: 0 },
+			},
+			{ type: "planning_ended", status: "failed", error: "429 Too Many Requests", checked: 1, calls: 2 },
+		]);
+		expect(reduceTrace(events).plans).toEqual([]);
+	});
+
+	it("records a parsed answer that breaks the tree as invalid", async () => {
+		const events: TraceEvent[] = [];
+		const { factory } = createModulesExtension({
+			emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
+			boundary: async () => ({ action: "continue" }),
+		});
+		const only = { goal: "Only child", description: "One", input: [], output: [] };
+		ctx = await createFauxSession(
+			factory,
+			[call("plan_modules", { goal: "Build app", rationale: "Plan first" }), fauxAssistantMessage(fauxText("No."))],
+			{ planDecisions: [{ splittable: true, children: [only] }] },
+		);
+		await ctx.session.prompt("Build app");
+		const steps = events.filter((e) => e.type === "planning_step");
+		expect(steps).toMatchObject([
+			{ path: "root", outcome: "invalid", error: "A split must produce at least two child subgoals." },
+		]);
+		expect(events.find((e) => e.type === "planning_ended")).toMatchObject({
+			status: "failed",
+			error: "A split must produce at least two child subgoals.",
+			calls: 1,
+		});
+	});
+
+	it("records a goal repair as a repair planning, and no planning for an unchanged goal", async () => {
+		const events: TraceEvent[] = [];
+		const extension = createModulesExtension({
+			emit: (body) => events.push({ ...body, seq: events.length, t: Date.now() } as TraceEvent),
+			boundary: async () => ({ action: "continue" }),
+		});
+		extension.store.plan(
+			["M1", "M2"].map((id) => ({ id, title: id, purpose: id, instructions: id })),
+			"initial",
+			"agent",
+			{
+				id: "root",
+				goal: "Build app",
+				children: [
+					{ id: "M1", goal: "Storage", moduleId: "M1" },
+					{ id: "M2", goal: "Help", moduleId: "M2" },
+				],
+			},
+		);
+		const spec = (goal: string) => ({ goal, description: goal, input: [], output: [goal] });
+		ctx = await createFauxSession(extension.factory, [fauxAssistantMessage(fauxText("Ready."))], {
+			planDecisions: [
+				{ splittable: true, children: [spec("Read SQL"), spec("Write SQL")] },
+				{ splittable: false },
+				{ splittable: false },
+			],
+			planUsage: { input: 10, totalTokens: 10 },
+		});
+		await ctx.session.prompt("Build app");
+		const edit = { planVersion: 1, nodeId: "M1", goal: "SQL storage", description: "SQLite", input: [], output: [] };
+		await extension.reviseGoal(edit);
+		const planning = events.filter((e) => e.type.startsWith("planning_"));
+		expect(planning[0]).toMatchObject({ type: "planning_started", planningId: "p1", kind: "repair", nodeId: "M1" });
+		expect(planning[0]).not.toHaveProperty("toolCallId");
+		const steps = events.filter((e) => e.type === "planning_step");
+		expect(steps.map((s) => [s.purpose, s.outcome, s.path, s.checked])).toEqual([
+			["repair-review", "review", undefined, 0],
+			["repair-decompose", "split", "root", 1],
+			["repair-decompose", "leaf", "root.1", 2],
+			["repair-decompose", "leaf", "root.2", 3],
+		]);
+		expect(planning.at(-1)).toMatchObject({
+			type: "planning_ended",
+			status: "completed",
+			checked: 3,
+			calls: 4,
+			usage: { tokens: { input: 40, total: 40 } },
+			planVersion: 2,
+		});
+		const count = events.length;
+		await extension.reviseGoal({ ...edit, planVersion: 2 });
+		expect(events.slice(count).filter((e) => e.type.startsWith("planning_"))).toEqual([]);
 	});
 
 	it("does not publish a partial tree when node assessment fails", async () => {
@@ -219,6 +458,12 @@ describe("modules extension", () => {
 		await ctx.session.prompt("Build app");
 		expect(reduceTrace(events).plans).toEqual([]);
 		expect(JSON.stringify(ctx.session.messages)).toContain("Planning provider failed");
+		// the provider threw: no answer, so no step; the call still counts
+		expect(events.filter((e) => e.type === "planning_step")).toEqual([]);
+		expect(events.filter((e) => e.type === "planning_ended")).toMatchObject([
+			{ status: "failed", error: "Planning provider failed", checked: 0, calls: 1 },
+		]);
+		expect(reduceTrace(events).planning).toMatchObject([{ status: "failed", error: "Planning provider failed" }]);
 	});
 
 	it("records plan, attempts and attributed actions, and applies user edits at a boundary", async () => {
