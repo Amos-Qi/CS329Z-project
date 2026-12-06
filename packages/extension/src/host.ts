@@ -1,4 +1,12 @@
-import type { BoundaryKind, Checkpoint, FileChange, ModuleEdit, ModuleId, TraceEventBody } from "@vcm/protocol";
+import type {
+	BoundaryKind,
+	Checkpoint,
+	CheckpointKind,
+	FileChange,
+	ModuleEdit,
+	ModuleId,
+	TraceEventBody,
+} from "@vcm/protocol";
 
 export interface BoundaryRequest {
 	boundaryId: string;
@@ -14,7 +22,14 @@ export type BoundaryDecision =
 	| { action: "stop" };
 
 export interface CheckpointRequest {
-	boundary: BoundaryKind;
+	/** The module boundary it is taken at: set for boundary checkpoints only. */
+	boundary?: BoundaryKind;
+	/**
+	 * What it is for. Absent: "boundary". The others are not boundaries: "run_end" (the workspace when the run
+	 * ended, attempts.ts) and the safety snapshots before a redo or a goal repair. A host copies it into the
+	 * Checkpoint it returns (only when set, so boundary checkpoints stay as older traces wrote them).
+	 */
+	kind?: CheckpointKind;
 	attemptId?: string;
 	sessionEntryId?: string | null;
 	planVersion: number;

@@ -14,20 +14,30 @@ import {
 	goalEditIsUnchanged,
 	MODULE_TOOLS,
 	type ModuleStore,
+	type ModulesHost,
 	preview,
 	stripAnsi,
 } from "@vcm/extension";
+import { closeOpenAttempts } from "@vcm/extension/attempts";
 import {
+	type AttemptCloseCause,
 	type AuditReport,
 	type ClientMessage,
+	GOAL_REVISION_SUMMARY,
 	type GoalEdit,
 	type InterventionKind,
+	incompletePlanError,
 	isLive,
+	legacyGoalEditNote,
 	type ModuleEdit,
 	normalizePath,
 	type RunControlState,
+	type RunEndReason,
 	type RunSummary,
+	redoInvalidation,
+	redoRestoreRationale,
 	reduceTrace,
+	type TraceEventBody,
 } from "@vcm/protocol";
 import { BoundaryGate } from "./boundary-gate.ts";
 import { Checkpointer } from "./checkpointer.ts";
@@ -54,6 +64,15 @@ export interface RunOptions {
 /** Raw session events worth archiving for the omission audit (streaming deltas are skipped). */
 const RAW_EVENTS = new Set(["tool_execution_start", "tool_execution_end", "message_end", "agent_end", "agent_settled"]);
 
+/** Why the agent's work failed: a model call that failed after pi's retries, or something that threw. */
+export interface RunFailure {
+	reason: Extract<RunEndReason, "model_error" | "exception">;
+	message: string;
+}
+
+/** run_ended without its type. */
+type RunEnding = Omit<Extract<TraceEventBody, { type: "run_ended" }>, "type">;
+
 export class Run {
 	readonly runId: string;
 	readonly task: TaskSpec;
@@ -75,14 +94,31 @@ export class Run {
 	private revising = false;
 	private goalRepairAbort: AbortController | undefined;
 	private readonly extension: ReturnType<typeof createModulesExtension>;
+	/** What the extension calls back into: the trace, the boundary gate and the checkpointer. */
+	private readonly host: ModulesHost;
 	private stopRequested = false;
+	/**
+	 * open: something may still end the run (endRun runs once per opening); ending: endRun is writing the end;
+	 * ended: run_ended is written. runPrompt and a redo reopen it, so a redo after the end gets its own run_ended.
+	 */
+	private endState: "open" | "ending" | "ended" = "open";
+	/** Hook (H-shutdown's Run.shutdown sets it): endRun then closes attempts and ends the run as "shutdown". */
+	private shuttingDown = false;
+	/** Hook (H-shutdown): the host's words for why it ended the run, e.g. "The server shut down (SIGTERM)". */
+	private hostDetail: string | undefined;
 	private readonly promptOverride: string | undefined;
 	private interventions = 0;
 	/** Steered notes and corrections not yet delivered to the agent: intervention id → steered text. */
 	private readonly steered = new Map<string, string>();
 
-	private constructor(options: RunOptions, extension: ReturnType<typeof createModulesExtension>, trace: TraceStore) {
+	private constructor(
+		options: RunOptions,
+		extension: ReturnType<typeof createModulesExtension>,
+		trace: TraceStore,
+		host: ModulesHost,
+	) {
 		this.extension = extension;
+		this.host = host;
 		this.runId = options.runId;
 		this.task = options.task;
 		this.variant = options.variant;
@@ -108,30 +144,34 @@ export class Run {
 		const trace = new TraceStore(join(options.runDir, "trace.jsonl"));
 		// The extension needs the host before the Run exists, so route its calls through a late-bound reference.
 		let run: Run | undefined;
-		const extension = createModulesExtension(
-			{
-				emit: (event) => trace.append(event),
-				boundary: (request, signal) => (run as Run).gate.wait(request, signal),
-				checkpoint: async (request) => {
-					const commit = await (run as Run).checkpointer.snapshot(
-						`${request.boundary}${request.attemptId ? `-${request.attemptId}` : ""}-${Date.now()}`,
-					);
-					return {
-						checkpointId: commit.slice(0, 12),
-						commit,
-						boundary: request.boundary,
-						attemptId: request.attemptId,
-						sessionEntryId: request.sessionEntryId,
-						planVersion: request.planVersion,
-						createdAt: Date.now(),
-					};
-				},
-				diffCheckpoints: (from, to) => (run as Run).checkpointer.diff(from, to),
-				rewriteToolResult: makeRewriter(options.variant),
+		const host: ModulesHost = {
+			emit: (event) => trace.append(event),
+			boundary: (request, signal) => (run as Run).gate.wait(request, signal),
+			checkpoint: async (request) => {
+				// boundary checkpoints keep their label and shape; the others (run_end, …) are labelled by kind
+				const label = request.kind ?? request.boundary ?? "checkpoint";
+				const commit = await (run as Run).checkpointer.snapshot(
+					`${label}${request.attemptId ? `-${request.attemptId}` : ""}-${Date.now()}`,
+				);
+				return {
+					checkpointId: commit.slice(0, 12),
+					commit,
+					boundary: request.boundary,
+					...(request.kind && { kind: request.kind }),
+					attemptId: request.attemptId,
+					sessionEntryId: request.sessionEntryId,
+					planVersion: request.planVersion,
+					createdAt: Date.now(),
+				};
 			},
-			{ gateEdits: options.gateEdits ?? true, requirePlan: options.requirePlan },
-		);
-		run = new Run(options, extension, trace);
+			diffCheckpoints: (from, to) => (run as Run).checkpointer.diff(from, to),
+			rewriteToolResult: makeRewriter(options.variant),
+		};
+		const extension = createModulesExtension(host, {
+			gateEdits: options.gateEdits ?? true,
+			requirePlan: options.requirePlan,
+		});
+		run = new Run(options, extension, trace, host);
 
 		if (!options.workspace) await prepareWorkspace(options.task, options.variant, run.workspace);
 		run.baseline = await run.checkpointer.init();
@@ -228,20 +268,27 @@ export class Run {
 	}
 
 	private runPrompt(text: string): void {
+		// a new prompt (the first, a redo's, the one after a goal repair) ends the run again when it is done
+		this.endState = "open";
 		const work = (async () => {
-			let error: string | undefined;
+			let failure: RunFailure | undefined;
 			try {
 				await this.session.prompt(text);
 				// A failed model call (after pi's retries) ends the prompt normally with an error message.
 				const last = this.session.messages.at(-1) as { role?: string; stopReason?: string; errorMessage?: string };
 				if (last?.role === "assistant" && last.stopReason === "error") {
-					error = `Model call failed: ${last.errorMessage ?? "unknown error"}`;
+					failure = { reason: "model_error", message: `Model call failed: ${last.errorMessage ?? "unknown error"}` };
 				}
 			} catch (e) {
-				error = e instanceof Error ? e.message : String(e);
+				failure = { reason: "exception", message: e instanceof Error ? e.message : String(e) };
 			}
 			if (this.revising) return;
-			await this.endRun(error);
+			try {
+				await this.endRun(failure);
+			} catch (e) {
+				// endRun survives a failed snapshot, audit or stats; this is the trace itself failing to append
+				console.error(`[vcm] ending run ${this.runId} failed:`, e);
+			}
 		})();
 		this.running = work;
 		this.notifyControl();
@@ -251,22 +298,71 @@ export class Run {
 		});
 	}
 
-	/** Audit, stats and run_ended. A Stop wins over the error an aborted model call reports. */
-	private async endRun(error: string | undefined): Promise<void> {
-		const next = this.store.nextUnfinishedModule();
-		if (!error && !this.stopRequested && next) {
-			error = `The agent stopped before completing the plan. Next unfinished module: ${next}. Planned modules must be started and finished through the module tools.`;
+	/**
+	 * The one way a run ends. Every path funnels here: the agent ending its turn and a failed prompt (runPrompt),
+	 * a Stop (through runPrompt, or a redo or goal repair that sees it), and the host's shutdown. It runs once
+	 * per opening (endState) and writes run_ended even when the snapshot, the audit or the stats fail.
+	 *
+	 * Order (plan X8); the numbered hooks are where later batches add their step:
+	 *   1 drop queued notes · 2 run_end checkpoint + close open attempts · 3 reason · 4 audit · 5 stats ·
+	 *   6 run_ended · 7 record.json · 8 disarm
+	 */
+	private async endRun(failure?: RunFailure): Promise<void> {
+		if (this.endState !== "open") return;
+		this.endState = "ending";
+		const stopped = this.stopRequested || this.shuttingDown;
+		// 1. hook (K-note-queue): this.notes.dropAll(stopped ? "stop" : "run_ended")
+		// 2. one run_end checkpoint (also with nothing open); every open attempt ends as abandoned at it
+		const cause: AttemptCloseCause = this.shuttingDown
+			? "shutdown"
+			: stopped
+				? "stop"
+				: failure
+					? "error"
+					: "unfinished";
+		const closed = await closeOpenAttempts(this.store, this.host, cause, this.session.sessionManager.getLeafId());
+		if (closed.error) console.error(`[vcm] run-end checkpoint failed for ${this.runId}: ${closed.error}`);
+		// 3. why it ended
+		const ending = this.ending(stopped, failure);
+		// 4. the audit diffs against the run_end commit (it takes no snapshot of its own)
+		try {
+			this.trace.append({ type: "audit", report: await this.audit(closed.checkpoint?.commit) });
+		} catch (e) {
+			console.error(`[vcm] audit failed for ${this.runId}:`, e);
 		}
-		this.trace.append({ type: "audit", report: await this.audit() });
+		// 5. stats (never throws)
 		this.writeStats();
-		const stopped = this.stopRequested;
-		this.trace.append({
-			type: "run_ended",
-			status: stopped ? "aborted" : error ? "error" : "completed",
-			error: stopped ? undefined : error,
-		});
-		// an armed pause belongs to the run that ended: a later redo must not hold at its first boundary
+		// 6.
+		this.appendRunEnded(ending);
+		// 7. hook (A-run-records): write record.json, in try/catch
+		// 8. an armed pause belongs to the run that ended: a later redo must not hold at its first boundary
 		this.disarm();
+	}
+
+	/** run_ended's fields. A Stop (or shutdown) wins over the error an aborted model call reports. */
+	private ending(stopped: boolean, failure: RunFailure | undefined): RunEnding {
+		const detail = this.hostDetail ? { detail: this.hostDetail } : {};
+		if (this.shuttingDown) return { status: "aborted", reason: "shutdown", ...detail };
+		if (stopped) return { status: "aborted", reason: "stopped", ...detail };
+		if (failure) return { status: "error", error: failure.message, reason: failure.reason, ...detail };
+		const next = this.store.nextUnfinishedModule();
+		if (next) {
+			return {
+				status: "error",
+				error: incompletePlanError(next),
+				reason: "incomplete_plan",
+				nextModule: next,
+				...detail,
+			};
+		}
+		return { status: "completed", reason: "done", ...detail };
+	}
+
+	/** Appends run_ended unless this opening already has one (H-shutdown's timed-out fallback may write it). */
+	private appendRunEnded(ending: RunEnding): void {
+		if (this.endState === "ended") return;
+		this.trace.append({ type: "run_ended", ...ending });
+		this.endState = "ended";
 	}
 
 	private disarm(): void {
@@ -397,15 +493,20 @@ export class Run {
 			await this.extension.reviseGoal(edit, abort.signal);
 			this.intervention("edit_instructions", {
 				moduleId: edit.nodeId,
-				note: `Goal ${edit.nodeId} contract revised; related workflow repaired`,
+				note: legacyGoalEditNote(edit.nodeId),
 			});
 		} catch (error) {
 			failure = error;
 		} finally {
-			// An interrupted unrelated module also needs to finish, but its definition and files are kept.
+			// A repair that did not apply leaves the interrupted module open: close it (its definition and files are
+			// kept). After a Stop, endRun closes it instead, with cause "stop".
 			const active = this.store.activeAttempt;
-			if (active && !this.session.isStreaming)
-				this.store.endAttempt(active.attemptId, { status: "abandoned", summary: "Interrupted for goal revision" });
+			if (active && !this.session.isStreaming && !this.stopRequested)
+				this.store.endAttempt(active.attemptId, {
+					status: "abandoned",
+					cause: "goal_revision",
+					summary: GOAL_REVISION_SUMMARY,
+				});
 			this.goalRepairAbort = undefined;
 			this.revising = false;
 			this.notifyControl();
@@ -453,16 +554,18 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 			if (pending) this.gate.decide(pending.boundaryId, { action: "revise" });
 			if (this.session.isStreaming) await this.session.abort();
 			await this.settled();
+			// the redo continues this run: it ends with its own run_ended, also when a Stop cancels it below
+			this.endState = "open";
 
 			const discarded = [attempt, ...this.store.attemptsAfter(attemptId)]
 				.filter((a) => a.status !== "invalidated")
 				.map((a) => a.attemptId);
-			this.store.invalidate(discarded, `The overseer revised ${attempt.moduleId}`);
+			this.store.invalidate(discarded, redoInvalidation(attempt.moduleId));
 			const checkpoint = this.trace.events.find(
 				(e) => e.type === "checkpoint" && e.checkpoint.commit === attempt.startCheckpoint,
 			);
 			if (checkpoint?.type === "checkpoint") {
-				const reason = `Restored the plan from before ${attempt.moduleId}`;
+				const reason = redoRestoreRationale(attempt.moduleId);
 				// rewinding past a re-plan: its order and the module definitions it changed go back too
 				if (this.store.restorePlan(checkpoint.checkpoint.planVersion, reason)) {
 					this.store.restoreVersions(checkpoint.checkpoint.createdAt, reason);
@@ -494,7 +597,8 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 
 	// ---- audit & state --------------------------------------------------------------------------
 
-	private async audit(): Promise<AuditReport> {
+	/** `final`: the run_end commit to diff against the baseline; without one the final diff is skipped. */
+	private async audit(final: string | undefined): Promise<AuditReport> {
 		const state = reduceTrace(this.trace.events);
 		const traced = new Set(state.actionOrder);
 		const attributedBy = new Map<string | null, Set<string>>();
@@ -520,8 +624,7 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 				if (!attributedBy.get(attemptId)?.has(change.path)) unattributedChanges.push({ attemptId, path: change.path });
 			}
 		}
-		const final = await this.checkpointer.snapshot(`final-${Date.now()}`);
-		for (const change of await this.checkpointer.diff(this.baseline, final)) {
+		for (const change of final ? await this.checkpointer.diff(this.baseline, final) : []) {
 			if (!seen.has(change.path) && !allAttributed.has(change.path)) {
 				unattributedChanges.push({ attemptId: null, path: change.path, patch: change.patch });
 			}
