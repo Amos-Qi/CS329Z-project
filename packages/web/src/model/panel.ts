@@ -10,12 +10,14 @@
 import {
 	type Action,
 	type Attempt,
+	type AttemptCloseCause,
 	type AttemptStatus,
 	actionPath,
 	actionsOf,
 	attemptCriteria,
 	attemptEvidence,
 	attemptsOf,
+	type BenchmarkInfo,
 	type BoundaryKind,
 	type CriterionStatus,
 	computeFlags,
@@ -27,14 +29,18 @@ import {
 	decision,
 	diffStats,
 	displayStatus,
+	endedInAttempt,
 	type Flag,
 	fileStats,
 	type InterventionKind,
+	isIncompletePlan,
 	isLive,
 	isTest,
 	lastEnded,
+	legacyIncomplete,
 	type ModuleId,
 	type ModuleVersion,
+	neverFinished,
 	nextModule,
 	normalizePath,
 	type PlanGoalNode,
@@ -121,6 +127,67 @@ const STATUS_SENTENCE: Record<StationStatus, string> = {
 	verified: "done, verified by tests",
 	unverified: "done, no passing test after its last edit",
 };
+
+/**
+ * The status words of a module the agent left open (neverFinished): it draws the unverified shape, but it
+ * is not done, so its label does not say "Done".
+ */
+export const NEVER_FINISHED_LABEL = "Never finished (no finish_module)";
+
+/**
+ * The Log row of an attempt closed without finish_module (attempt_ended "abandoned"), by why it was closed,
+ * and what the row's detail says when the close recorded no summary of its own. Undefined for a cause this
+ * build does not know (a trace from a newer server): that row then reads as an older close.
+ */
+function closeWords(cause: AttemptCloseCause | undefined, id: ModuleId): { row: string; text: string } | undefined {
+	switch (cause) {
+		case "stop":
+			return {
+				row: `Stopped ${id} · not finished`,
+				text: "The run was stopped before the agent finished this module.",
+			};
+		case "shutdown":
+			return {
+				row: `Stopped ${id} · server shut down`,
+				text: "The server shut down before the agent finished this module.",
+			};
+		case "error":
+			return {
+				row: `Stopped ${id} · run error`,
+				text: "The run ended with an error before the agent finished this module.",
+			};
+		case "unfinished":
+			return {
+				row: `${id} never finished · no finish_module`,
+				text: "The agent ended its turn without calling finish_module for this module.",
+			};
+		case "goal_revision":
+			return {
+				row: `Stopped ${id} · for a goal change`,
+				text: "The agent was interrupted for a goal change before it finished this module.",
+			};
+		default:
+			return undefined;
+	}
+}
+
+/**
+ * The words for a run that ended because the agent ended its turn with planned modules unfinished (PR17-4):
+ * the Log's run-end row, and the Now bar's screen-reader message.
+ */
+export const INCOMPLETE_RUN = "Run ended before the plan was finished";
+
+/** A benchmark trial's verifier result: `resolved` when the reward is at least 1 (SWE-bench rewards are 0 or 1). */
+export type Verifier = "resolved" | "not resolved" | "no result";
+
+/** The verifier result for a reward (null: the verifier gave none; anything but a number reads the same). */
+export function verifierResult(reward: number | null | undefined): Verifier {
+	if (typeof reward !== "number" || Number.isNaN(reward)) return "no result";
+	return reward >= 1 ? "resolved" : "not resolved";
+}
+
+/** A task line longer than this reads as the start of a benchmark issue text: such a run is named by its instance id. */
+const TASK_MAX = 80;
 
 /** What kind of step an action is, for icons, activity ticks and log filters. grep/find/ls count as `bash`. */
 export type ActType = "read" | "write" | "edit" | "bash" | "test";
@@ -248,6 +315,8 @@ export interface AttemptChip {
 	attemptId: string;
 	n: number;
 	status: AttemptStatus;
+	/** Closed without finish_module (status `abandoned`): why. */
+	closedBy?: AttemptCloseCause;
 	/** Invalidated by a redo. */
 	replaced: boolean;
 	/** The attempt the card shows. */
@@ -272,6 +341,11 @@ export interface ModView {
 	/** Current instructions text (pre: empty). */
 	instr: string;
 	status: StationStatus;
+	/**
+	 * The status in words (tooltips, screen readers): STATUS_LABEL of `status`, except for a module the
+	 * agent left open (NEVER_FINISHED_LABEL).
+	 */
+	statusLabel: string;
 	/** Any flag points at this module (pre: edits outside modules, run-level command changes). */
 	flag: boolean;
 	flags: Flag[];
@@ -413,6 +487,13 @@ export interface NowView {
 	reaches: string;
 	/** error: the run's error message. */
 	error?: string;
+	/**
+	 * error: the agent ended its turn with planned modules unfinished (isIncompletePlan, PR17-4), and the
+	 * first unfinished module when the trace names it. The bar says `Plan not finished · next M2`, not the error.
+	 */
+	incomplete?: { next?: ModuleId };
+	/** Once the run has ended: the host's words for why (run_ended.detail), e.g. `The server shut down (SIGINT)`. */
+	detail?: string;
 }
 
 /** Log event types: the mockup's types plus `say` (agent narration). */
@@ -636,8 +717,13 @@ export interface SummaryView {
 	 * `4 of 4 modules finished · 2 verified by tests · 2 claimed by the agent · 1 criterion not met · 1 redo`.
 	 */
 	outcome: string;
-	/** The parts of `outcome`, each one fact (the card keeps each on one line). */
+	/**
+	 * The parts of `outcome`, each one fact (the card keeps each on one line). A benchmark trial's verifier
+	 * result comes first, as its own part (`Verifier: resolved`), apart from the module outcomes.
+	 */
 	outcomeParts: string[];
+	/** A benchmark trial (PanelContext.benchmark): what its verifier said. */
+	verifier?: Verifier;
 	/**
 	 * Modules per outcome (the final plan's), redos that happened, and the done-when criteria of finished
 	 * modules the agent said were not met (`unmet`) or gave no result for (`unreported`).
@@ -679,6 +765,8 @@ export interface PanelContext {
 	control?: RunControlState;
 	/** Rendering a scrubbed-back replay position: every control is hidden as in a finished run. */
 	replaying: boolean;
+	/** The run is a benchmark trial (GET /api/runs/:id): its instance and verifier result. */
+	benchmark?: BenchmarkInfo;
 }
 
 /** The whole view model. */
@@ -1161,6 +1249,9 @@ class Builder {
 		const latest = module.latest;
 		const attempt = this.shownAttempt(id);
 		const status = displayStatus(state, id);
+		// the agent left it open: the unverified shape, but not "done"
+		const statusLabel =
+			status === "unverified" && attempt && neverFinished(state, attempt) ? NEVER_FINISHED_LABEL : STATUS_LABEL[status];
 		// a finished module shows the definition its attempt ran (a later re-plan may restate it); one that
 		// has not started (or was replaced) shows the latest, which its next attempt will use
 		const ended = !!attempt && attempt.status !== "running" && status !== "pending" && status !== "replaced";
@@ -1206,6 +1297,7 @@ class Builder {
 			goal: ran.purpose,
 			instr: ran.instructions,
 			status,
+			statusLabel,
 			flag: flags.length > 0,
 			flags,
 			start: attempt ? this.rel(attempt.startedAt) : undefined,
@@ -1223,6 +1315,7 @@ class Builder {
 				attemptId: a.attemptId,
 				n: a.n,
 				status: a.status,
+				...(a.status === "abandoned" && a.closedBy ? { closedBy: a.closedBy } : {}),
 				replaced: a.status === "invalidated",
 				current: a.attemptId === attempt?.attemptId,
 			})),
@@ -1245,7 +1338,7 @@ class Builder {
 		const evidence =
 			status === "replaced" && view.evidenceText ? `replaced attempt: ${view.evidenceText}` : view.evidenceText;
 		view.desc = [evidence, view.depsText].filter(Boolean).join(" · ");
-		view.tip = `${id} · ${view.title} — ${STATUS_LABEL[status]}${view.desc ? ` · ${view.desc}` : ""}`;
+		view.tip = `${id} · ${view.title} — ${statusLabel}${view.desc ? ` · ${view.desc}` : ""}`;
 		return view;
 	}
 
@@ -1287,6 +1380,7 @@ class Builder {
 			goal: this.task(),
 			instr: "",
 			status: "pre",
+			statusLabel: STATUS_LABEL.pre,
 			flag: flags.length > 0,
 			flags,
 			criteria: [],
@@ -1322,7 +1416,11 @@ class Builder {
 	}
 
 	private task(): string {
-		return firstLine(this.state.prompt ?? "") || this.state.run?.taskId || "";
+		const first = firstLine(this.state.prompt ?? "");
+		// a benchmark prompt starts with the issue text: the instance id names it better than its first line
+		const instance = this.ctx.benchmark?.instance;
+		if (instance && (!first || first.length > TASK_MAX)) return instance;
+		return first || this.state.run?.taskId || "";
 	}
 
 	// ---- build ----------------------------------------------------------------------------------
@@ -1404,7 +1502,7 @@ class Builder {
 				checks,
 				yours,
 				canChange: m.canChange,
-				label: `${m.id} ${m.title}, ${STATUS_LABEL[m.status]}`,
+				label: `${m.id} ${m.title}, ${m.statusLabel}`,
 				desc: desc.charAt(0).toUpperCase() + desc.slice(1),
 			};
 		});
@@ -1481,10 +1579,16 @@ class Builder {
 			const id = raw.boundary === "before_start" ? raw.moduleId : (raw.after ?? undefined);
 			module = id ? byId[id] : undefined;
 		} else if (kind === "stopped" || kind === "error") {
-			// the module whose attempt was still running when the run ended; else the one it would start next;
-			// a module the agent itself finished as failed only when neither applies
-			const open = state.attemptOrder.flatMap((id) => state.attempts[id] ?? []).findLast((a) => a.status === "running");
-			const next = open ? undefined : nextModule(state, lastEnded(state)?.moduleId);
+			// the module whose attempt the run ended in (closed at the end, or still running in older traces);
+			// else the one it would start next; a module the agent itself finished as failed only when neither applies
+			const open = endedInAttempt(state);
+			// an incomplete plan names its first unfinished module: when nothing has run there yet, the bar ends
+			// before that one, so the title and the `next Mk` pill agree (the agent may have skipped it)
+			const unstarted =
+				kind === "error" && isIncompletePlan(state) && state.endNext && byId[state.endNext]?.status === "pending"
+					? state.endNext
+					: undefined;
+			const next = open ? undefined : (unstarted ?? nextModule(state, lastEnded(state)?.moduleId));
 			const failed = kind === "error" ? modules.findLast((m) => m.status === "failed") : undefined;
 			if (open) {
 				module = byId[open.moduleId];
@@ -1553,6 +1657,8 @@ class Builder {
 			when,
 			reaches,
 			error: kind === "error" ? state.error : undefined,
+			incomplete: kind === "error" && isIncompletePlan(state) ? { next: state.endNext } : undefined,
+			detail: this.liveRun ? undefined : state.endDetail,
 		};
 	}
 
@@ -1712,6 +1818,8 @@ class Builder {
 					const a = state.attempts[event.attemptId];
 					if (!a) break;
 					const status = this.endStatus(a, event.status);
+					// closed without finish_module: worded from why (older traces without a cause read as before)
+					const close = event.status === "abandoned" ? closeWords(a.closedBy, a.moduleId) : undefined;
 					row({
 						id: `f:${a.attemptId}`,
 						seq,
@@ -1719,13 +1827,13 @@ class Builder {
 						mod: a.moduleId,
 						type: "module",
 						glyph: status,
-						text: `Finish ${a.moduleId} · ${status}`,
+						text: close?.row ?? `Finish ${a.moduleId} · ${status}`,
 						detail: {
 							kind: "finish",
 							moduleId: a.moduleId,
 							attemptId: a.attemptId,
 							criteria: this.attemptCriteria(a),
-							summary: event.summary,
+							summary: event.summary ?? close?.text,
 						},
 						kind: "finish",
 						moduleId: a.moduleId,
@@ -1900,6 +2008,9 @@ class Builder {
 					const flags = this.flags.length;
 					const facts = [plural(n, "module"), flags ? plural(flags, "flag") : ""].filter(Boolean);
 					const head = [...facts, this.rel(event.t)].join(" · ");
+					// the host's words for why it ended (run_ended.detail) lead the expanded row, whatever the status:
+					// the Now bar shows them for every ended run, so the Log keeps them too
+					const lead = (text: string) => [event.detail, text].filter(Boolean).join("\n");
 					if (event.status === "completed") {
 						row({
 							id: "run1",
@@ -1909,9 +2020,10 @@ class Builder {
 							type: "run",
 							glyph: "end",
 							text: ["Run finished", ...facts].join(" · "),
-							detail: { kind: "text", glyph: "end", head, text: this.task() },
+							detail: { kind: "text", glyph: "end", head, text: lead(this.task()) },
 						});
 					} else if (event.status === "aborted") {
+						// the host's words when it, not you, ended the run (`The server shut down (SIGINT)`)
 						row({
 							id: "run1",
 							seq,
@@ -1919,8 +2031,23 @@ class Builder {
 							mod: "run",
 							type: "run",
 							glyph: "stopped",
-							text: "Run stopped",
-							detail: { kind: "text", glyph: "stopped", head, text: this.task() },
+							text: event.detail ? `Run stopped · ${event.detail}` : "Run stopped",
+							// expanded, it is whole too (a narrow screen cuts the row's line)
+							detail: { kind: "text", glyph: "stopped", head, text: lead(this.task()) },
+						});
+					} else if (event.reason === "incomplete_plan" || (!event.reason && legacyIncomplete(event.error))) {
+						// the agent ended its turn with planned modules unfinished: say so and name the next one,
+						// the whole error stays in the detail
+						const next = event.nextModule ?? legacyIncomplete(event.error)?.next;
+						row({
+							id: "run1",
+							seq,
+							t,
+							mod: "run",
+							type: "run",
+							glyph: "failed",
+							text: `${INCOMPLETE_RUN}${next ? ` · next ${next}` : ""}`,
+							detail: { kind: "text", glyph: "failed", head, text: lead(event.error ?? "") },
 						});
 					} else {
 						row({
@@ -1931,7 +2058,7 @@ class Builder {
 							type: "run",
 							glyph: "failed",
 							text: `Run error${event.error ? ` · ${oneLine(event.error, 100)}` : ""}`,
-							detail: { kind: "text", glyph: "failed", head, text: event.error ?? "" },
+							detail: { kind: "text", glyph: "failed", head, text: lead(event.error ?? "") },
 						});
 					}
 					break;
@@ -1974,6 +2101,9 @@ class Builder {
 	/** The status a finished attempt ended with (independent of later redos). */
 	private endStatus(attempt: Attempt, ended: AttemptStatus): "verified" | "unverified" | "failed" | "stopped" {
 		if (ended === "failed") return "failed";
+		// closed without finish_module: never finished when the agent left it open (neverFinished's rule for a
+		// closed attempt, read from closedBy so that a later redo does not change the row), else cut off
+		if (ended === "abandoned") return attempt.closedBy === "unfinished" ? "unverified" : "stopped";
 		if (ended !== "completed" && ended !== "invalidated") return "stopped";
 		return attemptEvidence(this.state, attempt).verified ? "verified" : "unverified";
 	}
@@ -2041,7 +2171,10 @@ class Builder {
 			unmet: finished.reduce((n, m) => n + m.criteria.failed, 0),
 			unreported: finished.reduce((n, m) => n + m.criteria.unreported, 0),
 		};
+		// a benchmark trial: what its verifier said, first and apart from the module outcomes
+		const verifier = this.ctx.benchmark ? verifierResult(this.ctx.benchmark.reward) : undefined;
 		const outcomeParts = [
+			verifier ? `Verifier: ${verifier}` : "",
 			counts.modules ? `${counts.finished} of ${plural(counts.modules, "module")} finished` : "No modules planned",
 			counts.verified ? `${counts.verified} verified by tests` : "",
 			counts.claimed ? `${counts.claimed} claimed by the agent` : "",
@@ -2060,6 +2193,7 @@ class Builder {
 			runClock,
 			outcome: outcomeParts.join(" · "),
 			outcomeParts,
+			...(verifier ? { verifier } : {}),
 			counts,
 			modules,
 			interventions: this.summaryInterventions(),
@@ -2086,6 +2220,12 @@ class Builder {
 		};
 	}
 
+	/** The agent left this attempt open (neverFinished): it ended its turn without finish_module. */
+	private leftOpen(attemptId: string): boolean {
+		const attempt = this.state.attempts[attemptId];
+		return !!attempt && neverFinished(this.state, attempt);
+	}
+
 	/** One module row of the summary: its outcome and the facts behind it. */
 	private summaryModule(m: ModView, dropped: boolean): SummaryModule {
 		const shown = m.attempts.find((a) => a.current);
@@ -2093,8 +2233,8 @@ class Builder {
 			m.status === "verified"
 				? "verified"
 				: m.status === "unverified"
-					? // the run completed while its attempt was still open: the agent never called finish_module
-						shown?.status === "running"
+					? // the agent left its attempt open: it never called finish_module
+						shown && this.leftOpen(shown.attemptId)
 						? "unfinished"
 						: "claimed"
 					: m.status === "failed"
