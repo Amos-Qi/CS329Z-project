@@ -75,12 +75,12 @@ function trace(order: string[]) {
 			push({ type: "action_ended", actionId, isError: false, fileChanges: [{ path: "a.py", kind: "edit" }] });
 			return b;
 		},
-		finish(moduleId: string) {
+		finish(moduleId: string, status: "completed" | "failed" = "completed") {
 			push({
 				type: "attempt_ended",
 				attemptId: `${moduleId}.1`,
-				status: "completed",
-				validation: [{ criterion: `${moduleId} works`, met: true }],
+				status,
+				validation: [{ criterion: `${moduleId} works`, met: status === "completed" }],
 			});
 			return b;
 		},
@@ -184,6 +184,19 @@ describe("an incomplete run (the agent ended its turn with the plan unfinished)"
 		const { text } = bar(panel);
 		expect(text).toContain("Ended before M2 · Module M2");
 		expect(text).toContain("Plan not finished · next M2");
+	});
+
+	it("a module the agent finished as failed, then went on: the bar ends in the module the pill names", () => {
+		const b = trace(["M1", "M2", "M3"]).begin("M1").finish("M1").begin("M2").finish("M2", "failed");
+		const panel = panelOf(b.end(incompletePlanError("M2"), { reason: "incomplete_plan", nextModule: "M2" }).events);
+		expect(panel.byId.M2!.status).toBe("failed");
+		expect(panel.now).toMatchObject({ kind: "error", stoppedWhere: "in", incomplete: { next: "M2" } });
+		expect(panel.now.module?.id).toBe("M2");
+		const { text } = bar(panel);
+		expect(text).toContain("Ended in M2 · Module M2");
+		expect(text).toContain("Plan not finished · next M2");
+		expect(text).not.toContain("M3");
+		expect(runEnd(panel)?.text).toBe(`${INCOMPLETE_RUN} · next M2`);
 	});
 
 	it("the bar says where it ended in the module, not a cut-off error", () => {

@@ -328,7 +328,8 @@ export class ModuleStore {
 		this.attempts.set(attempt.attemptId, attempt);
 		this.attemptOrder.push(attempt.attemptId);
 		this.activeAttemptId = attempt.attemptId;
-		this.emit({ type: "attempt_started", attempt });
+		// a copy: endAttempt and invalidate change the store's attempt, and the event must keep its start state
+		this.emit({ type: "attempt_started", attempt: { ...attempt } });
 		return attempt;
 	}
 

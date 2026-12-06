@@ -47,9 +47,14 @@ function parseEvent(line: string): TraceEvent | undefined {
  */
 export function readTrace(file: string, warn: (message: string) => void = console.warn): TraceEvent[] {
 	if (!existsSync(file)) return [];
+	return parseTrace(file, readFileSync(file, "utf8"), warn);
+}
+
+/** The events in `text`, the contents of the trace file `file`, as readTrace reads them. */
+export function parseTrace(file: string, text: string, warn: (message: string) => void = console.warn): TraceEvent[] {
 	const events: TraceEvent[] = [];
 	let skipped = 0;
-	for (const line of readFileSync(file, "utf8").split("\n")) {
+	for (const line of text.split("\n")) {
 		if (!line.trim()) continue;
 		const event = parseEvent(line);
 		if (event) events.push(event);

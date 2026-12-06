@@ -139,6 +139,23 @@ describe("ModuleStore", () => {
 		expect(events.at(-1)).not.toHaveProperty("cause");
 	});
 
+	it("an attempt_started event keeps the attempt as it started after the attempt is closed or replaced", () => {
+		// the server keeps the events it emitted in memory and sends them to panels that subscribe later
+		const { store: s, events } = store();
+		s.plan(MODULES, "first", "agent");
+		s.startAttempt("M1", "e1", "c1");
+		s.startAttempt("M2", "e2", "c2");
+		s.endAttempt("M1.1", { status: "abandoned", cause: "stop", endCheckpoint: "c3", fileChanges: [] });
+		s.invalidate(["M2.1"], "redo");
+		const started = events.flatMap((e) => (e.type === "attempt_started" ? [e.attempt] : []));
+		expect(started.map((a) => [a.attemptId, a.status, a.closedBy, a.endCheckpoint])).toEqual([
+			["M1.1", "running", undefined, undefined],
+			["M2.1", "running", undefined, undefined],
+		]);
+		expect(s.attempt("M1.1")).toMatchObject({ status: "abandoned", closedBy: "stop" });
+		expect(s.attempt("M2.1")?.status).toBe("invalidated");
+	});
+
 	it("lists the open attempts in start order", () => {
 		const { store: s } = store();
 		s.plan(MODULES, "first", "agent");

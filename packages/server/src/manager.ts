@@ -1,4 +1,14 @@
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import {
+	closeSync,
+	constants,
+	existsSync,
+	fstatSync,
+	openSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	statSync,
+} from "node:fs";
 import { join, sep } from "node:path";
 import {
 	type AgentKind,
@@ -16,7 +26,7 @@ import { ApiError } from "./errors.ts";
 import { Run } from "./run.ts";
 import type { SessionFactory } from "./session.ts";
 import { loadTasks, summarizeTask, type TaskSpec } from "./tasks.ts";
-import { readTrace } from "./trace-store.ts";
+import { parseTrace, readTrace } from "./trace-store.ts";
 
 function timestamp(date = new Date()): string {
 	const pad = (n: number) => String(n).padStart(2, "0");
@@ -91,17 +101,45 @@ function benchmarkInfo({ job, trial, dir }: HarborTrial): BenchmarkInfo {
 	};
 }
 
+/** The largest Harbor trace the server reads (a SWE-bench trial's trace is a few MB). */
+const HARBOR_TRACE_MAX_BYTES = 64 * 1024 * 1024;
+
 /**
- * A Harbor trial's trace file with links followed, or undefined when it is gone or leads out of the
- * trial folder. The trial's agent/ folder is written from inside Harbor's container, so a link planted
- * there (to a host file, or to another trial) must never make the server read what it points at.
+ * A Harbor trial's trace file with links followed, or undefined when it is gone, leads out of the trial
+ * folder, or is not a regular file of at most HARBOR_TRACE_MAX_BYTES. The trial's agent/ folder is written
+ * from inside Harbor's container, so a link planted there (to a host file, or to another trial) must never
+ * make the server read what it points at, and a FIFO or device planted there must never be read (a FIFO
+ * blocks the server's one thread on open until something writes to it).
  */
 function trialTrace({ dir, trace }: HarborTrial): string | undefined {
 	try {
 		const real = realpathSync(trace);
-		return real.startsWith(`${realpathSync(dir)}${sep}`) ? real : undefined;
+		if (!real.startsWith(`${realpathSync(dir)}${sep}`)) return undefined;
+		const stat = statSync(real);
+		return stat.isFile() && stat.size <= HARBOR_TRACE_MAX_BYTES ? real : undefined;
 	} catch {
 		return undefined;
+	}
+}
+
+/**
+ * The events of a trace trialTrace accepted, read from one descriptor opened without blocking and checked
+ * again (a file swapped for a FIFO or device after the check is not read either); undefined when it is not
+ * a regular file of at most HARBOR_TRACE_MAX_BYTES, or is gone.
+ */
+function readTrialTrace(file: string): TraceEvent[] | undefined {
+	let fd: number;
+	try {
+		fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
+	} catch {
+		return undefined;
+	}
+	try {
+		const stat = fstatSync(fd);
+		if (!stat.isFile() || stat.size > HARBOR_TRACE_MAX_BYTES) return undefined;
+		return parseTrace(file, readFileSync(fd, "utf8"));
+	} finally {
+		closeSync(fd);
 	}
 }
 
@@ -197,7 +235,7 @@ export class RunManager implements RunBackend {
 		const trial = this.harborTrial(runId);
 		if (trial) {
 			const file = trialTrace(trial);
-			return file ? readTrace(file) : undefined;
+			return file ? readTrialTrace(file) : undefined;
 		}
 		const file = join(this.config.runsDir, runId, "trace.jsonl");
 		return existsSync(file) ? readTrace(file) : undefined;
@@ -246,7 +284,8 @@ export class RunManager implements RunBackend {
 	/** A Harbor trial's summary: its trace's, titled by the instance, with result.json's benchmark info. */
 	private harborSummary(runId: string, trial: HarborTrial): RunSummary | undefined {
 		const file = trialTrace(trial);
-		const summary = file ? recordedSummary(runId, readTrace(file)) : undefined;
+		const events = file ? readTrialTrace(file) : undefined;
+		const summary = events ? recordedSummary(runId, events) : undefined;
 		if (!summary) return undefined;
 		const benchmark = benchmarkInfo(trial);
 		return { ...summary, title: benchmark.instance, benchmark };
@@ -283,7 +322,7 @@ export class RunManager implements RunBackend {
 				if (!trialTrace(entry)) {
 					this.warnOnce(
 						trace,
-						`[vcm] skipped ${HARBOR_DIR}/${job}/${trial} (${trace}): its trace links out of the trial folder`,
+						`[vcm] skipped ${HARBOR_DIR}/${job}/${trial} (${trace}): its trace links out of the trial folder, or is not a regular file of at most ${HARBOR_TRACE_MAX_BYTES / 1024 / 1024} MiB`,
 					);
 					continue;
 				}

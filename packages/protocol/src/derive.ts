@@ -110,19 +110,26 @@ export function actionsOf(state: RunState, attemptId: string | null): Action[] {
 
 export const isEdit = (a: Action): boolean => EDIT_TOOLS.has(a.tool) && a.endedAt !== undefined && !a.isError;
 
-/** Close causes where the host ended the attempt, possibly while its last tool call was still running. */
+/** Close causes where the host ended the attempt, possibly while its last tool calls were still running. */
 const HOST_CLOSED: ReadonlySet<string> = new Set(["stop", "shutdown", "error", "goal_revision"]);
 
+/** pi's result text for a tool call an abort cut short (pi-agent-core and its edit/write tools). */
+const ABORTED_RESULT = "Operation aborted";
+
 /**
- * The edit or write a host stop interrupted: the last action of an attempt the host closed, when it is an
- * edit/write that ended with an error or never ended. pi may write the file before it reports the abort,
- * so that action's path explains the change; it is not a change made by a command. Undefined otherwise
- * (older traces never close an attempt this way).
+ * The edits and writes an abort interrupted, in an attempt the host closed: those that never ended or that
+ * reported pi's abort text. pi's edit may write the file before it sees the abort, and pi runs the tool calls of
+ * one message in parallel, so each such action's path explains the change; it is not a change made by a command.
+ * An edit that failed on its own (its text not found, the file missing) wrote nothing and explains nothing, also
+ * when a Stop or a model error follows it. Empty otherwise (older traces never close an attempt this way).
  */
-export function interruptedEdit(state: RunState, attempt: Attempt): Action | undefined {
-	if (!attempt.closedBy || !HOST_CLOSED.has(attempt.closedBy)) return undefined;
-	const last = actionsOf(state, attempt.attemptId).at(-1);
-	return last && EDIT_TOOLS.has(last.tool) && (last.isError || last.endedAt === undefined) ? last : undefined;
+export function interruptedEdits(state: RunState, attempt: Attempt): Action[] {
+	if (!attempt.closedBy || !HOST_CLOSED.has(attempt.closedBy)) return [];
+	return actionsOf(state, attempt.attemptId).filter(
+		(a) =>
+			EDIT_TOOLS.has(a.tool) &&
+			(a.endedAt === undefined || (a.isError === true && !!a.resultPreview?.startsWith(ABORTED_RESULT))),
+	);
 }
 export const isTest = (a: Action): boolean => a.isTest === true || a.test !== undefined;
 
@@ -153,9 +160,8 @@ export interface AttemptEvidence {
 
 export function attemptEvidence(state: RunState, attempt: Attempt): AttemptEvidence {
 	const actions = actionsOf(state, attempt.attemptId);
-	const interrupted = interruptedEdit(state, attempt);
 	const edited = new Set(
-		[...actions.filter(isEdit), ...(interrupted ? [interrupted] : [])].flatMap((a) => actionPath(state, a) ?? []),
+		[...actions.filter(isEdit), ...interruptedEdits(state, attempt)].flatMap((a) => actionPath(state, a) ?? []),
 	);
 	const changedByCommand = (attempt.fileChanges ?? [])
 		.map((c) => normalizePath(state, c.path))

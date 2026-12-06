@@ -4,6 +4,7 @@
  * evals/harbor/README.md; no Docker, no model), and a run list that one unreadable trace cannot break.
  */
 
+import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -246,6 +247,33 @@ describe("listing app runs and Harbor trials", () => {
 		symlinkSync(join(runsDir, "host.jsonl"), join(trialVcm("ok"), "trace.jsonl"));
 		expect(m.trace("harbor.job1.ok")).toBeUndefined();
 		expect(m.runSummary("harbor.job1.ok")).toBeUndefined();
+	});
+
+	it("never reads a FIFO planted as a trial's trace: it would block the server's one thread", () => {
+		harborTrial("job1", "ok", 1000, RESULT);
+		const fifo = join(runsDir, "harbor", "job1", "fifo", "agent", "vcm", "trace.jsonl");
+		mkdirSync(join(fifo, ".."), { recursive: true });
+		execFileSync("mkfifo", [fifo]);
+		// a read of the FIFO waits for a writer: this one comes after a few seconds, so a regression fails the
+		// test (the trial listed, the time) instead of hanging the whole test run
+		const writer = spawn(
+			"sh",
+			["-c", 'sleep 3; printf "%s" "$2" > "$1"', "sh", fifo, jsonl(events("harbor-task", "harbor-task", 5000))],
+			{ stdio: "ignore" },
+		);
+		try {
+			const m = manager();
+			const started = Date.now();
+			expect(m.listRuns().map((r) => r.runId)).toEqual(["harbor.job1.ok"]);
+			expect(m.trace("harbor.job1.fifo")).toBeUndefined();
+			expect(m.runSummary("harbor.job1.fifo")).toBeUndefined();
+			expect(Date.now() - started).toBeLessThan(2000);
+			expect(warn.mock.calls.map((args) => String(args[0]))).toEqual([
+				expect.stringMatching(/harbor\/job1\/fifo .*not a regular file/),
+			]);
+		} finally {
+			writer.kill("SIGKILL");
+		}
 	});
 
 	it("lists nothing, and does not throw, when the runs folder does not exist", () => {

@@ -12,6 +12,7 @@ import {
 	type BenchmarkInfo,
 	type FileChange,
 	type ModuleVersion,
+	type PlanGoalNode,
 	type RunEndReason,
 	reduceTrace,
 	type TraceEvent,
@@ -22,10 +23,13 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useBenchmark } from "../src/api.ts";
+import { LogView } from "../src/components/LogView.tsx";
+import { Metro } from "../src/components/Metro.tsx";
 import { ModuleCard, RunSummary } from "../src/components/ModuleCard.tsx";
 import { NowBar } from "../src/components/NowBar.tsx";
+import { topLevelPlan } from "../src/model/goal-navigation.ts";
 import { buildPanel, NEVER_FINISHED_LABEL, type Panel, verifierResult } from "../src/model/panel.ts";
-import { bindActions, type Ui, UiStore } from "../src/state/ui.ts";
+import { bindActions, initialUi, type Ui, UiStore } from "../src/state/ui.ts";
 
 const T0 = 1_000_000;
 
@@ -60,10 +64,10 @@ function trace() {
 			push({ type: "run_started", run: { runId: "r1", taskId: "toy", model: "m", workspace: "/ws" }, prompt });
 			return b;
 		},
-		plan(order: string[]) {
+		plan(order: string[], tree?: PlanGoalNode) {
 			push({
 				type: "plan_version",
-				plan: { version: 1, moduleOrder: order, author: "agent", createdAt: time() },
+				plan: { version: 1, moduleOrder: order, author: "agent", createdAt: time(), ...(tree ? { tree } : {}) },
 				modules: order.map(version),
 			});
 			return b;
@@ -341,6 +345,51 @@ describe("an attempt the server closed at the run's end", () => {
 		const b = trace().start().plan(["M1", "M2"]).begin("M1").edit("a.txt").close("M1", "unfinished").audit();
 		const panel = panelOf(b.end("error", { reason: "incomplete_plan", nextModule: "M1" }).events);
 		expect(nowBar(panel)).toContain(`aria-label="Progress: M1 ${NEVER_FINISHED_LABEL}; M2 Not started"`);
+	});
+
+	it("the Metro, its goal groups and the Log's goal tree do not call a module the agent left open done", () => {
+		const leaf = (id: string, moduleId: string): PlanGoalNode => ({
+			id,
+			goal: `Module ${moduleId}`,
+			description: "",
+			input: [],
+			output: [],
+			moduleId,
+			children: [],
+		});
+		const tree: PlanGoalNode = {
+			id: "root",
+			goal: "Add discount codes",
+			description: "",
+			input: [],
+			output: [],
+			children: [
+				leaf("g1", "M1"),
+				{ id: "G2", goal: "Checkout", description: "", input: [], output: [], children: [leaf("g2", "M2")] },
+				leaf("g3", "M3"),
+			],
+		};
+		// M1 done (no test: "Done, unverified"); M2 left open; M3 left open too (an older server kept it running)
+		const b = trace().start().plan(["M1", "M2", "M3"], tree).begin("M1").edit("a.txt").finish("M1");
+		b.begin("M2").edit("b.txt").close("M2", "unfinished").begin("M3").edit("c.txt").close("M3", "unfinished");
+		const panel = panelOf(b.audit().end("error", { reason: "incomplete_plan", nextModule: "M2" }).events);
+		expect(panel.byId.M3!.statusLabel).toBe(NEVER_FINISHED_LABEL);
+		const metro = renderToStaticMarkup(createElement(Metro, { panel, ui: { s: initialUi() } as Ui }));
+		const station = (id: string) => metro.match(new RegExp(`<button[^>]*data-id="${id}"[^>]*>`))?.[0] ?? "";
+		// a top-level module: its screen-reader name and its tooltip
+		expect(station("M3")).toContain(`aria-label="M3 Module M3, ${NEVER_FINISHED_LABEL}`);
+		expect(station("M3")).toContain(`data-tip="M3 Module M3 — ${NEVER_FINISHED_LABEL}.`);
+		expect(station("M1")).toContain('aria-label="M1 Module M1, Done, unverified');
+		// a goal group whose only leaf was never finished: not done, and none of its subtasks completed
+		expect(station("G2")).toContain(`aria-label="G2 Checkout, ${NEVER_FINISHED_LABEL}`);
+		expect(topLevelPlan(panel).byId.G2!.tip).toBe(`G2 Checkout — ${NEVER_FINISHED_LABEL}. 0 of 1 subtasks completed`);
+		expect(metro).not.toContain("Done, unverified (no passing test after last edit). 1 of 1");
+		// the Log's goal tree: the leaf and its parent say the same as the Modules view
+		const log = renderToStaticMarkup(
+			createElement(LogView, { panel, ui: { s: initialUi({ view: "log", lexp: "plan:1" }) } as Ui }),
+		);
+		expect(log).toContain(`data-tip="${NEVER_FINISHED_LABEL}"`);
+		expect(log).toContain(`data-tip="${NEVER_FINISHED_LABEL}, rolled up from M2"`);
 	});
 
 	it("keeps the close row's status after a redo replaced that attempt", () => {

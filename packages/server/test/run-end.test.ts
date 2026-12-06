@@ -199,6 +199,50 @@ describe("Run end", () => {
 		expect(snapshotRefs(run, runDir).filter((r) => r.startsWith("refs/vcm/run_end-"))).toHaveLength(1);
 	});
 
+	it("a module the agent finished, started again and left open: an incomplete plan, not done", async () => {
+		const root = makeTask(cleanups);
+		const run = await Run.create({
+			runId: "restarted-open",
+			runDir: join(root, "runs", "restarted-open"),
+			task: loadTask(join(root, "tasks", "toy")),
+			createSession: fauxFactory(
+				[
+					call("plan_modules", PLAN),
+					call("start_module", { id: "M1" }),
+					call("write", { path: "a.txt", content: "draft" }),
+					call("finish_module", { id: "M1", status: "completed", summary: "Draft written" }),
+					call("start_module", { id: "M2" }),
+					call("write", { path: "b.txt", content: "v1" }),
+					call("finish_module", { id: "M2", status: "completed", summary: "Finished" }),
+					// one more fix needs an active module: the agent starts M2 again and never finishes it
+					call("start_module", { id: "M2" }),
+					call("write", { path: "b.txt", content: "v2" }),
+					fauxAssistantMessage(fauxText("Done.")),
+				],
+				cleanups,
+			),
+		});
+		run.start();
+		await waitFor(run.trace.events, run, (e) => e.type === "run_ended");
+		await run.settled();
+		const events = run.trace.events;
+		expect(ofType(events, "attempt_ended").at(-1)).toMatchObject({
+			attemptId: "M2.2",
+			status: "abandoned",
+			cause: "unfinished",
+		});
+		expect(events.at(-1)).toMatchObject({
+			type: "run_ended",
+			status: "error",
+			reason: "incomplete_plan",
+			nextModule: "M2",
+		});
+		const state = reduceTrace(events);
+		// the module and the run say the same: M2 was never finished
+		expect(displayStatus(state, "M2")).toBe("unverified");
+		expect(computeFlags(state).map((f) => f.id)).toContain("unverified:M2.2");
+	});
+
 	it("writes run_ended even when the run-end checkpoint fails", async () => {
 		const rejections: unknown[] = [];
 		const onRejection = (reason: unknown) => rejections.push(reason);
@@ -270,6 +314,110 @@ describe("Run end", () => {
 		expect(events.at(-1)).toMatchObject({ type: "run_ended", status: "aborted", reason: "stopped" });
 		expect(run.store.currentPlan?.version).toBe(1);
 		expect(displayStatus(reduceTrace(events), "M1")).toBe("stopped");
+	});
+
+	it("a redo sent while a Stop during a goal repair is still ending the run is refused, not ended by the old end", async () => {
+		let entered!: () => void;
+		const reviewing = new Promise<void>((resolve) => {
+			entered = resolve;
+		});
+		const { run } = await midModule("goal-stop-then-redo", {
+			goalReviews: [
+				(_prompt: string, signal: AbortSignal) =>
+					new Promise((_resolve, reject) => {
+						entered();
+						signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+					}),
+			],
+		});
+		// a slow run_end snapshot (a large repository) holds the end open
+		const snapshot = run.checkpointer.snapshot.bind(run.checkpointer);
+		let snapshotting!: () => void;
+		const ending = new Promise<void>((resolve) => {
+			snapshotting = resolve;
+		});
+		run.checkpointer.snapshot = async (label: string) => {
+			if (label.startsWith("run_end")) {
+				snapshotting();
+				await new Promise((resolve) => setTimeout(resolve, 200));
+			}
+			return snapshot(label);
+		};
+		const repair = run.editGoal(GOAL_EDIT);
+		await reviewing;
+		await run.stop();
+		await ending;
+		// still busy until run_ended is written: the redo cannot reopen the run under the end being written
+		expect(run.controlState().busy).toBe(true);
+		await expect(run.revise("M1.1", [], "again")).rejects.toThrow("A revision is already in progress");
+		await run.settled();
+		await repair;
+
+		const events = run.trace.events;
+		expect(events.at(-1)).toMatchObject({ type: "run_ended", status: "aborted", reason: "stopped" });
+		expect(ofType(events, "run_ended")).toHaveLength(1);
+		expect(ofType(events, "intervention").map((e) => e.intervention.kind)).not.toContain("revise");
+		expect(Object.values(reduceTrace(events).attempts).filter((a) => a.status === "running")).toEqual([]);
+		expect(run.controlState().busy).toBe(false);
+	});
+
+	it("refuses a goal change while a Stop is on its way or the run is ending, so the Stop is not undone", async () => {
+		const { run } = await midModule("goal-edit-while-ending");
+		let duringEnd: Promise<unknown> | undefined;
+		run.trace.subscribe((e) => {
+			if (e.type === "checkpoint" && e.checkpoint.kind === "run_end")
+				duringEnd ??= run.editGoal(GOAL_EDIT).then(
+					() => "accepted",
+					(error: Error) => error.message,
+				);
+		});
+		const stopping = run.stop();
+		// the Stop is pressed, its end not yet begun
+		await expect(run.editGoal(GOAL_EDIT)).rejects.toThrow("Goal changes require a live run.");
+		await stopping;
+		await run.settled();
+		// saved while endRun was writing the end (run_end checkpoint written, run_ended not yet)
+		expect(await duringEnd).toBe("Goal changes require a live run.");
+
+		const events = run.trace.events;
+		expect(events.at(-1)).toMatchObject({ type: "run_ended", status: "aborted", reason: "stopped" });
+		expect(ofType(events, "run_ended")).toHaveLength(1);
+		expect(ofType(events, "planning_started").filter((e) => e.seq > (runEnds(events)[0]?.seq ?? 0))).toEqual([]);
+		expect(run.store.currentPlan?.version).toBe(1);
+	});
+
+	it("refuses a goal change while the run ends because the agent ended its turn", async () => {
+		const root = makeTask(cleanups);
+		const run = await Run.create({
+			runId: "goal-edit-at-turn-end",
+			runDir: join(root, "runs", "goal-edit-at-turn-end"),
+			task: loadTask(join(root, "tasks", "toy")),
+			createSession: fauxFactory(
+				[
+					call("plan_modules", PLAN),
+					call("start_module", { id: "M1" }),
+					fauxAssistantMessage(fauxText("Done.")),
+					fauxAssistantMessage(fauxText("prompted again after the end")),
+				],
+				cleanups,
+			),
+		});
+		let duringEnd: Promise<unknown> | undefined;
+		run.trace.subscribe((e) => {
+			if (e.type === "checkpoint" && e.checkpoint.kind === "run_end")
+				duringEnd ??= run.editGoal(GOAL_EDIT).then(
+					() => "accepted",
+					(error: Error) => error.message,
+				);
+		});
+		run.start();
+		await waitFor(run.trace.events, run, (e) => e.type === "run_ended");
+		await run.settled();
+		expect(await duringEnd).toBe("Goal changes require a live run.");
+		const events = run.trace.events;
+		expect(ofType(events, "run_ended")).toHaveLength(1);
+		expect(events.at(-1)).toMatchObject({ type: "run_ended", reason: "incomplete_plan", nextModule: "M1" });
+		expect(ofType(events, "assistant_text").map((e) => e.text)).not.toContain("prompted again after the end");
 	});
 
 	it("a goal repair that fails closes the interrupted attempt as goal_revision, and the run goes on", async () => {

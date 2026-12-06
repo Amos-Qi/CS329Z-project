@@ -135,6 +135,16 @@ const STATUS_SENTENCE: Record<StationStatus, string> = {
 export const NEVER_FINISHED_LABEL = "Never finished (no finish_module)";
 
 /**
+ * The status words of a goal that rolls up `leaves` (rollUpStatus gives `status`): a group whose leaves all
+ * read done, but one of which the agent left open, is not "Done" either.
+ */
+export function rollUpLabel(status: StationStatus, leaves: readonly { statusLabel?: string }[]): string {
+	return status === "unverified" && leaves.some((leaf) => leaf.statusLabel === NEVER_FINISHED_LABEL)
+		? NEVER_FINISHED_LABEL
+		: STATUS_LABEL[status];
+}
+
+/**
  * The Log row of an attempt closed without finish_module (attempt_ended "abandoned"), by why it was closed,
  * and what the row's detail says when the close recorded no summary of its own. Undefined for a cause this
  * build does not know (a trace from a newer server): that row then reads as an older close.
@@ -522,6 +532,8 @@ export interface PlanGoalView extends Omit<PlanGoalNode, "children"> {
 	 * statuses would misreport the modules it dropped as not started or stopped).
 	 */
 	status?: StationStatus;
+	/** `status` in words, as the Modules view says it (ModView.statusLabel; a parent: rollUpLabel). */
+	statusLabel?: string;
 	/** The modules of its leaves, in tree order (a leaf: its own module). */
 	leaves: ModuleId[];
 	children: PlanGoalView[];
@@ -603,6 +615,8 @@ export interface OverviewRow {
 	canChange: boolean;
 	/** Accessible name: `M1 Discount model and registry, Not started`. */
 	label: string;
+	/** `status` in words (ModView.statusLabel; a parent goal's row: rollUpLabel). */
+	statusLabel?: string;
 	/** Plain-text twin of the row's graphics (its tooltip): `needs M1 · done when: …`. */
 	desc: string;
 }
@@ -1503,6 +1517,7 @@ class Builder {
 				yours,
 				canChange: m.canChange,
 				label: `${m.id} ${m.title}, ${m.statusLabel}`,
+				statusLabel: m.statusLabel,
 				desc: desc.charAt(0).toUpperCase() + desc.slice(1),
 			};
 		});
@@ -1582,17 +1597,18 @@ class Builder {
 			// the module whose attempt the run ended in (closed at the end, or still running in older traces);
 			// else the one it would start next; a module the agent itself finished as failed only when neither applies
 			const open = endedInAttempt(state);
-			// an incomplete plan names its first unfinished module: when nothing has run there yet, the bar ends
-			// before that one, so the title and the `next Mk` pill agree (the agent may have skipped it)
-			const unstarted =
-				kind === "error" && isIncompletePlan(state) && state.endNext && byId[state.endNext]?.status === "pending"
-					? state.endNext
-					: undefined;
-			const next = open ? undefined : (unstarted ?? nextModule(state, lastEnded(state)?.moduleId));
+			// an incomplete plan names its first unfinished module: the bar names that one too, so the title and the
+			// `next Mk` pill agree (the agent may have skipped it, or finished it as failed and gone on)
+			const endNext = kind === "error" && isIncompletePlan(state) && state.endNext ? byId[state.endNext] : undefined;
+			const next = open || endNext ? undefined : nextModule(state, lastEnded(state)?.moduleId);
 			const failed = kind === "error" ? modules.findLast((m) => m.status === "failed") : undefined;
 			if (open) {
 				module = byId[open.moduleId];
 				stoppedWhere = module ? "in" : undefined;
+			} else if (endNext) {
+				module = endNext;
+				// a module the agent finished as failed: the run ended in it; else before it (nothing has run there)
+				stoppedWhere = endNext.status === "failed" ? "in" : "before";
 			} else if (next) {
 				module = byId[next];
 				stoppedWhere = module ? "before" : undefined;
@@ -2478,16 +2494,18 @@ function goalView(
 ): PlanGoalView {
 	const children = node.children.map((child) => goalView(child, live));
 	const leaves = node.moduleId ? [node.moduleId] : children.flatMap((child) => child.leaves);
-	const status = !live
-		? undefined
-		: node.moduleId
-			? (live.byId[node.moduleId]?.status ?? "pending")
-			: // as goalRow: a leaf with no module view does not count
-				rollUpStatus(
-					leaves.flatMap((id) => live.byId[id]?.status ?? []),
-					live.ended,
-				);
-	return { ...node, status, leaves, children };
+	if (!live) return { ...node, status: undefined, leaves, children };
+	if (node.moduleId) {
+		const view = live.byId[node.moduleId];
+		return { ...node, status: view?.status ?? "pending", statusLabel: view?.statusLabel, leaves, children };
+	}
+	// as goalRow: a leaf with no module view does not count
+	const views = leaves.flatMap((id) => live.byId[id] ?? []);
+	const status = rollUpStatus(
+		views.map((view) => view.status),
+		live.ended,
+	);
+	return { ...node, status, statusLabel: rollUpLabel(status, views), leaves, children };
 }
 
 /** `needs M1 and M2 · needed by M4` (the mockup's `depsText`). */

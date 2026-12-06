@@ -28,7 +28,7 @@ import {
 	type GoalEdit,
 	type InterventionKind,
 	incompletePlanError,
-	interruptedEdit,
+	interruptedEdits,
 	isLive,
 	legacyGoalEditNote,
 	type ModuleEdit,
@@ -322,10 +322,13 @@ export class Run {
 				: failure
 					? "error"
 					: "unfinished";
+		// the plan's first unfinished module, read before the close: nextUnfinishedModule skips abandoned attempts,
+		// so a module the agent finished, started again and left open would read as finished after it
+		const next = this.store.nextUnfinishedModule();
 		const closed = await closeOpenAttempts(this.store, this.host, cause, this.session.sessionManager.getLeafId());
 		if (closed.error) console.error(`[vcm] run-end checkpoint failed for ${this.runId}: ${closed.error}`);
 		// 3. why it ended
-		const ending = this.ending(stopped, failure);
+		const ending = this.ending(stopped, failure, next);
 		// 4. the audit diffs against the run_end commit (it takes no snapshot of its own)
 		try {
 			this.trace.append({ type: "audit", report: await this.audit(closed.checkpoint?.commit) });
@@ -341,13 +344,15 @@ export class Run {
 		this.disarm();
 	}
 
-	/** run_ended's fields. A Stop (or shutdown) wins over the error an aborted model call reports. */
-	private ending(stopped: boolean, failure: RunFailure | undefined): RunEnding {
+	/**
+	 * run_ended's fields. A Stop (or shutdown) wins over the error an aborted model call reports. `next`: the plan's
+	 * first unfinished module before the open attempts were closed.
+	 */
+	private ending(stopped: boolean, failure: RunFailure | undefined, next: string | undefined): RunEnding {
 		const detail = this.hostDetail ? { detail: this.hostDetail } : {};
 		if (this.shuttingDown) return { status: "aborted", reason: "shutdown", ...detail };
 		if (stopped) return { status: "aborted", reason: "stopped", ...detail };
 		if (failure) return { status: "error", error: failure.message, reason: failure.reason, ...detail };
-		const next = this.store.nextUnfinishedModule();
 		if (next) {
 			return {
 				status: "error",
@@ -365,6 +370,25 @@ export class Run {
 		if (this.endState === "ended") return;
 		this.trace.append({ type: "run_ended", ...ending });
 		this.endState = "ended";
+	}
+
+	/**
+	 * Ends the run for a Stop that a goal repair or a redo saw, while still busy: until run_ended is written another
+	 * redo or goal change is refused (a redo would reopen the run under this end, which would then write its
+	 * run_ended into the redo), and settled() waits for it.
+	 */
+	private async endWhileBusy(): Promise<void> {
+		this.revising = true;
+		const end = this.endRun(undefined);
+		const tracked = end.catch(() => undefined);
+		this.running = tracked;
+		try {
+			await end;
+		} finally {
+			if (this.running === tracked) this.running = undefined;
+			this.revising = false;
+			this.notifyControl();
+		}
 	}
 
 	private disarm(): void {
@@ -477,7 +501,10 @@ export class Run {
 	async editGoal(edit: GoalEdit): Promise<void> {
 		const plan = this.store.currentPlan;
 		if (this.revising) throw new Error("A revision is already in progress.");
-		if (!isLive(reduceTrace(this.trace.events))) throw new Error("Goal changes require a live run.");
+		// a run that is ending (run_ended not yet written) or being stopped takes no goal change: the repair would
+		// plan after run_ended and prompt the agent again, undoing the Stop
+		if (this.endState !== "open" || this.stopRequested || !isLive(reduceTrace(this.trace.events)))
+			throw new Error("Goal changes require a live run.");
 		if (!plan || plan.version !== edit.planVersion) throw new Error("The plan changed. Reopen the goal before saving.");
 		if (plan.tree && goalEditIsUnchanged(plan.tree, edit)) return;
 		this.revising = true;
@@ -510,11 +537,14 @@ export class Run {
 					summary: GOAL_REVISION_SUMMARY,
 				});
 			this.goalRepairAbort = undefined;
-			this.revising = false;
-			this.notifyControl();
+			// after a Stop it stays busy until the run has ended (endWhileBusy)
+			if (!this.stopRequested) {
+				this.revising = false;
+				this.notifyControl();
+			}
 		}
 		if (this.stopRequested) {
-			await this.endRun(undefined);
+			await this.endWhileBusy();
 			return;
 		}
 		if (!this.session.isStreaming) {
@@ -587,10 +617,12 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 			]
 				.filter(Boolean)
 				.join("\n\n");
-			this.revising = false;
 			// Stop pressed while the redo was set up: nothing is prompted, the run ends as stopped
-			if (this.stopRequested) await this.endRun(undefined);
-			else this.runPrompt(message);
+			if (this.stopRequested) await this.endWhileBusy();
+			else {
+				this.revising = false;
+				this.runPrompt(message);
+			}
 		} finally {
 			this.revising = false;
 			this.notifyControl();
@@ -609,7 +641,7 @@ Do not repeat completed, unaffected modules. ${next ? `Call start_module with id
 		const interrupted = new Set(
 			state.attemptOrder.flatMap((id) => {
 				const attempt = state.attempts[id];
-				return attempt ? (interruptedEdit(state, attempt)?.actionId ?? []) : [];
+				return attempt ? interruptedEdits(state, attempt).map((a) => a.actionId) : [];
 			}),
 		);
 		for (const id of state.actionOrder) {
