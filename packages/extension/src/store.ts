@@ -1,17 +1,18 @@
-import type {
-	Attempt,
-	AttemptCloseCause,
-	AttemptStatus,
-	Author,
-	FileChange,
-	ModuleEdit,
-	ModuleId,
-	ModuleSpec,
-	ModuleVersion,
-	PlanGoalNode,
-	PlanVersion,
-	TraceEventBody,
-	ValidationResult,
+import {
+	type Attempt,
+	type AttemptCloseCause,
+	type AttemptStatus,
+	type Author,
+	DEFAULT_KNOBS,
+	type FileChange,
+	type ModuleEdit,
+	type ModuleId,
+	type ModuleSpec,
+	type ModuleVersion,
+	type PlanGoalNode,
+	type PlanVersion,
+	type TraceEventBody,
+	type ValidationResult,
 } from "@vcm/protocol";
 
 export interface PlannedModuleInput {
@@ -38,16 +39,29 @@ export interface PlannedGoalInput {
 	children?: PlannedGoalInput[];
 }
 
+/** The size and depth a linked goal tree may have (the root has depth 0). */
+export interface GoalTreeLimits {
+	/** Nodes in the whole tree. Default: DEFAULT_KNOBS.maxNodes (200). */
+	treeNodes?: number;
+	/**
+	 * Depth of the whole tree. Default: 2 × DEFAULT_KNOBS.maxDepth (16): a goal repair rebuilds an edited subtree
+	 * with its own depth budget (its root at depth 0) under a node that is already deep in the tree.
+	 */
+	treeDepth?: number;
+}
+
 function linkGoalTree(
 	root: PlannedGoalInput,
 	ids: string[],
 	resolve: (ref: string) => string | undefined,
+	limits: Required<GoalTreeLimits>,
 ): PlanGoalNode {
 	const linked = new Set<string>();
 	const nodeIds = new Set<string>();
 	let count = 0;
 	function visit(node: PlannedGoalInput, path: string, depth: number): PlanGoalNode {
-		if (++count > 200 || depth > 16) throw new Error("Goal tree exceeds the size or depth limit.");
+		if (++count > limits.treeNodes || depth > limits.treeDepth)
+			throw new Error("Goal tree exceeds the size or depth limit.");
 		if (!node.goal.trim()) throw new Error("Every goal tree node needs a goal.");
 		const id = node.id ?? path;
 		if (nodeIds.has(id)) throw new Error(`Duplicate goal node id: ${id}`);
@@ -105,9 +119,14 @@ export class ModuleStore {
 	private nextModule = 1;
 	activeAttemptId: string | null = null;
 	private emit: (event: TraceEventBody) => void;
+	private readonly treeLimits: Required<GoalTreeLimits>;
 
-	constructor(emit: (event: TraceEventBody) => void) {
+	constructor(emit: (event: TraceEventBody) => void, limits: GoalTreeLimits = {}) {
 		this.emit = emit;
+		this.treeLimits = {
+			treeNodes: limits.treeNodes ?? DEFAULT_KNOBS.maxNodes,
+			treeDepth: limits.treeDepth ?? 2 * DEFAULT_KNOBS.maxDepth,
+		};
 	}
 
 	get planVersion(): number {
@@ -180,7 +199,7 @@ export class ModuleStore {
 		const resolveDep = (dep: string): string | undefined =>
 			this.versions.has(dep) || ids.includes(dep) ? dep : byTitle.get(dep.trim().toLowerCase());
 		const tree = goalTree
-			? linkGoalTree(goalTree, ids, resolveDep)
+			? linkGoalTree(goalTree, ids, resolveDep, this.treeLimits)
 			: JSON.stringify(this.currentPlan?.moduleOrder) === JSON.stringify(ids)
 				? this.currentPlan?.tree
 				: undefined;

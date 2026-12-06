@@ -5,6 +5,7 @@ import type {
 	FileChange,
 	ModuleEdit,
 	ModuleId,
+	ProtocolKnobs,
 	TraceEventBody,
 } from "@vcm/protocol";
 
@@ -59,19 +60,26 @@ export interface ModulesHost {
 }
 
 export interface ModulesExtensionOptions {
-	/** Benchmarks may require a plan even when the agent judges the request simple. */
-	requirePlan?: boolean;
+	/**
+	 * The protocol knobs (limits, gate, pre-plan policy…), merged over DEFAULT_KNOBS and range-checked once
+	 * (an invalid value throws). The library's own default for `gate` is "off", not DEFAULT_KNOBS' "all": a
+	 * host that wants the gate says so (the server passes its full set). The effective values are exposed as
+	 * `extension.knobs`. A knob set here wins over the deprecated aliases below.
+	 */
+	knobs?: Partial<ProtocolKnobs>;
 	/**
 	 * A bash command is recorded as a test run when one of its simple commands (quoted strings and heredoc
 	 * bodies removed) matches this. Default: TEST_COMMAND (pytest or `python -m pytest`, `node --test`, or a
 	 * package's test script such as `npm test`).
 	 */
 	testCommandPattern?: RegExp;
-	/** Remind about unassigned changes after planning and shell writes. Default: true. */
+	/** @deprecated Use `knobs.requirePlan`. Benchmarks may require a plan even when the agent judges the request simple. */
+	requirePlan?: boolean;
+	/** @deprecated Use `knobs.remindUnassigned`. Remind about unassigned changes after planning and shell writes. Default: true. */
 	remindUnassigned?: boolean;
 	/**
-	 * After planning, block work tools (including shell commands) while no module is
-	 * active. Simple requests may use up to two direct tool calls without a plan. Default: false.
+	 * @deprecated Use `knobs.gate`: true means "all", false or absent "off". After planning, block work tools
+	 * (including shell commands) while no module is active.
 	 */
 	gateEdits?: boolean;
 }

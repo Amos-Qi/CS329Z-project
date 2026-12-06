@@ -75,4 +75,35 @@ describe("live plan refinement", () => {
 		expect(plan.modules[0]?.instructions).toContain(request);
 		expect(plan.tree.moduleId).toBe("M1");
 	});
+
+	it("applies the maxDepth and maxNodes it is given (the knobs) instead of the tree builder's defaults", async () => {
+		const spec = (goal: string) => ({ goal, description: goal, input: [], output: [goal] });
+		const split = (...goals: string[]) => ({ splittable: true as const, children: goals.map(spec) });
+		// root (depth 0) may split with maxDepth 1; its child at depth 1 may not
+		await expect(
+			buildLivePlan(
+				"Build app",
+				async ({ node }) => (node.depth < 2 ? split(`${node.goal} a`, `${node.goal} b`) : { splittable: false }),
+				{
+					maxDepth: 1,
+				},
+			),
+		).rejects.toThrow("Plan tree exceeds maxDepth at root.1.");
+		// the root plus three children is four nodes
+		await expect(
+			buildLivePlan(
+				"Build app",
+				async ({ node }) => (node.depth === 0 ? split("A", "B", "C") : { splittable: false }),
+				{
+					maxNodes: 3,
+				},
+			),
+		).rejects.toThrow("Plan tree exceeds maxNodes.");
+		const plan = await buildLivePlan(
+			"Build app",
+			async ({ node }) => (node.depth === 0 ? split("A", "B", "C") : { splittable: false }),
+			{ maxNodes: 4, maxDepth: 1 },
+		);
+		expect(plan.modules.map((module) => module.id)).toEqual(["M1", "M2", "M3"]);
+	});
 });
