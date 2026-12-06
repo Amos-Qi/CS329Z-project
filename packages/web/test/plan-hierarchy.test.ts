@@ -1,14 +1,16 @@
-import { type ModuleVersion, type PlanGoalNode, reduceTrace, type TraceEvent } from "@vcm/protocol";
-import { createElement } from "react";
+// @vitest-environment happy-dom
+import { type GoalEdit, type ModuleVersion, type PlanGoalNode, reduceTrace, type TraceEvent } from "@vcm/protocol";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { GoalDetails, GoalEditor, GoalFolders } from "../src/components/GoalDetails.tsx";
 import { LogView } from "../src/components/LogView.tsx";
 import { Metro } from "../src/components/Metro.tsx";
 import { Work } from "../src/components/ModuleCard.tsx";
 import { PlanOverview } from "../src/components/PlanOverview.tsx";
 import { NO_CONTROLS } from "../src/controls.ts";
-import { topGoalId, topLevelPlan } from "../src/model/goal-navigation.ts";
+import { goalChangeCost, goalTrail, likelyAffected, topGoalId, topLevelPlan } from "../src/model/goal-navigation.ts";
 import { buildPanel, type PlanGoalView, PRE } from "../src/model/panel.ts";
 import { initialUi, type Ui, UiStore } from "../src/state/ui.ts";
 
@@ -26,7 +28,7 @@ const tree = goal("root", "Build app", [
 	goal("server", "Backend", [goal("serve", "Serve the app", [], "M2")]),
 ]);
 
-function panel(hierarchy?: PlanGoalNode, deps: Record<string, string[]> = {}) {
+function panel(hierarchy?: PlanGoalNode, deps: Record<string, string[]> = {}, prompt = "Build app") {
 	const leafIds = (node: PlanGoalNode): string[] => (node.moduleId ? [node.moduleId] : node.children.flatMap(leafIds));
 	const ids = hierarchy ? leafIds(hierarchy) : ["M1", "M2"];
 	const modules: ModuleVersion[] = ids.map((moduleId) => ({
@@ -48,7 +50,7 @@ function panel(hierarchy?: PlanGoalNode, deps: Record<string, string[]> = {}) {
 			type: "run_started",
 			seq: 0,
 			t: 1,
-			prompt: "Build app",
+			prompt,
 			run: { runId: "r", taskId: "test", model: "test", workspace: "/tmp/work" },
 		},
 		{
@@ -139,6 +141,8 @@ describe("hierarchical plan overview", () => {
 		const html = renderToStaticMarkup(
 			createElement(GoalEditor, {
 				edit,
+				root: false,
+				cost: "Goals under M1 are re-planned.",
 				stale: true,
 				requested: false,
 				disabled: false,
@@ -504,5 +508,232 @@ describe("the log's plan row (read-only goal tree)", () => {
 		expect(old).toContain('class="plan gtree"');
 		expect(old).not.toMatch(/aria-label="(Not started|Stopped|Working)/);
 		expect(old.match(/class="gst" aria-hidden="true"/g)).toHaveLength(6);
+	});
+});
+
+/**
+ * A live tree run whose root is the user's real, multi-paragraph prompt, recorded as typed (with its final
+ * line break) as both the root's goal and its one input, as the BFS planner records the request.
+ */
+const PROMPT =
+	"Add discount codes to the shopping cart in this repository.\n\nThe repository is in the current directory. Run the tests with `python -m pytest -q`.";
+const RAW = `${PROMPT}\n`;
+function promptTree(): PlanGoalNode {
+	return Object.assign(
+		goal("root", RAW, [
+			goal("G1", "Discount codes", [goal("n-M1", "Discount model", [], "M1"), goal("n-M2", "Apply codes", [], "M2")]),
+			goal("G2", "Rules and tests", [goal("n-M3", "Rounding", [], "M3"), goal("n-M4", "Tests", [], "M4")]),
+			goal("G3", "Docs", [goal("n-M5", "Document the codes", [], "M5")]),
+		]),
+		{ description: "Original user request", input: [RAW], output: ["Fulfill the user's request"] },
+	);
+}
+/** M2 needs M1, M4 (under G2) needs M2; M3 and M5 need nothing. */
+const promptPanel = () => panel(promptTree(), { M2: ["M1"], M4: ["M2"] }, RAW);
+const editorProps = (edit: GoalEdit, cost: string, root = false) => ({
+	edit,
+	root,
+	cost,
+	disabled: false,
+	stale: false,
+	requested: false,
+	onChange: () => {},
+	onSave: () => {},
+	onClose: () => {},
+});
+const editOf = (node: PlanGoalNode): GoalEdit => ({
+	planVersion: 1,
+	nodeId: node.id,
+	goal: node.goal,
+	description: node.description,
+	input: [...node.input],
+	output: [...node.output],
+});
+
+describe("the goal editor with a real prompt", () => {
+	it("likelyAffected: the leaves under a goal plus everything depending on them, in plan order", () => {
+		const view = promptPanel();
+		expect(likelyAffected(view, "n-M3")).toEqual(["M3"]); // a leaf nothing depends on
+		expect(likelyAffected(view, "n-M2")).toEqual(["M2", "M4"]); // a dependent in another branch
+		expect(likelyAffected(view, "n-M1")).toEqual(["M1", "M2", "M4"]); // and its dependents in turn
+		expect(likelyAffected(view, "G1")).toEqual(["M1", "M2", "M4"]); // a parent: its leaves and their dependents
+		expect(likelyAffected(view, "G2")).toEqual(["M3", "M4"]);
+		expect(likelyAffected(view, "root")).toEqual(["M1", "M2", "M3", "M4", "M5"]);
+		expect(likelyAffected(view, "unknown")).toEqual([]);
+	});
+
+	it("words the cost by what the change re-plans: every module for the request, at least the affected ones below", () => {
+		const view = promptPanel();
+		expect(goalChangeCost(view, "root")).toBe(
+			"Changing the request re-plans every goal: all 5 modules run again (files are kept). The run pauses before the next module.",
+		);
+		expect(goalChangeCost(view, "G2")).toBe(
+			"Goals under G2 are re-planned. At least M3 and M4 run again; the review may add related goals. Unaffected work is kept. The run pauses before the next module.",
+		);
+		expect(goalChangeCost(view, "n-M3")).toBe(
+			"This goal is re-planned. At least M3 runs again; the review may add related goals. Unaffected work is kept. The run pauses before the next module.",
+		);
+		// a wide branch names a few modules and counts the rest; a one-module request says so
+		const parts = Array.from({ length: 12 }, (_, i) => goal(`n${i + 1}`, `Part ${i + 1}`, [], `M${i + 1}`));
+		expect(goalChangeCost(panel(goal("root", "Build app", [goal("big", "All parts", parts)])), "big")).toContain(
+			"At least M1, M2, M3, M4, M5, M6 and 6 more run again;",
+		);
+		expect(goalChangeCost(panel(goal("root", "Fix it", [goal("n1", "Fix", [], "M1")])), "root")).toContain(
+			"re-plans every goal: its one module runs again (files are kept)",
+		);
+	});
+
+	it("renders the root's prompt in a Goal textarea with both paragraphs, and no editable inputs or outputs", () => {
+		const view = promptPanel();
+		const html = renderToStaticMarkup(
+			createElement(GoalEditor, editorProps(editOf(promptTree()), goalChangeCost(view, "root"), true)),
+		);
+		const title = html.match(/<textarea([^>]*id="goalTitle"[^>]*)>([^<]*)<\/textarea>/);
+		expect(title?.[2]).toBe(RAW);
+		// a row per line (the blank line and the final line break too) and one more where the long line wraps
+		expect(title?.[1]).toContain('rows="5"');
+		expect(title?.[1]).toContain('aria-describedby="goalCost"');
+		expect(html).not.toContain('id="goalInput"');
+		expect(html).not.toContain('id="goalOutput"');
+		expect(html).toMatch(/The request(&#x27;|')s inputs and expected outputs stay as they are\./);
+		expect(html).toContain("all 5 modules run again (files are kept)");
+		expect(html).toContain("Ctrl+Enter saves.");
+		// any other goal keeps its editable contract and names what runs again
+		const parent = goalTrail(promptTree(), "G2")!.at(-1)!;
+		parent.input = ["shop/cart.py"];
+		const other = renderToStaticMarkup(
+			createElement(GoalEditor, editorProps(editOf(parent), goalChangeCost(view, "G2"))),
+		);
+		expect(other).toMatch(/<textarea[^>]*id="goalTitle"[^>]*rows="1"[^>]*>Rules and tests<\/textarea>/);
+		expect(other).toMatch(/<textarea[^>]*id="goalInput"[^>]*>shop\/cart.py<\/textarea>/);
+		expect(other).toContain('id="goalOutput"');
+		expect(other).toContain("At least M3 and M4 run again");
+	});
+});
+
+describe("the goal editor in a live run (DOM)", () => {
+	let host: HTMLDivElement | undefined;
+	let root: Root | undefined;
+	afterEach(async () => {
+		if (root) await act(async () => root?.unmount());
+		host?.remove();
+		root = host = undefined;
+	});
+	/** GoalDetails for `nodeId` as the card mounts it, with a UI store that records what it sends. */
+	async function mount(nodeId: string, view = promptPanel()) {
+		Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+		const store = new UiStore();
+		store.panel = view;
+		const sent: GoalEdit[] = [];
+		store.controls = {
+			...NO_CONTROLS,
+			changeGoal: (edit) => {
+				sent.push(edit);
+				return true;
+			},
+		};
+		const ui = {
+			s: store.state,
+			openGoal: store.openGoal,
+			toggleGoal: store.toggleGoal,
+			changeGoal: store.changeGoal,
+		} as unknown as Ui;
+		const node = goalTrail(view.overview!.tree, nodeId)!.at(-1)!;
+		host = document.createElement("div");
+		document.body.append(host);
+		const mounted = createRoot(host);
+		root = mounted;
+		await act(async () => mounted.render(createElement(GoalDetails, { panel: view, ui, node })));
+		const $ = <T extends Element = HTMLElement>(sel: string) => host?.querySelector<T>(sel) ?? null;
+		await act(async () => $("[data-k=goal-change]")?.click());
+		return { $, sent };
+	}
+	const type = (el: HTMLTextAreaElement | null, value: string) =>
+		act(async () => {
+			Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(el, value);
+			el?.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	const press = (el: Element | null, init: KeyboardEventInit) =>
+		act(async () => {
+			el?.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+		});
+
+	it("opens the root with the whole prompt and saves on Ctrl+Enter with its paragraphs and original arrays", async () => {
+		const { $, sent } = await mount("root");
+		const title = $<HTMLTextAreaElement>("textarea#goalTitle");
+		expect(title?.value).toBe(RAW);
+		expect(document.activeElement).toBe(title);
+		expect($("#goalInput")).toBeNull();
+		expect($("#goalOutput")).toBeNull();
+		expect($("#goalCost")?.textContent).toBe(
+			"Changing the request re-plans every goal: all 5 modules run again (files are kept). The run pauses before the next module. Ctrl+Enter saves.",
+		);
+		// Enter alone is a new line, not a save
+		await press(title, { key: "Enter" });
+		expect(sent).toEqual([]);
+		const changed = `  ${PROMPT.replace("current directory", "repo root")}\n\nKeep the public API.\n`;
+		await type(title, changed);
+		await press(title, { key: "Enter", ctrlKey: true });
+		expect(sent).toHaveLength(1);
+		expect(sent[0]).toEqual({
+			planVersion: 1,
+			nodeId: "root",
+			goal: `${PROMPT.replace("current directory", "repo root")}\n\nKeep the public API.`,
+			description: "Original user request",
+			input: [RAW],
+			output: ["Fulfill the user's request"],
+		});
+		expect($('[role="status"]')?.textContent).toContain("Goal revision requested");
+	});
+
+	it("sends nothing when only the ends changed (Cmd+Enter closes the editor), and keeps a goal's contract editable", async () => {
+		const { $, sent } = await mount("root");
+		await type($("textarea#goalTitle"), `  ${PROMPT}  \n\n`);
+		await press($("textarea#goalTitle"), { key: "Enter", metaKey: true });
+		expect(sent).toEqual([]);
+		expect($("#goalEditor")).toBeNull();
+		await act(async () => root?.unmount());
+		root = undefined;
+		host?.remove();
+
+		const leaf = await mount("n-M3");
+		expect(leaf.$("#goalInput")).not.toBeNull();
+		expect(leaf.$("#goalCost")?.textContent).toContain("This goal is re-planned. At least M3 runs again;");
+		await press(leaf.$("textarea#goalTitle"), { key: "Escape" });
+		expect(leaf.$("#goalEditor")).toBeNull();
+		expect(leaf.sent).toEqual([]);
+	});
+
+	it("does not save on Ctrl+Enter for a blank goal, a held key, or a key that ends an IME composition", async () => {
+		const { $, sent } = await mount("n-M3");
+		const title = () => $<HTMLTextAreaElement>("textarea#goalTitle");
+		await type(title(), "  \n ");
+		await press(title(), { key: "Enter", ctrlKey: true });
+		expect(sent).toEqual([]);
+		expect($("#goalEditor")).not.toBeNull(); // blocked like the Save button, not closed as a no-op
+		expect($<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+		await type(title(), "Round half up");
+		await press(title(), { key: "Enter", ctrlKey: true, isComposing: true });
+		await press(title(), { key: "Enter", ctrlKey: true, repeat: true });
+		expect(sent).toEqual([]);
+		await press(title(), { key: "Enter", ctrlKey: true });
+		expect(sent.map((edit) => edit.goal)).toEqual(["Round half up"]);
+	});
+
+	it("treats the tree's root as the request whatever its id: copy, fields and kept arrays agree", async () => {
+		const request = Object.assign(promptTree(), { id: "app" });
+		const view = panel(request, { M2: ["M1"], M4: ["M2"] }, RAW);
+		const { $, sent } = await mount("app", view);
+		expect($("#goalInput")).toBeNull();
+		expect($("#goalCost")?.textContent).toContain("Changing the request re-plans every goal: all 5 modules run again");
+		await type($("textarea#goalTitle"), `${PROMPT}\n\nKeep the public API.`);
+		await press($("textarea#goalTitle"), { key: "Enter", metaKey: true });
+		expect(sent).toHaveLength(1);
+		expect(sent[0]).toMatchObject({ nodeId: "app", input: [RAW], output: ["Fulfill the user's request"] });
+		// a request with no modules yet does not count them
+		const empty = { ...view, overview: { ...view.overview!, tree: goal("app", "Fix it") } };
+		expect(goalChangeCost(empty, "app")).toBe(
+			"Changing the request re-plans every goal (files are kept). The run pauses before the next module.",
+		);
 	});
 });
