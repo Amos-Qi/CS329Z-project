@@ -25,6 +25,19 @@ export function call(name: string, args: object) {
 }
 
 /**
+ * A completed finish_module with one result and its evidence (protocol 2.2 rejects a completed finish without
+ * evidence). A single-criterion module matches the result by position, so it needs no criterion text.
+ */
+export function done(id: string, summary: string, evidence = "checked by the fixture") {
+	return call("finish_module", {
+		id,
+		status: "completed",
+		summary,
+		validation: [{ criterion: `${id} is done`, met: true, evidence }],
+	});
+}
+
+/**
  * A model call that does not answer until it is aborted (Stop, a redo, a goal edit): the agent is "thinking".
  * `called` resolves when the call starts, so a test can act mid-module without a sleeping subprocess.
  */

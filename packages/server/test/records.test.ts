@@ -23,20 +23,7 @@ import { RunManager } from "../src/manager.ts";
 import { Run, type RunOptions } from "../src/run.ts";
 import { appendToSuite, buildRunRecord, isSuiteName, type RunRecord } from "../src/run-record.ts";
 import { loadTask } from "../src/tasks.ts";
-import { call, type FauxPlanning, fauxFactory, makeTask, PLAN, waitFor } from "./helpers.ts";
-
-/**
- * A completed finish_module with one result and its evidence (protocol 2.2 rejects a completed finish without
- * evidence). A single-criterion module matches the result by position, so it needs no criterion text.
- */
-function done(id: string, summary: string, evidence = "checked by the fixture") {
-	return call("finish_module", {
-		id,
-		status: "completed",
-		summary,
-		validation: [{ criterion: `${id} is done`, met: true, evidence }],
-	});
-}
+import { call, done, type FauxPlanning, fauxFactory, makeTask, PLAN, waitFor } from "./helpers.ts";
 
 type Of<K extends TraceEvent["type"]> = Extract<TraceEvent, { type: K }>;
 const ofType = <K extends TraceEvent["type"]>(events: TraceEvent[], type: K): Of<K>[] =>

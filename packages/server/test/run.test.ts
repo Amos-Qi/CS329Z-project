@@ -18,20 +18,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DEMO_TASK, demoSessionFactory } from "../src/demo-agent.ts";
 import { Run } from "../src/run.ts";
 import { loadTask } from "../src/tasks.ts";
-import { call, fauxFactory, makeTask, PLAN, toolCall, waitFor } from "./helpers.ts";
-
-/**
- * A completed finish_module with one result and its evidence (protocol 2.2 rejects a completed finish without
- * evidence). A single-criterion module matches the result by position, so it needs no criterion text.
- */
-function done(id: string, summary: string, evidence = "checked by the fixture") {
-	return call("finish_module", {
-		id,
-		status: "completed",
-		summary,
-		validation: [{ criterion: `${id} is done`, met: true, evidence }],
-	});
-}
+import { call, done, fauxFactory, makeTask, PLAN, toolCall, waitFor } from "./helpers.ts";
 
 describe("Run", () => {
 	const cleanups: (() => void)[] = [];

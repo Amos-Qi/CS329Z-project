@@ -373,8 +373,11 @@ function Station({ m, i, status, current, related, onSelect }: StationProps) {
 	/* ONE compact evidence graphic per station: the latest tests as pips; pre uses the activity
 	   strip's tick vocabulary, so one legend covers both */
 	let ev: ReactNode = null;
-	if (m.isPre) ev = m.actions.length ? <Strip acts={m.actions} /> : null;
-	else if (m.tests) ev = <Pips pass={m.tests.pass} fail={m.tests.fail} live={m.tests.live} nums={false} cap={8} />;
+	if (m.isPre) {
+		// a call the module gate refused never ran: no tick for it
+		const ran = m.actions.filter((a) => !a.blocked);
+		ev = ran.length ? <Strip acts={ran} /> : null;
+	} else if (m.tests) ev = <Pips pass={m.tests.pass} fail={m.tests.fail} live={m.tests.live} nums={false} cap={8} />;
 	return (
 		<button
 			type="button"

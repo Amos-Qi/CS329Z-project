@@ -61,7 +61,10 @@ function trace() {
 		act(tool: string, args: Record<string, unknown>, end: Partial<Action> & { attemptId?: string | null } = {}) {
 			const actionId = `a${++actions}`;
 			const attemptId = end.attemptId === undefined ? lastAttempt() : end.attemptId;
-			push({ type: "action_started", action: { actionId, attemptId, tool, args, startedAt: 0, isTest: end.isTest } });
+			push({
+				type: "action_started",
+				action: { actionId, attemptId, tool, args, startedAt: 0, isTest: end.isTest, blocked: end.blocked },
+			});
 			push({
 				type: "action_ended",
 				actionId,
@@ -127,6 +130,33 @@ describe("derive", () => {
 
 		const readOnly = trace().start().plan().begin("M1").act("read", { path: "a.py" }).finish("M1").state();
 		expect(displayStatus(readOnly, "M1")).toBe("verified");
+	});
+
+	it("does not take a bash call the module gate refused as the command that changed files", () => {
+		// the checkpoint shows a change no edit accounts for, so the last writing command is the edit point
+		const diff = [{ path: "gen.py", kind: "diff" as const }];
+		const ranThenTested = trace()
+			.start()
+			.plan()
+			.begin("M1")
+			.act("bash", { command: "python gen.py > out.py" })
+			.test(true)
+			.act("bash", { command: "rm out.py" }, { isError: true, blocked: "halted" })
+			.finish("M1", diff)
+			.state();
+		expect(displayStatus(ranThenTested, "M1")).toBe("verified");
+		expect(computeFlags(ranThenTested).map((f) => f.rule)).toEqual(["command_change"]);
+		// a refused test call printed no summary, so it is no test run either
+		const refusedTest = trace()
+			.start()
+			.plan()
+			.begin("M1")
+			.edit("a.py")
+			.test(true)
+			.act("bash", { command: "pytest" }, { isTest: true, isError: true, blocked: "halted" })
+			.finish("M1")
+			.state();
+		expect(displayStatus(refusedTest, "M1")).toBe("verified");
 	});
 
 	it("flags failing tests, command changes, unassigned edits and stuck modules", () => {

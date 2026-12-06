@@ -189,10 +189,10 @@ export function attemptEvidence(state: RunState, attempt: Attempt): AttemptEvide
 	let lastEditIndex = actions.findLastIndex(isEdit);
 	if (changedByCommand.length > 0) {
 		// a command changed files: a test only verifies them if it ran after that command (the last
-		// command that looks like it writes, else the last command at all)
+		// command that looks like it writes, else the last command at all; a call the gate refused never ran)
 		const commands = actions
 			.map((a, i) => ({ a, i }))
-			.filter(({ a }) => a.tool === "bash" && !isTest(a) && a.endedAt !== undefined);
+			.filter(({ a }) => a.tool === "bash" && !isTest(a) && !isBlocked(a) && a.endedAt !== undefined);
 		const writing = commands.filter(({ a }) => writesFiles(String(a.args.command ?? "")));
 		lastEditIndex = Math.max(lastEditIndex, (writing.length ? writing : commands).at(-1)?.i ?? -1);
 	}

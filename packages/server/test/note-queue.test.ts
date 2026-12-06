@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEMO_TASK, demoSessionFactory } from "../src/demo-agent.ts";
 import { busyMessage, Run } from "../src/run.ts";
 import { loadTask } from "../src/tasks.ts";
-import { call, type FauxPlanning, fauxFactory, makeTask, PLAN, untilAborted, waitFor } from "./helpers.ts";
+import { call, done, type FauxPlanning, fauxFactory, makeTask, PLAN, untilAborted, waitFor } from "./helpers.ts";
 
 type Of<K extends TraceEvent["type"]> = Extract<TraceEvent, { type: K }>;
 const ofType = <K extends TraceEvent["type"]>(events: TraceEvent[], type: K): Of<K>[] =>
@@ -89,7 +89,7 @@ describe("note queue", () => {
 			call("write", { path: "a.txt", content: "v1" }),
 			(context) => {
 				contextAfterNote = JSON.stringify(context.messages);
-				return call("finish_module", { id: "M1", status: "completed", summary: "Wrote v1." });
+				return done("M1", "Wrote v1.");
 			},
 			fauxAssistantMessage(fauxText("Done.")),
 		]);
@@ -171,17 +171,17 @@ describe("note queue", () => {
 			call("plan_modules", PLAN),
 			call("start_module", { id: "M1" }),
 			call("write", { path: "a.txt", content: "v1" }),
-			call("finish_module", { id: "M1", status: "completed", summary: "Wrote v1." }), // holds at after_finish:M1
+			done("M1", "Wrote v1."), // holds at after_finish:M1
 			// after the rewind:
 			capture(contexts, (context) => {
 				redoContext = JSON.stringify(context.messages);
 				return call("start_module", { id: "M1" });
 			}),
 			capture(contexts, call("write", { path: "a.txt", content: "v2" })),
-			capture(contexts, call("finish_module", { id: "M1", status: "completed", summary: "Wrote v2." })),
+			capture(contexts, done("M1", "Wrote v2.")),
 			capture(contexts, call("start_module", { id: "M2" })),
 			capture(contexts, call("write", { path: "b.txt", content: "done" })),
-			capture(contexts, call("finish_module", { id: "M2", status: "completed", summary: "Wrote b." })),
+			capture(contexts, done("M2", "Wrote b.")),
 			capture(contexts, fauxAssistantMessage(fauxText("Finished."))),
 		]);
 		run.trace.subscribe((event) => {
@@ -358,11 +358,11 @@ describe("note queue", () => {
 			call("plan_modules", PLAN),
 			call("start_module", { id: "M1" }),
 			call("write", { path: "a.txt", content: "v1" }),
-			call("finish_module", { id: "M1", status: "completed", summary: "Wrote v1." }), // holds at after_finish:M1
+			done("M1", "Wrote v1."), // holds at after_finish:M1
 			capture(contexts, call("start_module", { id: "M1" })),
-			capture(contexts, call("finish_module", { id: "M1", status: "completed", summary: "Again." })),
+			capture(contexts, done("M1", "Again.")),
 			capture(contexts, call("start_module", { id: "M2" })),
-			capture(contexts, call("finish_module", { id: "M2", status: "completed", summary: "Wrote b." })),
+			capture(contexts, done("M2", "Wrote b.")),
 			capture(contexts, fauxAssistantMessage(fauxText("Finished."))),
 		]);
 		run.trace.subscribe((event) => {
@@ -398,7 +398,7 @@ describe("note queue", () => {
 		const { run, factory } = await create("note-end", [
 			call("plan_modules", PLAN),
 			call("start_module", { id: "M1" }),
-			call("finish_module", { id: "M1", status: "completed", summary: "x" }),
+			done("M1", "x"),
 			fauxAssistantMessage(fauxText("Done.")),
 		]);
 		// pi 1.4.0 delivers every steered message before a run settles (also one queued at agent_end); stand in
@@ -447,10 +447,10 @@ describe("note queue", () => {
 			call("plan_modules", PLAN),
 			call("start_module", { id: "M1" }),
 			call("write", { path: "a.txt", content: "v1" }),
-			call("finish_module", { id: "M1", status: "completed", summary: "Wrote v1." }),
+			done("M1", "Wrote v1."),
 			call("start_module", { id: "M2" }),
 			call("write", { path: "b.txt", content: "done" }),
-			call("finish_module", { id: "M2", status: "completed", summary: "Wrote b." }),
+			done("M2", "Wrote b."),
 			fauxAssistantMessage(fauxText("Finished.")),
 			...afterRedo,
 		]);

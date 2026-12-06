@@ -20,6 +20,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LogView } from "../src/components/LogView.tsx";
+import { Metro } from "../src/components/Metro.tsx";
 import { ModuleCard, RunSummary } from "../src/components/ModuleCard.tsx";
 import { NowBar } from "../src/components/NowBar.tsx";
 import { BLOCK_WORDS, BLOCKED_TIP, buildPanel, type Panel, PRE } from "../src/model/panel.ts";
@@ -372,6 +373,33 @@ describe("a blocked call before the plan", () => {
 		});
 		const html = preCard(panel);
 		expect(html).toContain(`data-tip="Blocked by the module gate · ${BLOCK_WORDS.plan_required}"`);
+		// the before-plan station's activity strip has a tick for the read only
+		const metro = renderToStaticMarkup(createElement(Metro, { panel, ui: uiOf() }));
+		expect(metro.match(/aria-label="Activity: [^"]*"/g)).toEqual([
+			'aria-label="Activity: 1 read, 0 edit, 0 command, 0 test runs"',
+		]);
+	});
+});
+
+describe("a blocked read next to a real read of the same file", () => {
+	it.each(SHAPES)("%s: opening the file's read goes to the read that ran", (shape) => {
+		const b = trace()
+			.start()
+			.plan(["M1"])
+			.begin("M1")
+			.blocked(shape, "halted", "read", { path: "shop/cart.py" })
+			.read("shop/cart.py")
+			.finish("M1")
+			.end();
+		const panel = panelOf(b.events);
+		const reads = (panel.byId.M1?.steps ?? []).flatMap((st) =>
+			st.kind === "act" && st.act.type === "read" ? [st] : [],
+		);
+		expect(reads.map((st) => !!st.act.blocked)).toEqual([true, false]);
+		const store = new UiStore({ sel: "M1", pinned: true });
+		store.panel = panel;
+		store.goRead("shop/cart.py");
+		expect(store.state.exp).toBe(reads[1]?.key);
 	});
 });
 

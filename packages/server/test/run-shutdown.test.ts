@@ -14,20 +14,7 @@ import { runBenchmark } from "../src/benchmark.ts";
 import { ApiError } from "../src/errors.ts";
 import { Run } from "../src/run.ts";
 import { loadTask } from "../src/tasks.ts";
-import { call, type FauxPlanning, fauxFactory, makeTask, PLAN, untilAborted, waitFor } from "./helpers.ts";
-
-/**
- * A completed finish_module with one result and its evidence (protocol 2.2 rejects a completed finish without
- * evidence). A single-criterion module matches the result by position, so it needs no criterion text.
- */
-function done(id: string, summary: string, evidence = "checked by the fixture") {
-	return call("finish_module", {
-		id,
-		status: "completed",
-		summary,
-		validation: [{ criterion: `${id} is done`, met: true, evidence }],
-	});
-}
+import { call, done, type FauxPlanning, fauxFactory, makeTask, PLAN, untilAborted, waitFor } from "./helpers.ts";
 
 type Of<K extends TraceEvent["type"]> = Extract<TraceEvent, { type: K }>;
 
