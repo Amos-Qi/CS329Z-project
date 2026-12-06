@@ -23,6 +23,7 @@ import {
 	type StudyKind,
 	type TraceEvent,
 } from "@vcm/protocol";
+import { withToken } from "./api.ts";
 import type { Route } from "./route.ts";
 import type { UiState } from "./state/ui.ts";
 
@@ -136,10 +137,13 @@ export interface StudyTransport {
 	beacon(body: string): boolean;
 }
 
-/** POST /api/study/log, and sendBeacon for the page going away. */
+/**
+ * POST /api/study/log, and sendBeacon for the page going away. A server token (api.ts) goes in the
+ * query, since sendBeacon cannot set headers (study mode normally runs without one).
+ */
 export const httpTransport: StudyTransport = {
 	post: (body) =>
-		fetch("/api/study/log", {
+		fetch(withToken("/api/study/log"), {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body,
@@ -150,7 +154,7 @@ export const httpTransport: StudyTransport = {
 		),
 	beacon: (body) => {
 		try {
-			return navigator.sendBeacon("/api/study/log", new Blob([body], { type: "application/json" }));
+			return navigator.sendBeacon(withToken("/api/study/log"), new Blob([body], { type: "application/json" }));
 		} catch {
 			return false;
 		}

@@ -10,6 +10,14 @@ function env(name: string): string | undefined {
 	return value ? value : undefined;
 }
 
+/** A comma-separated list from the environment: trimmed, empty entries dropped. */
+function list(name: string): string[] {
+	return (env(name) ?? "")
+		.split(",")
+		.map((item) => item.trim())
+		.filter(Boolean);
+}
+
 /** A path from the environment; relative paths are relative to the repo root (not to the cwd of npm -w). */
 function envPath(name: string): string | undefined {
 	const value = env(name);
@@ -21,6 +29,16 @@ const defaultPythonBin = join(repoRoot, "tasks", ".venv", "bin");
 export const config = {
 	repoRoot,
 	port: Number(env("VCM_PORT") ?? 8787),
+	/** Interface to listen on. Default loopback only; another value is the explicit opt-in (see guard.exposureProblem). */
+	host: env("VCM_HOST") ?? "127.0.0.1",
+	/** Extra hostnames accepted in the Host header (comma-separated), e.g. a LAN name when VCM_HOST is not loopback. */
+	allowedHosts: list("VCM_ALLOWED_HOSTS"),
+	/** Extra exact origins accepted in Origin (comma-separated), e.g. http://localhost:3000 for a panel on another port. */
+	allowedOrigins: list("VCM_ALLOWED_ORIGINS"),
+	/** Shared secret for /api and /ws. Unset in normal host mode. Required when anything is reachable beyond loopback. */
+	token: env("VCM_TOKEN"),
+	/** Total time a SIGINT/SIGTERM shutdown may take before the process exits anyway (H-shutdown). */
+	shutdownMs: Number(env("VCM_SHUTDOWN_MS") ?? 5000),
 	provider: env("VCM_PROVIDER") ?? "openrouter",
 	model: env("VCM_MODEL") ?? "anthropic/claude-sonnet-5.5",
 	thinkingLevel: (env("VCM_THINKING") ?? "medium") as "off" | "minimal" | "low" | "medium" | "high",
