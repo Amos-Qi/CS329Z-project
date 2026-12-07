@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -40,6 +41,18 @@ async def validate_task_list(dataset: str, names: list[str]) -> None:
     missing = sorted(set(names) - available)
     if missing:
         raise ValueError(f"Tasks not found in {dataset}: {', '.join(missing)}")
+
+
+def docker_env() -> dict[str, str]:
+    """SWE-bench images exist for linux/amd64 only: on another host, have Docker emulate them."""
+    env = dict(os.environ)
+    if platform.machine().lower() not in ("x86_64", "amd64") and not env.get("DOCKER_DEFAULT_PLATFORM"):
+        env["DOCKER_DEFAULT_PLATFORM"] = "linux/amd64"
+        print(
+            "This host is not x86_64: task images run as linux/amd64 under emulation (slower).",
+            file=sys.stderr,
+        )
+    return env
 
 
 def agent_path(args: argparse.Namespace) -> str:
@@ -265,7 +278,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="vcm-harbor-config-") as temp:
         config_path = Path(temp) / "job.json"
         config_path.write_text(json.dumps(agent_config(args)))
-        result = subprocess.run(command_for(args, config_path), check=False)
+        result = subprocess.run(command_for(args, config_path), check=False, env=docker_env())
     try:
         job_dir = args.jobs_dir / args.job_name
         batch = args.all_tasks or bool(args.task_list)

@@ -129,18 +129,18 @@ reproduction cases were also excluded. These filters identify candidates, not pr
 
 The original ten pilot tasks and their possible planning boundaries are:
 
-| Task name | Requested behavior | Useful planning boundaries | Recorded difficulty |
-| --- | --- | --- | --- |
-| `scikit-learn__scikit-learn-25102` | Preserve pandas column dtypes in value-preserving transformers | Input validation, feature selection/output containers, dtype regression coverage | 1–4 hours |
-| `scikit-learn__scikit-learn-25747` | Support pandas FeatureUnion output when a transformer aggregates rows | Output index handling, union integration, default-output regression coverage | 15 min–1 hour |
-| `scikit-learn__scikit-learn-26323` | Apply ColumnTransformer output settings to the remainder estimator | Configuration propagation, combined output/dtypes, estimator and passthrough cases | 15 min–1 hour |
-| `pytest-dev__pytest-5787` | Preserve chained exceptions when serializing reports | Exception-chain representation, serialization round trips, displayed traceback regression coverage | 1–4 hours |
-| `pytest-dev__pytest-10356` | Collect inherited class markers using Python's method resolution order | Inheritance traversal, marker collection, multiple-inheritance regression coverage | 1–4 hours |
-| `sphinx-doc__sphinx-8548` | Document inherited data attributes correctly | Base-class lookup, cached attribute documentation, inherited-member rendering tests | 1–4 hours |
-| `sphinx-doc__sphinx-11510` | Apply source transformations to included documentation | Include processing, extension events, generated HTML integration tests | 1–4 hours |
-| `sphinx-doc__sphinx-9461` | Document properties wrapped in classmethod | Descriptor inspection, autodoc/autosummary behavior, inheritance regression coverage | 1–4 hours |
-| `pydata__xarray-7233` | Keep coordinates as coordinates after coarsen.construct | Reshaping, coordinate metadata, Dataset/DataArray regression coverage | 15 min–1 hour |
-| `pydata__xarray-4687` | Allow attribute preservation in xr.where | Public option handling, attribute propagation, array/dataset regression coverage | 15 min–1 hour |
+| Task name                          | Requested behavior                                                     | Useful planning boundaries                                                                         | Recorded difficulty |
+| ---------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------- |
+| `scikit-learn__scikit-learn-25102` | Preserve pandas column dtypes in value-preserving transformers         | Input validation, feature selection/output containers, dtype regression coverage                   | 1–4 hours           |
+| `scikit-learn__scikit-learn-25747` | Support pandas FeatureUnion output when a transformer aggregates rows  | Output index handling, union integration, default-output regression coverage                       | 15 min–1 hour       |
+| `scikit-learn__scikit-learn-26323` | Apply ColumnTransformer output settings to the remainder estimator     | Configuration propagation, combined output/dtypes, estimator and passthrough cases                 | 15 min–1 hour       |
+| `pytest-dev__pytest-5787`          | Preserve chained exceptions when serializing reports                   | Exception-chain representation, serialization round trips, displayed traceback regression coverage | 1–4 hours           |
+| `pytest-dev__pytest-10356`         | Collect inherited class markers using Python's method resolution order | Inheritance traversal, marker collection, multiple-inheritance regression coverage                 | 1–4 hours           |
+| `sphinx-doc__sphinx-8548`          | Document inherited data attributes correctly                           | Base-class lookup, cached attribute documentation, inherited-member rendering tests                | 1–4 hours           |
+| `sphinx-doc__sphinx-11510`         | Apply source transformations to included documentation                 | Include processing, extension events, generated HTML integration tests                             | 1–4 hours           |
+| `sphinx-doc__sphinx-9461`          | Document properties wrapped in classmethod                             | Descriptor inspection, autodoc/autosummary behavior, inheritance regression coverage               | 1–4 hours           |
+| `pydata__xarray-7233`              | Keep coordinates as coordinates after coarsen.construct                | Reshaping, coordinate metadata, Dataset/DataArray regression coverage                              | 15 min–1 hour       |
+| `pydata__xarray-4687`              | Allow attribute preservation in xr.where                               | Public option handling, attribute propagation, array/dataset regression coverage                   | 15 min–1 hour       |
 
 These are candidate boundaries, not a forced plan. The model should still decide which goals need
 splitting. Every selected task is rated at least 15 min–1 hour; the previously debugged Sphinx 8035
@@ -204,6 +204,48 @@ is kept for compatibility; `summary.json` identifies `agent: baseline`, records 
 and reports zero module/planning calls. Baseline completion means Pi finished its coding loop;
 only Harbor's verifier determines correctness. It does not generate a module tree or the VCM UI
 replay trace. Single-task and aggregate results use the same `vcm-result.json` location in either mode.
+
+## Compare both agents under a spending cap
+
+`bench:compare` runs one task list through the baseline and VCM in chunks, one Harbor job per agent per
+chunk, and stops before the recorded cost passes `--budget-usd`:
+
+```bash
+npm run bench:compare -- \
+  --task-list evals/harbor/task-lists/planning-10.txt \
+  --model openrouter/openai/gpt-6-luna --thinking medium \
+  --budget-usd 34 --name luna-200
+```
+
+- **Paired by construction.** Both agents run chunk 1 (10 tasks by default, `--chunk-size`), then chunk 2,
+  and so on, side by side (`--sequential` runs one agent after the other). A comparison that stops early,
+  for the cap or by hand, has both agents' results for the same tasks.
+- **The cap.** Before a chunk starts, the driver reserves 1.5 times the average cost per trial so far for
+  every trial in it, and stops with `budget_reached` when that does not fit. While a chunk runs it adds up
+  finished trials every 20 seconds and stops the jobs when the cap is reached. The cost is the one each
+  trial's `summary.json` records (`usage.total.cost`: Pi's price table times the tokens, planning calls
+  included), not the provider's bill; a trial that is still running is not counted until it ends. Leave
+  a margin below your real credit.
+- **Stop and continue.** `touch runs/harbor/<name>/STOP` stops after the current chunk; Ctrl-C stops now
+  and Harbor takes its containers down. The same command with the same `--name` continues: tasks with a
+  valid evaluation are not run again, and an interrupted job's unfinished tasks are.
+- **Infrastructure failures** (a trial with an exception or no valid reward) get one retry job per agent
+  after the last chunk (`--no-retry` skips it). A reward of 0 is a result, not a failure.
+- **Output.** `runs/harbor/<name>/compare-result.json`, rewritten after every chunk: per agent the
+  evaluated, resolved, error and aborted counts with cost and tokens; the paired table (both, only
+  baseline, only VCM, neither) with an exact McNemar p-value; the same counts split by VCM's `execution`
+  (`direct` or `modules`); and one row per task. Each chunk's Harbor job is a folder next to it
+  (`runs/harbor/<name>-baseline-001`, `runs/harbor/<name>-vcm-001`, …), where the app's run list finds
+  the VCM trials for replay; the launcher output of each is in `runs/harbor/<name>/logs/`.
+- The driver stops with `low_disk` when less than 15 GB is free. Between chunks it removes this
+  benchmark's leftover task images, and no others (`--keep-images` leaves them).
+
+### On a host that is not x86_64
+
+The SWE-bench images exist for `linux/amd64` only. On another host (an Apple Silicon Mac), the launcher
+sets `DOCKER_DEFAULT_PLATFORM=linux/amd64` unless you set it yourself, and Docker emulates the task
+containers. That works but is slower, so more tasks can reach the time limit than on an x86_64 host;
+compare the two agents on the same machine.
 
 ## Execution and results (VCM mode)
 
