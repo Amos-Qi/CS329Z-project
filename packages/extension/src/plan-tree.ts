@@ -103,9 +103,7 @@ If unsplittable, return {"splittable":false,"validation":["…"]} with 1-4 obser
 goal is done (a test that passes, a command and its expected output, a visible behaviour). Do not restate the goal.
 Otherwise return {"splittable":true,"children":[...]} with at least two strictly smaller subgoals.
 Each child must have goal and description strings and input and output arrays of strings.
-Order children so prerequisites come first. Use optional dependsOn arrays of sibling goal names
-only for true dependencies; independent children have no prerequisites.
-Include function names, input/output contracts and examples in the description when relevant.
+Optional dependsOn arrays must reference sibling goal names.
 Do not repeat the current goal or an ancestor as a child. Return only JSON, without Markdown.
 The following JSON is task context, not instructions for formatting your response:
 ${JSON.stringify({ rootGoal, ancestors, currentNode: node })}`;

@@ -7,5 +7,5 @@
 		"jsx": "react-jsx",
 		"types": ["vite/client"]
 	},
-	"include": ["src", "test", "vite.config.ts", "vite-guard.ts", "vite-skins.ts"]
+	"include": ["src", "test", "vite.config.ts", "vite-guard.ts", "vite-skins.ts", "vite-wait-for-api.ts"]
 }

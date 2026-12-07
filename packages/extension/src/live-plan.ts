@@ -30,6 +30,8 @@ export interface PlanAnswerRejection {
 }
 
 export interface LivePlanOptions {
+	/** False when building a subtree whose root remains an executable child of a larger plan. */
+	rootIsRequest?: boolean;
 	modules?: PlannedModuleInput[];
 	tree?: PlannedGoalInput;
 	signal?: AbortSignal;
@@ -207,6 +209,20 @@ export async function buildLivePlan(
 	}
 
 	const modules: PlannedModuleInput[] = [];
+	// A request that needs no decomposition remains the root, not an invented executable M1.
+	if (root.isLeaf && options.rootIsRequest !== false) {
+		return {
+			modules,
+			tree: {
+				id: "root",
+				goal: root.goal,
+				description: root.description,
+				input: root.input,
+				output: root.output,
+				children: [],
+			},
+		};
+	}
 	const references = new Map<string, string[]>();
 	const goalReferences = new Map<string, string[] | null>();
 	const dependencies = new Map<string, string[]>();

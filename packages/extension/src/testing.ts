@@ -6,7 +6,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AssistantMessage, Usage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Message, Usage } from "@earendil-works/pi-ai";
 import {
 	type FauxResponseStep,
 	fauxAssistantMessage,
@@ -52,6 +52,8 @@ export interface FauxSessionOptions {
 	planDecisions?: PlanScript<PlanNodeDecision>[];
 	/** Captures planning prompts for assertions about BFS traversal. */
 	planPrompts?: string[];
+	/** Full planner conversations, including repository investigation inherited from the execution session. */
+	planMessages?: Message[][];
 	/** Answers to goal-repair review calls, scripted like planDecisions. Default: no updates. */
 	goalReviews?: PlanScript<unknown>[];
 	/** Usage reported by every scripted plan decision and goal review (missing fields are 0). */
@@ -172,6 +174,7 @@ export async function createFauxSession(
 							await delay(options.planDelayMs ?? 0, signal);
 							signal?.throwIfAborted();
 							options.planPrompts?.push(prompt);
+							options.planMessages?.push(structuredClone(context.messages));
 							const decision = planDecisions ? planDecisions.shift() : DEFAULT_LEAF;
 							return answer(decision, "No scripted plan decision remains.", prompt, signal);
 						};

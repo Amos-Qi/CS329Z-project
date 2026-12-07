@@ -79,12 +79,12 @@ describe("live plan refinement", () => {
 		]);
 	});
 
-	it("retains the actual user request as instructions when the root is the only leaf", async () => {
+	it("retains the actual user request as the only root, without inventing M1", async () => {
 		const request = "Implement add(a, b) returning their sum";
 		const plan = await buildLivePlan(request, async () => ({ splittable: false }));
-		expect(plan.modules).toHaveLength(1);
-		expect(plan.modules[0]?.instructions).toContain(request);
-		expect(plan.tree.moduleId).toBe("M1");
+		expect(plan.modules).toHaveLength(0);
+		expect(plan.tree).toMatchObject({ id: "root", goal: request, children: [] });
+		expect(plan.tree.moduleId).toBeUndefined();
 	});
 
 	it("applies the maxDepth and maxNodes it is given (the knobs) instead of the tree builder's defaults", async () => {
@@ -169,7 +169,7 @@ describe("live plan refinement", () => {
 		it("re-asks after bad JSON (a SyntaxError) but never after a provider error", async () => {
 			const bad = scripted([new SyntaxError("Unexpected token 'n'"), { splittable: false }]);
 			const plan = await buildLivePlan("Build app", bad.decompose);
-			expect(plan.modules).toHaveLength(1);
+			expect(plan.modules).toHaveLength(0);
 			expect(bad.prompts[1]?.prompt).toContain("Your previous answer was rejected: Unexpected token 'n'");
 			const failing = scripted([new Error("429 Too Many Requests"), { splittable: false }]);
 			await expect(buildLivePlan("Build app", failing.decompose)).rejects.toThrow(/^429 Too Many Requests$/);
@@ -432,7 +432,7 @@ describe("live plan refinement", () => {
 					prompts.push(prompt);
 					return answers.shift() as PlanNodeDecision;
 				},
-				{ requireCriteria: true, retries: 1 },
+				{ requireCriteria: true, retries: 1, rootIsRequest: false },
 			);
 			expect(plan.modules[0]?.validation).toEqual(["add(2, 3) returns 5"]);
 			expect(prompts[1]).toContain(
@@ -449,7 +449,8 @@ describe("live plan refinement", () => {
 			]);
 			// a simple request stays one leaf with the root's auto-output
 			const simple = await buildLivePlan("Add two numbers", async () => ({ splittable: false }));
-			expect(simple.modules[0]?.validation).toEqual(["Fulfill the user's request"]);
+			expect(simple.modules).toEqual([]);
+			expect(simple.tree.output).toEqual(["Fulfill the user's request"]);
 		});
 	});
 

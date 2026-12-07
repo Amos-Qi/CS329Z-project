@@ -2351,7 +2351,7 @@ class Builder {
 
 	private overview(modules: ModView[], now: NowView): PlanOverview | undefined {
 		const plan = this.state.plans.at(-1);
-		if (!plan || !modules.length) return undefined;
+		if (!plan || (!modules.length && !plan.tree)) return undefined;
 		// before any work has started; a re-plan mid-run (even one that drops every module that ran) opens
 		// only while you are asked to look at it
 		const fresh = this.state.attemptOrder.length === 0;

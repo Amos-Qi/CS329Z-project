@@ -337,10 +337,12 @@ describe("Run.shutdown", () => {
 			task: loadTask(join(root, "tasks", "toy")),
 			createSession: fauxFactory(
 				[
-					call("plan_modules", { rationale: "One step.", modules: [PLAN.modules[0]] }),
+					call("plan_modules", PLAN),
 					call("start_module", { id: "M1" }),
 					call("write", { path: "a.txt", content: "draft" }),
 					done("M1", "Draft written"),
+					call("start_module", { id: "M2" }),
+					done("M2", "Second step checked"),
 					fauxAssistantMessage(fauxText("Done.")),
 					// what the redo would prompt, if it got that far
 					call("start_module", { id: "M1" }),
@@ -467,10 +469,12 @@ describe("Run.shutdown", () => {
 			task: loadTask(join(root, "tasks", "toy")),
 			createSession: fauxFactory(
 				[
-					call("plan_modules", { rationale: "One step.", modules: [PLAN.modules[0]] }),
+					call("plan_modules", PLAN),
 					call("start_module", { id: "M1" }),
 					call("write", { path: "a.txt", content: "draft" }),
 					done("M1", "Draft written"),
+					call("start_module", { id: "M2" }),
+					done("M2", "Second step checked"),
 					fauxAssistantMessage(fauxText("Done.")),
 					call("start_module", { id: "M1" }),
 					fauxAssistantMessage(fauxText("Redone.")),
@@ -544,7 +548,7 @@ describe("benchmark interrupts", () => {
 			signal: abort.signal,
 			createSession: fauxFactory(
 				[
-					call("plan_modules", { goal: "Fix the bug.", rationale: "One fix" }),
+					call("plan_modules", { ...PLAN, goal: "Fix the bug.", rationale: "Fix and check" }),
 					call("start_module", { id: "M1" }),
 					thinking.step,
 				],

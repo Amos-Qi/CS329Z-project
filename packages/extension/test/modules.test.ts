@@ -375,7 +375,7 @@ describe("modules extension", () => {
 			calls: 2,
 			planVersion: 1,
 		});
-		expect(reduceTrace(events).plans[0]?.moduleOrder).toEqual(["M1"]);
+		expect(reduceTrace(events).plans[0]?.moduleOrder).toEqual([]);
 	});
 
 	it("the agent sees why a plan was rejected", async () => {
@@ -1913,9 +1913,17 @@ describe("modules extension", () => {
 			const prompts: string[] = [];
 			ctx = await createFauxSession(
 				extension.factory,
-				[call("plan_modules", { goal: "Build app", rationale: "Plan first" }), fauxAssistantMessage(fauxText("Ok."))],
+				[
+					call("plan_modules", {
+						...PLAN,
+						modules: PLAN.modules.map(({ validation: _validation, ...module }) => module),
+						goal: "Build app",
+						rationale: "Plan first",
+					}),
+					fauxAssistantMessage(fauxText("Ok.")),
+				],
 				{
-					planDecisions: [{ splittable: false, validation: ["Verify Build app", "npm test passes"] }],
+					planDecisions: [{ splittable: false, validation: ["Verify Explore", "npm test passes"] }, LEAF],
 					planPrompts: prompts,
 				},
 			);
@@ -2035,17 +2043,22 @@ describe("modules extension", () => {
 			ctx = await createFauxSession(
 				extension.factory,
 				[
-					call("plan_modules", { goal: "Build app", rationale: "Plan first" }),
+					call("plan_modules", {
+						...PLAN,
+						modules: PLAN.modules.map(({ validation: _validation, ...module }) => module),
+						goal: "Build app",
+						rationale: "Plan first",
+					}),
 					call("start_module", { id: "M1" }),
 					call("finish_module", { id: "M1", status: "completed", summary: "Built." }),
 					fauxAssistantMessage(fauxText("Done.")),
 				],
-				{ planDecisions: [{ splittable: false }] },
+				{ planDecisions: [{ splittable: false }, { splittable: false }] },
 			);
 			await ctx.session.prompt("Build app");
 			const state = reduceTrace(events);
 			// the old fallback: the root's output
-			expect(state.modules.M1?.latest.validation).toEqual(["Fulfill the user's request"]);
+			expect(state.modules.M1?.latest.validation).toEqual(["Verify Explore"]);
 			expect(state.modules.M1?.status).toBe("completed");
 			expect(toolErrors(events)).toEqual([]);
 		});

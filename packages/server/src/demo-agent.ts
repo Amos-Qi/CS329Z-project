@@ -566,13 +566,39 @@ export function demoSessionFactory(tokensPerSecond = 300, stepDelayMs = 0): Sess
 			return next(...args);
 		};
 		// One response per model call; rewinds and corrections add calls, so leave plenty.
-		const { session } = await createFauxSession(extension, new Array(400).fill(paced), {
-			cwd: workspace,
-			agentDir,
-			sessionDir,
-			faux: { tokensPerSecond },
-			planDelayMs: stepDelayMs / 2,
-		});
+		let request: string | undefined;
+		const { session } = await createFauxSession(
+			(pi) => {
+				extension(pi);
+				pi.on("before_agent_start", (event) => {
+					if (event.messageType === "user") request ??= event.prompt;
+				});
+			},
+			new Array(400).fill(paced),
+			{
+				cwd: workspace,
+				agentDir,
+				sessionDir,
+				faux: { tokensPerSecond },
+				planDelayMs: stepDelayMs / 2,
+				// The known demo request is multi-step even when a root-goal edit rebuilds it without drafts.
+				planDecisions: new Array(400).fill((prompt: string) => {
+					const match = /\n(\{"rootGoal":[^\n]+\})/.exec(prompt);
+					const node = match ? JSON.parse(match[1]!).currentNode : undefined;
+					return node?.goal === request
+						? {
+								splittable: true,
+								children: PLAN.modules.map((module) => ({
+									goal: module.title,
+									description: module.instructions,
+									input: module.inputs ?? [],
+									output: module.outputs ?? [],
+								})),
+							}
+						: { splittable: false, validation: ["The scripted check passes"] };
+				}),
+			},
+		);
 		return { session, model: "faux/scripted-demo" };
 	};
 }

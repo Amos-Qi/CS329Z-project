@@ -835,6 +835,26 @@ describe("buildPanel: between modules (where the train waits)", () => {
 });
 
 describe("buildPanel: the plan overview", () => {
+	it("shows an unsplit root with no synthetic module rows", () => {
+		const b = trace().start();
+		b.events.push({
+			type: "plan_version",
+			seq: b.events.length,
+			t: T0 + 1000,
+			modules: [],
+			plan: {
+				version: 1,
+				moduleOrder: [],
+				author: "agent",
+				createdAt: T0 + 1000,
+				tree: { id: "root", goal: "Answer the request directly", description: "", input: [], output: [], children: [] },
+			},
+		});
+		const overview = panelOf(b.events, { control: LIVE }).overview;
+		expect(overview?.tree.id).toBe("root");
+		expect(overview?.tree.moduleId).toBeUndefined();
+		expect(overview?.rows).toEqual([]);
+	});
 	const WHY = "M1 first; M2 needs it; M3 builds on M2.";
 	const held = () =>
 		trace()

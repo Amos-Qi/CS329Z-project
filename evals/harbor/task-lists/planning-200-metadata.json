@@ -1,0 +1,1434 @@
+{
+	"dataset": "swebench-verified",
+	"source_repository": "https://github.com/laude-institute/harbor-datasets",
+	"source_commit": "86723674f04e4209ac479d0fb75d9d9f44b4377e",
+	"source_path_template": "datasets/swebench-verified/{name}",
+	"reviewed_files": ["instruction.md", "task.toml", "environment/Dockerfile"],
+	"task_list": "planning-10.txt",
+	"total_tasks": 200,
+	"original_pilot_tasks": 10,
+	"additional_tasks": 190,
+	"selection_method": [
+		"Preserve the original ten pilot tasks first and add 190 distinct registry tasks.",
+		"Screen issue scope and recorded human-effort metadata for planning candidates; exclude <15 min fix and >4 hours.",
+		"Prefer interactions between components, representations, inheritance, configuration or multiple behaviors; include regression coverage as supporting work rather than evidence that splitting is required.",
+		"Maintain coverage across 11 repositories; among Django candidates prioritize 1-4 hours, then ORM, migrations, relations, middleware, admin and other integration issues.",
+		"Check prebuilt Linux x86_64 images, /testbed, 1 CPU, 4G memory and 10G storage declarations; exclude obvious Windows-only, debug-interpreter, GUI/TeX-specific and paid-proxy reproduction cases.",
+		"Do not use reference patches, hidden tests or agent outcomes to choose the 190 additions."
+	],
+	"limitations": [
+		"Difficulty is an estimated human effort label, not proof of complexity, runtime or a required number of modules. VCM must decide whether to split each root.",
+		"Environment definitions were checked; image pulls, builds, optional dependencies and all task executions were not validated locally.",
+		"This is a handpicked development set, not a representative leaderboard sample or statistical evidence of non-inferiority. Original pilot tasks include previously observed outcomes.",
+		"10G storage is declared per task, not a bound on the total Docker image cache."
+	],
+	"environment": {
+		"architecture": "Linux x86_64",
+		"workdir": "/testbed",
+		"cpus": 1,
+		"memory": "4G",
+		"storage": "10G"
+	},
+	"tasks": [
+		{
+			"name": "scikit-learn__scikit-learn-25102",
+			"original_pilot": true,
+			"title": "Preserving dtypes for DataFrame output by transformers that do not modify the input values",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.scikit-learn_1776_scikit-learn-25102:latest"
+		},
+		{
+			"name": "scikit-learn__scikit-learn-25747",
+			"original_pilot": true,
+			"title": "FeatureUnion not working when aggregating data and pandas transform output selected",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.scikit-learn_1776_scikit-learn-25747:latest"
+		},
+		{
+			"name": "scikit-learn__scikit-learn-26323",
+			"original_pilot": true,
+			"title": "`ColumnTransformer.set_output` ignores the `remainder` if it's an estimator",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.scikit-learn_1776_scikit-learn-26323:latest"
+		},
+		{
+			"name": "pytest-dev__pytest-5787",
+			"original_pilot": true,
+			"title": "exception serialization should include chained exceptions",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-5787:latest"
+		},
+		{
+			"name": "pytest-dev__pytest-10356",
+			"original_pilot": true,
+			"title": "Consider MRO when obtaining marks for classes",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-10356:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-8548",
+			"original_pilot": true,
+			"title": "autodoc inherited-members won't work for inherited attributes (data members).",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-8548:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-11510",
+			"original_pilot": true,
+			"title": "source-read event does not modify include'd files source",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-11510:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-9461",
+			"original_pilot": true,
+			"title": "Methods decorated with @classmethod and @property do not get documented.",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-9461:latest"
+		},
+		{
+			"name": "pydata__xarray-7233",
+			"original_pilot": true,
+			"title": "ds.Coarsen.construct demotes non-dimensional coordinates to variables",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pydata_1776_xarray-7233:latest"
+		},
+		{
+			"name": "pydata__xarray-4687",
+			"original_pilot": true,
+			"title": "xr.where not preserving attributes",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pydata_1776_xarray-4687:latest"
+		},
+		{
+			"name": "astropy__astropy-12907",
+			"original_pilot": false,
+			"title": "Modeling's `separability_matrix` does not compute separability correctly for nested CompoundModels",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest"
+		},
+		{
+			"name": "astropy__astropy-13236",
+			"original_pilot": false,
+			"title": "Consider removing auto-transform of structured column into NdarrayMixin",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.astropy_1776_astropy-13236:latest"
+		},
+		{
+			"name": "astropy__astropy-13398",
+			"original_pilot": false,
+			"title": "A direct approach to ITRS to Observed transformations that stays within the ITRS.",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.astropy_1776_astropy-13398:latest"
+		},
+		{
+			"name": "astropy__astropy-13453",
+			"original_pilot": false,
+			"title": "ASCII table output to HTML does not support supplied \"formats\"",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.astropy_1776_astropy-13453:latest"
+		},
+		{
+			"name": "astropy__astropy-13579",
+			"original_pilot": false,
+			"title": "Inconsistent behavior of `world_to_pixel` in `SlicedLowLevelWCS`",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.astropy_1776_astropy-13579:latest"
+		},
+		{
+			"name": "astropy__astropy-13977",
+			"original_pilot": false,
+			"title": "Should `Quantity.__array_ufunc__()` return `NotImplemented` instead of raising `ValueError` if the inputs are incompatible?",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.astropy_1776_astropy-13977:latest"
+		},
+		{
+			"name": "astropy__astropy-14182",
+			"original_pilot": false,
+			"title": "Please support header rows in RestructuredText output",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.astropy_1776_astropy-14182:latest"
+		},
+		{
+			"name": "astropy__astropy-14369",
+			"original_pilot": false,
+			"title": "Incorrect units read from MRT (CDS format) files with astropy.table",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.astropy_1776_astropy-14369:latest"
+		},
+		{
+			"name": "astropy__astropy-14539",
+			"original_pilot": false,
+			"title": "`io.fits.FITSDiff` may sometimes report differences between identical files",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.astropy_1776_astropy-14539:latest"
+		},
+		{
+			"name": "astropy__astropy-14598",
+			"original_pilot": false,
+			"title": "Inconsistency in double single-quote ('') management in FITS Card",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.astropy_1776_astropy-14598:latest"
+		},
+		{
+			"name": "astropy__astropy-8707",
+			"original_pilot": false,
+			"title": "Header.fromstring does not accept Python 3 bytes",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.astropy_1776_astropy-8707:latest"
+		},
+		{
+			"name": "astropy__astropy-8872",
+			"original_pilot": false,
+			"title": "float16 quantities get upgraded to float64 automatically",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.astropy_1776_astropy-8872:latest"
+		},
+		{
+			"name": "django__django-10554",
+			"original_pilot": false,
+			"title": "Union queryset with ordering breaks on ordering with derived querysets",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-10554:latest"
+		},
+		{
+			"name": "django__django-11087",
+			"original_pilot": false,
+			"title": "Optimize .delete() to use only required fields.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-11087:latest"
+		},
+		{
+			"name": "django__django-11095",
+			"original_pilot": false,
+			"title": "add ModelAdmin.get_inlines() hook to allow set inlines based on the request or model instance.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-11095:latest"
+		},
+		{
+			"name": "django__django-11138",
+			"original_pilot": false,
+			"title": "TIME_ZONE value in DATABASES settings is not used when making dates timezone-aware on MySQL, SQLite, and Oracle.",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-11138:latest"
+		},
+		{
+			"name": "django__django-11141",
+			"original_pilot": false,
+			"title": "Allow migrations directories without __init__.py files",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-11141:latest"
+		},
+		{
+			"name": "django__django-11149",
+			"original_pilot": false,
+			"title": "Admin inlines for auto-created ManyToManyFields are editable if the user only has the view permission",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-11149:latest"
+		},
+		{
+			"name": "django__django-11211",
+			"original_pilot": false,
+			"title": "Prefetch related is not working when used GFK for model that uses UUID field as PK.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-11211:latest"
+		},
+		{
+			"name": "django__django-11265",
+			"original_pilot": false,
+			"title": "Using exclude on annotated FilteredRelation doesn't work",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-11265:latest"
+		},
+		{
+			"name": "django__django-11292",
+			"original_pilot": false,
+			"title": "Add --skip-checks option to management commands.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-11292:latest"
+		},
+		{
+			"name": "django__django-11400",
+			"original_pilot": false,
+			"title": "Ordering problem in admin.RelatedFieldListFilter and admin.RelatedOnlyFieldListFilter",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-11400:latest"
+		},
+		{
+			"name": "django__django-11477",
+			"original_pilot": false,
+			"title": "translate_url() creates an incorrect URL when optional named groups are missing in the URL pattern",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-11477:latest"
+		},
+		{
+			"name": "django__django-11551",
+			"original_pilot": false,
+			"title": "admin.E108 is raised on fields accessible only via instance.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-11551:latest"
+		},
+		{
+			"name": "django__django-11815",
+			"original_pilot": false,
+			"title": "Migrations uses value of enum object instead of its name.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-11815:latest"
+		},
+		{
+			"name": "django__django-11885",
+			"original_pilot": false,
+			"title": "Combine fast delete queries",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-11885:latest"
+		},
+		{
+			"name": "django__django-12143",
+			"original_pilot": false,
+			"title": "Possible data loss in admin changeform view when using regex special characters in formset prefix",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-12143:latest"
+		},
+		{
+			"name": "django__django-12325",
+			"original_pilot": false,
+			"title": "pk setup for MTI to parent get confused by multiple OneToOne references.",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-12325:latest"
+		},
+		{
+			"name": "django__django-12406",
+			"original_pilot": false,
+			"title": "ModelForm RadioSelect widget for foreign keys should not present a blank option if blank=False on the model",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-12406:latest"
+		},
+		{
+			"name": "django__django-12663",
+			"original_pilot": false,
+			"title": "Using SimpleLazyObject with a nested subquery annotation fails.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-12663:latest"
+		},
+		{
+			"name": "django__django-12708",
+			"original_pilot": false,
+			"title": "Migration crashes deleting an index_together if there is a unique_together on the same fields",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-12708:latest"
+		},
+		{
+			"name": "django__django-12774",
+			"original_pilot": false,
+			"title": "Allow QuerySet.in_bulk() for fields with total UniqueConstraints.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-12774:latest"
+		},
+		{
+			"name": "django__django-12965",
+			"original_pilot": false,
+			"title": "Model.objects.all().delete() subquery usage performance regression",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-12965:latest"
+		},
+		{
+			"name": "django__django-13012",
+			"original_pilot": false,
+			"title": "Constant expressions of an ExpressionWrapper object are incorrectly placed at the GROUP BY clause",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-13012:latest"
+		},
+		{
+			"name": "django__django-13033",
+			"original_pilot": false,
+			"title": "Self referencing foreign key doesn't correctly order by a relation \"_id\" field.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-13033:latest"
+		},
+		{
+			"name": "django__django-13128",
+			"original_pilot": false,
+			"title": "make temporal subtraction work without ExpressionWrapper",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-13128:latest"
+		},
+		{
+			"name": "django__django-13158",
+			"original_pilot": false,
+			"title": "QuerySet.none() on combined queries returns all results.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-13158:latest"
+		},
+		{
+			"name": "django__django-13212",
+			"original_pilot": false,
+			"title": "Make validators include the provided value in ValidationError",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-13212:latest"
+		},
+		{
+			"name": "django__django-13279",
+			"original_pilot": false,
+			"title": "Session data cannot be decoded during the transition to Django 3.1.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-13279:latest"
+		},
+		{
+			"name": "django__django-13315",
+			"original_pilot": false,
+			"title": "limit_choices_to on a ForeignKey can render duplicate options in formfield",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-13315:latest"
+		},
+		{
+			"name": "django__django-13344",
+			"original_pilot": false,
+			"title": "Coroutine passed to the first middleware's process_response() instead of HttpResponse.",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-13344:latest"
+		},
+		{
+			"name": "django__django-13449",
+			"original_pilot": false,
+			"title": "Lag() with DecimalField crashes on SQLite.",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-13449:latest"
+		},
+		{
+			"name": "django__django-13569",
+			"original_pilot": false,
+			"title": "order_by('?') unexpectedly breaking queryset aggregation",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-13569:latest"
+		},
+		{
+			"name": "django__django-13786",
+			"original_pilot": false,
+			"title": "squashmigrations does not unset model options when optimizing CreateModel and AlterModelOptions",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-13786:latest"
+		},
+		{
+			"name": "django__django-13810",
+			"original_pilot": false,
+			"title": "MiddlewareNotUsed leaves undesired side effects when loading middleware in ASGI context",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-13810:latest"
+		},
+		{
+			"name": "django__django-13820",
+			"original_pilot": false,
+			"title": "Permit migrations in non-namespace packages that don't have __file__",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-13820:latest"
+		},
+		{
+			"name": "django__django-13837",
+			"original_pilot": false,
+			"title": "Allow autoreloading of `python -m pkg_other_than_django runserver`",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-13837:latest"
+		},
+		{
+			"name": "django__django-14007",
+			"original_pilot": false,
+			"title": "Database converters (from_db_value) not called for returning_fields on insert",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-14007:latest"
+		},
+		{
+			"name": "django__django-14011",
+			"original_pilot": false,
+			"title": "LiveServerTestCase's ThreadedWSGIServer doesn't close database connections after each thread",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-14011:latest"
+		},
+		{
+			"name": "django__django-14122",
+			"original_pilot": false,
+			"title": "Meta.ordering fields must not be included in GROUP BY clause",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-14122:latest"
+		},
+		{
+			"name": "django__django-14170",
+			"original_pilot": false,
+			"title": "Query optimization in YearLookup breaks filtering by \"__iso_year\"",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-14170:latest"
+		},
+		{
+			"name": "django__django-14351",
+			"original_pilot": false,
+			"title": "Q object __or__ appears to get all dunder related's default columns and queryset raises ProgrammingError.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-14351:latest"
+		},
+		{
+			"name": "django__django-14500",
+			"original_pilot": false,
+			"title": "Squashed migration is not marked as unapplied",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-14500:latest"
+		},
+		{
+			"name": "django__django-14631",
+			"original_pilot": false,
+			"title": "BaseForm's _clean_fields() and changed_data should access values via BoundField",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-14631:latest"
+		},
+		{
+			"name": "django__django-14725",
+			"original_pilot": false,
+			"title": "Provide a way for model formsets to disallow new object creation",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-14725:latest"
+		},
+		{
+			"name": "django__django-15022",
+			"original_pilot": false,
+			"title": "Unnecessary joins in admin changelist query",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-15022:latest"
+		},
+		{
+			"name": "django__django-15037",
+			"original_pilot": false,
+			"title": "Foreign key to a specific field is not handled in inspectdb",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-15037:latest"
+		},
+		{
+			"name": "django__django-15128",
+			"original_pilot": false,
+			"title": "Query.change_aliases raises an AssertionError",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-15128:latest"
+		},
+		{
+			"name": "django__django-15252",
+			"original_pilot": false,
+			"title": "MigrationRecorder does not obey db_router allow_migrate rules",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-15252:latest"
+		},
+		{
+			"name": "django__django-15268",
+			"original_pilot": false,
+			"title": "Optimize multiple AlterFooTogether operations into one",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-15268:latest"
+		},
+		{
+			"name": "django__django-15280",
+			"original_pilot": false,
+			"title": "Deferred fields incorrect when following prefetches back to the \"parent\" object",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-15280:latest"
+		},
+		{
+			"name": "django__django-15375",
+			"original_pilot": false,
+			"title": "aggregate() with 'default' after annotate() crashes.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-15375:latest"
+		},
+		{
+			"name": "django__django-15382",
+			"original_pilot": false,
+			"title": "filter on exists-subquery with empty queryset removes whole WHERE block",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-15382:latest"
+		},
+		{
+			"name": "django__django-15503",
+			"original_pilot": false,
+			"title": "has_key, has_keys, and has_any_keys JSONField() lookups don't handle numeric keys on SQLite, MySQL, and Oracle.",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-15503:latest"
+		},
+		{
+			"name": "django__django-15525",
+			"original_pilot": false,
+			"title": "loaddata fails on non-default database when natural keys uses foreign keys.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-15525:latest"
+		},
+		{
+			"name": "django__django-15554",
+			"original_pilot": false,
+			"title": "Using multiple FilteredRelation with different filters but for same relation is ignored.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-15554:latest"
+		},
+		{
+			"name": "django__django-15563",
+			"original_pilot": false,
+			"title": "Wrong behavior on queryset update when multiple inheritance",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-15563:latest"
+		},
+		{
+			"name": "django__django-15629",
+			"original_pilot": false,
+			"title": "Errors with db_collation – no propagation to foreignkeys",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-15629:latest"
+		},
+		{
+			"name": "django__django-15732",
+			"original_pilot": false,
+			"title": "Cannot drop unique_together constraint on a single field with its own unique=True constraint",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-15732:latest"
+		},
+		{
+			"name": "django__django-15814",
+			"original_pilot": false,
+			"title": "QuerySet.only() after select_related() crash on proxy models.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-15814:latest"
+		},
+		{
+			"name": "django__django-15957",
+			"original_pilot": false,
+			"title": "Prefetch objects don't work with slices",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-15957:latest"
+		},
+		{
+			"name": "django__django-15973",
+			"original_pilot": false,
+			"title": "Defining the \"through\" model in a many-to-many field in another app causes \"AttributeError: 'str' object has no attribute '_meta'\" on migration",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-15973:latest"
+		},
+		{
+			"name": "django__django-16032",
+			"original_pilot": false,
+			"title": "__in doesn't clear selected fields on the RHS when QuerySet.alias() is used after annotate().",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-16032:latest"
+		},
+		{
+			"name": "django__django-16263",
+			"original_pilot": false,
+			"title": "Strip unused annotations from count queries",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-16263:latest"
+		},
+		{
+			"name": "django__django-16315",
+			"original_pilot": false,
+			"title": "QuerySet.bulk_create() crashes on mixed case columns in unique_fields/update_fields.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-16315:latest"
+		},
+		{
+			"name": "django__django-16527",
+			"original_pilot": false,
+			"title": "\"show_save_as_new\" in admin can add without this permission",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-16527:latest"
+		},
+		{
+			"name": "django__django-16560",
+			"original_pilot": false,
+			"title": "Allow to customize the code attribute of ValidationError raised by BaseConstraint.validate",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-16560:latest"
+		},
+		{
+			"name": "django__django-16631",
+			"original_pilot": false,
+			"title": "SECRET_KEY_FALLBACKS is not used for sessions",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-16631:latest"
+		},
+		{
+			"name": "django__django-16661",
+			"original_pilot": false,
+			"title": "ModelAdmin.lookup_allowed() incorrectly raises DisallowedModelAdminLookup lookup with foreign key as primary key",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-16661:latest"
+		},
+		{
+			"name": "django__django-16819",
+			"original_pilot": false,
+			"title": "Reduce Add/RemoveIndex migration operations.",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-16819:latest"
+		},
+		{
+			"name": "django__django-16901",
+			"original_pilot": false,
+			"title": "On databases lacking XOR, Q(…) ^ Q(…) ^ Q(…) wrongly interpreted as exactly-one rather than parity",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-16901:latest"
+		},
+		{
+			"name": "django__django-16938",
+			"original_pilot": false,
+			"title": "Serialization of m2m relation fails with custom manager using select_related",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-16938:latest"
+		},
+		{
+			"name": "django__django-16950",
+			"original_pilot": false,
+			"title": "Django Admin with Inlines not using UUIDField default value",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-16950:latest"
+		},
+		{
+			"name": "django__django-17084",
+			"original_pilot": false,
+			"title": "Cannot use aggregate over window functions since 4.2",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-17084:latest"
+		},
+		{
+			"name": "django__django-7530",
+			"original_pilot": false,
+			"title": "makemigrations router.allow_migrate() calls for consistency checks use incorrect (app_label, model) pairs",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.django_1776_django-7530:latest"
+		},
+		{
+			"name": "matplotlib__matplotlib-14623",
+			"original_pilot": false,
+			"title": "Inverting an axis using its limits does not work for log scale",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.matplotlib_1776_matplotlib-14623:latest"
+		},
+		{
+			"name": "matplotlib__matplotlib-20826",
+			"original_pilot": false,
+			"title": "ax.clear() adds extra ticks, un-hides shared-axis tick labels",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.matplotlib_1776_matplotlib-20826:latest"
+		},
+		{
+			"name": "matplotlib__matplotlib-22865",
+			"original_pilot": false,
+			"title": "[Bug]: Colorbar with drawedges=True and extend='both' does not draw edges at extremities",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.matplotlib_1776_matplotlib-22865:latest"
+		},
+		{
+			"name": "matplotlib__matplotlib-22871",
+			"original_pilot": false,
+			"title": "[Bug]: ConciseDateFormatter not showing year anywhere when plotting <12 months",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.matplotlib_1776_matplotlib-22871:latest"
+		},
+		{
+			"name": "matplotlib__matplotlib-23299",
+			"original_pilot": false,
+			"title": "[Bug]: get_backend() clears figures from Gcf.figs if they were created under rc_context",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.matplotlib_1776_matplotlib-23299:latest"
+		},
+		{
+			"name": "matplotlib__matplotlib-23314",
+			"original_pilot": false,
+			"title": "[Bug]: set_visible() not working for 3d projection",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.matplotlib_1776_matplotlib-23314:latest"
+		},
+		{
+			"name": "matplotlib__matplotlib-23412",
+			"original_pilot": false,
+			"title": "[Bug]: offset dash linestyle has no effect in patch objects",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.matplotlib_1776_matplotlib-23412:latest"
+		},
+		{
+			"name": "matplotlib__matplotlib-24026",
+			"original_pilot": false,
+			"title": "stackplot should not change Axes cycler",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.matplotlib_1776_matplotlib-24026:latest"
+		},
+		{
+			"name": "matplotlib__matplotlib-24627",
+			"original_pilot": false,
+			"title": "cla(), clf() should unset the `.axes` and `.figure` attributes of deparented artists",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.matplotlib_1776_matplotlib-24627:latest"
+		},
+		{
+			"name": "matplotlib__matplotlib-24870",
+			"original_pilot": false,
+			"title": "[ENH]: Auto-detect bool arrays passed to contour()?",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.matplotlib_1776_matplotlib-24870:latest"
+		},
+		{
+			"name": "matplotlib__matplotlib-25775",
+			"original_pilot": false,
+			"title": "[ENH]: Add get/set_antialiased to Text objects",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.matplotlib_1776_matplotlib-25775:latest"
+		},
+		{
+			"name": "matplotlib__matplotlib-25960",
+			"original_pilot": false,
+			"title": "[Bug]: wspace and hspace in subfigures not working",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.matplotlib_1776_matplotlib-25960:latest"
+		},
+		{
+			"name": "matplotlib__matplotlib-26291",
+			"original_pilot": false,
+			"title": "[Bug]: Error while creating inset axes using `mpl_toolkits.axes_grid1.inset_locator.inset_axes`",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.matplotlib_1776_matplotlib-26291:latest"
+		},
+		{
+			"name": "matplotlib__matplotlib-26342",
+			"original_pilot": false,
+			"title": "[ENH]: ContourSet.set_paths",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.matplotlib_1776_matplotlib-26342:latest"
+		},
+		{
+			"name": "mwaskom__seaborn-3069",
+			"original_pilot": false,
+			"title": "Nominal scale should be drawn the same way as categorical scales",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.mwaskom_1776_seaborn-3069:latest"
+		},
+		{
+			"name": "mwaskom__seaborn-3187",
+			"original_pilot": false,
+			"title": "Wrong legend values of large ranges",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.mwaskom_1776_seaborn-3187:latest"
+		},
+		{
+			"name": "psf__requests-2931",
+			"original_pilot": false,
+			"title": "Request with binary payload fails due to calling to_native_string",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.psf_1776_requests-2931:latest"
+		},
+		{
+			"name": "pydata__xarray-2905",
+			"original_pilot": false,
+			"title": "Variable.__setitem__ coercing types on objects with a values property",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pydata_1776_xarray-2905:latest"
+		},
+		{
+			"name": "pydata__xarray-3095",
+			"original_pilot": false,
+			"title": "REGRESSION: copy(deep=True) casts unicode indices to object",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pydata_1776_xarray-3095:latest"
+		},
+		{
+			"name": "pydata__xarray-3151",
+			"original_pilot": false,
+			"title": "xr.combine_by_coords raises ValueError if identical coordinates are non-monotonic",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pydata_1776_xarray-3151:latest"
+		},
+		{
+			"name": "pydata__xarray-3677",
+			"original_pilot": false,
+			"title": "Merging dataArray into dataset using dataset method fails",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pydata_1776_xarray-3677:latest"
+		},
+		{
+			"name": "pydata__xarray-3993",
+			"original_pilot": false,
+			"title": "DataArray.integrate has a 'dim' arg, but Dataset.integrate has a 'coord' arg",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.pydata_1776_xarray-3993:latest"
+		},
+		{
+			"name": "pydata__xarray-6599",
+			"original_pilot": false,
+			"title": "`polyval` with timedelta64 coordinates produces wrong results",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pydata_1776_xarray-6599:latest"
+		},
+		{
+			"name": "pydata__xarray-6721",
+			"original_pilot": false,
+			"title": "Accessing chunks on zarr backed xarray seems to load entire array into memory",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pydata_1776_xarray-6721:latest"
+		},
+		{
+			"name": "pydata__xarray-6744",
+			"original_pilot": false,
+			"title": "\"center\" kwarg ignored when manually iterating over DataArrayRolling",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pydata_1776_xarray-6744:latest"
+		},
+		{
+			"name": "pydata__xarray-6938",
+			"original_pilot": false,
+			"title": "`.swap_dims()` can modify original object",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pydata_1776_xarray-6938:latest"
+		},
+		{
+			"name": "pydata__xarray-7229",
+			"original_pilot": false,
+			"title": "`xr.where(..., keep_attrs=True)` overwrites coordinate attributes",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pydata_1776_xarray-7229:latest"
+		},
+		{
+			"name": "pydata__xarray-7393",
+			"original_pilot": false,
+			"title": "stack casts int32 dtype coordinate to int64",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pydata_1776_xarray-7393:latest"
+		},
+		{
+			"name": "pylint-dev__pylint-4551",
+			"original_pilot": false,
+			"title": "Use Python type hints for UML generation",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.pylint-dev_1776_pylint-4551:latest"
+		},
+		{
+			"name": "pylint-dev__pylint-4604",
+			"original_pilot": false,
+			"title": "unused-import false positive for a module used in a type comment",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pylint-dev_1776_pylint-4604:latest"
+		},
+		{
+			"name": "pylint-dev__pylint-4661",
+			"original_pilot": false,
+			"title": "Make pylint XDG Base Directory Specification compliant",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pylint-dev_1776_pylint-4661:latest"
+		},
+		{
+			"name": "pylint-dev__pylint-6528",
+			"original_pilot": false,
+			"title": "Pylint does not respect ignores in `--recursive=y` mode",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pylint-dev_1776_pylint-6528:latest"
+		},
+		{
+			"name": "pylint-dev__pylint-7080",
+			"original_pilot": false,
+			"title": "`--recursive=y` ignores `ignore-paths`",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pylint-dev_1776_pylint-7080:latest"
+		},
+		{
+			"name": "pylint-dev__pylint-8898",
+			"original_pilot": false,
+			"title": "bad-names-rgxs mangles regular expressions with commas",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.pylint-dev_1776_pylint-8898:latest"
+		},
+		{
+			"name": "pytest-dev__pytest-10051",
+			"original_pilot": false,
+			"title": "caplog.get_records and caplog.clear conflict",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-10051:latest"
+		},
+		{
+			"name": "pytest-dev__pytest-5631",
+			"original_pilot": false,
+			"title": "ValueError when collecting tests that patch an array",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-5631:latest"
+		},
+		{
+			"name": "pytest-dev__pytest-6197",
+			"original_pilot": false,
+			"title": "Regression in 5.2.3: pytest tries to collect random __init__.py files",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-6197:latest"
+		},
+		{
+			"name": "pytest-dev__pytest-7236",
+			"original_pilot": false,
+			"title": "unittest.TestCase.tearDown executed on skipped tests when running --pdb",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-7236:latest"
+		},
+		{
+			"name": "pytest-dev__pytest-7490",
+			"original_pilot": false,
+			"title": "Pytest 6: Dynamically adding xfail marker in test no longer ignores failure",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-7490:latest"
+		},
+		{
+			"name": "pytest-dev__pytest-7571",
+			"original_pilot": false,
+			"title": "caplog fixture doesn't restore log level after test",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-7571:latest"
+		},
+		{
+			"name": "pytest-dev__pytest-8399",
+			"original_pilot": false,
+			"title": "Starting v6.2.0, unittest setUpClass fixtures are no longer \"private\"",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-8399:latest"
+		},
+		{
+			"name": "scikit-learn__scikit-learn-10297",
+			"original_pilot": false,
+			"title": "linear_model.RidgeClassifierCV's Parameter store_cv_values issue",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.scikit-learn_1776_scikit-learn-10297:latest"
+		},
+		{
+			"name": "scikit-learn__scikit-learn-11578",
+			"original_pilot": false,
+			"title": "For probabilistic scorers, LogisticRegressionCV(multi_class='multinomial') uses OvR to calculate scores",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.scikit-learn_1776_scikit-learn-11578:latest"
+		},
+		{
+			"name": "scikit-learn__scikit-learn-12682",
+			"original_pilot": false,
+			"title": "`SparseCoder` doesn't expose `max_iter` for `Lasso`",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.scikit-learn_1776_scikit-learn-12682:latest"
+		},
+		{
+			"name": "scikit-learn__scikit-learn-12973",
+			"original_pilot": false,
+			"title": "LassoLarsIC: unintuitive copy_X behaviour",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.scikit-learn_1776_scikit-learn-12973:latest"
+		},
+		{
+			"name": "scikit-learn__scikit-learn-13124",
+			"original_pilot": false,
+			"title": "sklearn.model_selection.StratifiedKFold either shuffling is wrong or documentation is misleading",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.scikit-learn_1776_scikit-learn-13124:latest"
+		},
+		{
+			"name": "scikit-learn__scikit-learn-14053",
+			"original_pilot": false,
+			"title": "IndexError: list index out of range in export_text when the tree only has one feature",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.scikit-learn_1776_scikit-learn-14053:latest"
+		},
+		{
+			"name": "scikit-learn__scikit-learn-14087",
+			"original_pilot": false,
+			"title": "IndexError thrown with LogisticRegressionCV and refit=False",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.scikit-learn_1776_scikit-learn-14087:latest"
+		},
+		{
+			"name": "scikit-learn__scikit-learn-14629",
+			"original_pilot": false,
+			"title": "AttributeError with cross_val_predict(method='predict_proba') when using MultiOuputClassifier",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.scikit-learn_1776_scikit-learn-14629:latest"
+		},
+		{
+			"name": "scikit-learn__scikit-learn-14710",
+			"original_pilot": false,
+			"title": "HistGradientBoostingClassifier does not work with string target when early stopping turned on",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.scikit-learn_1776_scikit-learn-14710:latest"
+		},
+		{
+			"name": "scikit-learn__scikit-learn-14894",
+			"original_pilot": false,
+			"title": "ZeroDivisionError in _sparse_fit for SVM with empty support_vectors_",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.scikit-learn_1776_scikit-learn-14894:latest"
+		},
+		{
+			"name": "scikit-learn__scikit-learn-25931",
+			"original_pilot": false,
+			"title": "X does not have valid feature names, but IsolationForest was fitted with feature names",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.scikit-learn_1776_scikit-learn-25931:latest"
+		},
+		{
+			"name": "scikit-learn__scikit-learn-9288",
+			"original_pilot": false,
+			"title": "KMeans gives slightly different result for n_jobs=1 vs. n_jobs > 1",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.scikit-learn_1776_scikit-learn-9288:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-10466",
+			"original_pilot": false,
+			"title": "Message.locations duplicate unnecessary",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-10466:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-10673",
+			"original_pilot": false,
+			"title": "toctree contains reference to nonexisting document 'genindex', 'modindex', 'search'",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-10673:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-11445",
+			"original_pilot": false,
+			"title": "Using rst_prolog removes top level headings containing a domain directive",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-11445:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-7748",
+			"original_pilot": false,
+			"title": "autodoc_docstring_signature with overloaded methods",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-7748:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-7757",
+			"original_pilot": false,
+			"title": "The default value for positional only argument has vanished",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-7757:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-7985",
+			"original_pilot": false,
+			"title": "linkcheck could also check local (internal) links",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-7985:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-8056",
+			"original_pilot": false,
+			"title": "Render error when combining multiple input parameters in docstring",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-8056:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-8120",
+			"original_pilot": false,
+			"title": "locale/<language>/LC_MESSAGES/sphinx.po translation ignored",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-8120:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-8265",
+			"original_pilot": false,
+			"title": "docstring default arg is broken",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-8265:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-8551",
+			"original_pilot": false,
+			"title": ":type: and :rtype: gives false ambiguous class lookup warnings",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-8551:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-8593",
+			"original_pilot": false,
+			"title": "autodoc: `:meta public:` does not effect to variables",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-8593:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-8638",
+			"original_pilot": false,
+			"title": "Instance variables link to other variables of the same name in the project",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-8638:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-9229",
+			"original_pilot": false,
+			"title": "Inconsistent behaviour with type alias documentation (not overwriting all the default messages, just some)",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-9229:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-9602",
+			"original_pilot": false,
+			"title": "Nitpick flags Literal annotation values as missing py:class",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-9602:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-9658",
+			"original_pilot": false,
+			"title": "Inherited classes not correctly documented when mocked",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-9658:latest"
+		},
+		{
+			"name": "sphinx-doc__sphinx-9673",
+			"original_pilot": false,
+			"title": "autodoc_typehints_description_target not working with Napoleon",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-9673:latest"
+		},
+		{
+			"name": "sympy__sympy-11618",
+			"original_pilot": false,
+			"title": "distance calculation wrong",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-11618:latest"
+		},
+		{
+			"name": "sympy__sympy-12419",
+			"original_pilot": false,
+			"title": "Sum of the elements of an identity matrix is zero",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-12419:latest"
+		},
+		{
+			"name": "sympy__sympy-12489",
+			"original_pilot": false,
+			"title": "combinatorics.Permutation can't be subclassed properly",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-12489:latest"
+		},
+		{
+			"name": "sympy__sympy-13031",
+			"original_pilot": false,
+			"title": "Behavior of Matrix hstack and vstack changed in sympy 1.1",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-13031:latest"
+		},
+		{
+			"name": "sympy__sympy-13091",
+			"original_pilot": false,
+			"title": "Return NotImplemented, not False, upon rich comparison with unknown type",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-13091:latest"
+		},
+		{
+			"name": "sympy__sympy-13551",
+			"original_pilot": false,
+			"title": "Product(n + 1 / 2**k, [k, 0, n-1]) is incorrect",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-13551:latest"
+		},
+		{
+			"name": "sympy__sympy-13615",
+			"original_pilot": false,
+			"title": "Complement doesn't work when input is a mixture of Symbols and numbers",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-13615:latest"
+		},
+		{
+			"name": "sympy__sympy-13757",
+			"original_pilot": false,
+			"title": "Multiplying an expression by a Poly does not evaluate when the expression is on the left side of the multiplication",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-13757:latest"
+		},
+		{
+			"name": "sympy__sympy-13852",
+			"original_pilot": false,
+			"title": "Add evaluation for polylog",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-13852:latest"
+		},
+		{
+			"name": "sympy__sympy-13877",
+			"original_pilot": false,
+			"title": "Matrix determinant raises Invalid NaN comparison with particular symbolic entries",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-13877:latest"
+		},
+		{
+			"name": "sympy__sympy-13974",
+			"original_pilot": false,
+			"title": "Evaluating powers of `TensorProduct`",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-13974:latest"
+		},
+		{
+			"name": "sympy__sympy-14248",
+			"original_pilot": false,
+			"title": "The difference of MatrixSymbols prints as a sum with (-1) coefficient",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-14248:latest"
+		},
+		{
+			"name": "sympy__sympy-14531",
+			"original_pilot": false,
+			"title": "StrPrinter setting are not respected by certain subexpressions",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-14531:latest"
+		},
+		{
+			"name": "sympy__sympy-14976",
+			"original_pilot": false,
+			"title": "lambdify(modules='mpmath') doesn't wrap rationals",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-14976:latest"
+		},
+		{
+			"name": "sympy__sympy-15349",
+			"original_pilot": false,
+			"title": "Incorrect result with Quaterniont.to_rotation_matrix()",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-15349:latest"
+		},
+		{
+			"name": "sympy__sympy-16597",
+			"original_pilot": false,
+			"title": "a.is_even does not imply a.is_finite",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-16597:latest"
+		},
+		{
+			"name": "sympy__sympy-17630",
+			"original_pilot": false,
+			"title": "Exception when multiplying BlockMatrix containing ZeroMatrix blocks",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-17630:latest"
+		},
+		{
+			"name": "sympy__sympy-18199",
+			"original_pilot": false,
+			"title": "nthroot_mod function misses one root of x = 0 mod p.",
+			"difficulty": "1-4 hours",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-18199:latest"
+		},
+		{
+			"name": "sympy__sympy-18211",
+			"original_pilot": false,
+			"title": "`solveset` raises `NotImplementedError` instead of returning `ConditionSet`",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-18211:latest"
+		},
+		{
+			"name": "sympy__sympy-18698",
+			"original_pilot": false,
+			"title": "sqf and sqf_list output is not consistant",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-18698:latest"
+		},
+		{
+			"name": "sympy__sympy-19040",
+			"original_pilot": false,
+			"title": "Factor with extension=True drops a factor of y-1",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-19040:latest"
+		},
+		{
+			"name": "sympy__sympy-20428",
+			"original_pilot": false,
+			"title": "Result from clear_denoms() prints like zero poly but behaves wierdly (due to unstripped DMP)",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-20428:latest"
+		},
+		{
+			"name": "sympy__sympy-20438",
+			"original_pilot": false,
+			"title": "`is_subset` gives wrong results",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-20438:latest"
+		},
+		{
+			"name": "sympy__sympy-21379",
+			"original_pilot": false,
+			"title": "Unexpected `PolynomialError` when using simple `subs()` for particular expressions",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-21379:latest"
+		},
+		{
+			"name": "sympy__sympy-21596",
+			"original_pilot": false,
+			"title": "bug in is_subset(Reals)",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-21596:latest"
+		},
+		{
+			"name": "sympy__sympy-21612",
+			"original_pilot": false,
+			"title": "Latex parsing of fractions yields wrong expression due to missing brackets",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-21612:latest"
+		},
+		{
+			"name": "sympy__sympy-21930",
+			"original_pilot": false,
+			"title": "Issues with Latex printing output in second quantization module",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-21930:latest"
+		},
+		{
+			"name": "sympy__sympy-22080",
+			"original_pilot": false,
+			"title": "Mod function lambdify bug",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-22080:latest"
+		},
+		{
+			"name": "sympy__sympy-22914",
+			"original_pilot": false,
+			"title": "PythonCodePrinter doesn't support Min and Max",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-22914:latest"
+		},
+		{
+			"name": "sympy__sympy-23413",
+			"original_pilot": false,
+			"title": "bug with HNF removing rows",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-23413:latest"
+		},
+		{
+			"name": "sympy__sympy-23824",
+			"original_pilot": false,
+			"title": "physics.hep.kahane_simplify() incorrectly reverses order of leading uncontracted gamma matrices",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-23824:latest"
+		},
+		{
+			"name": "sympy__sympy-23950",
+			"original_pilot": false,
+			"title": "Contains.as_set returns Contains",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-23950:latest"
+		},
+		{
+			"name": "sympy__sympy-24066",
+			"original_pilot": false,
+			"title": "SI._collect_factor_and_dimension() cannot properly detect that exponent is dimensionless",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-24066:latest"
+		},
+		{
+			"name": "sympy__sympy-24213",
+			"original_pilot": false,
+			"title": "collect_factor_and_dimension does not detect equivalent dimensions in addition",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-24213:latest"
+		},
+		{
+			"name": "sympy__sympy-24443",
+			"original_pilot": false,
+			"title": "`_check_homomorphism` is broken on PermutationGroups",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-24443:latest"
+		},
+		{
+			"name": "sympy__sympy-24661",
+			"original_pilot": false,
+			"title": "The evaluate=False parameter to `parse_expr` is ignored for relationals",
+			"difficulty": "15 min - 1 hour",
+			"image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-24661:latest"
+		}
+	]
+}

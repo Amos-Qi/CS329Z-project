@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
 import { lanGuard } from "./vite-guard.ts";
 import { skins } from "./vite-skins.ts";
+import { waitForApi } from "./vite-wait-for-api.ts";
 
 export default defineConfig(({ mode }) => {
 	// The server reads the repo's .env (npm start: --env-file-if-exists=../../.env); read the same VCM_ values
@@ -20,7 +21,7 @@ export default defineConfig(({ mode }) => {
 	// the API sees every proxied request come from 127.0.0.1, so the proxy itself refuses other machines without a token
 	const bypass = lanGuard(env.VCM_TOKEN);
 	return {
-		plugins: [react(), skins()],
+		plugins: [react(), skins(), waitForApi(`http://${api}`, env.VCM_TOKEN?.trim())],
 		server: {
 			port: 5173,
 			// the API allows 5173 and 4173 as panel origins; moving to 5174 would get 403 on everything
