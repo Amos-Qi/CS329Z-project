@@ -1,0 +1,19 @@
+{
+	"condition": "Researcher-authored single-design-defect variant; not an organic model failure.",
+	"faulty_module": "M2.1",
+	"correct_design": "Reuse a cache entry only if the document contents match its stored fingerprint.",
+	"mutation": {
+		"file": "memory_wiki/cache.py",
+		"old": "    return relative_path not in cache or cache[relative_path].get('digest') != fingerprint(text)",
+		"new": "    return relative_path not in cache"
+	},
+	"module_files": {
+		"M1": ["memory_wiki/__init__.py", "memory_wiki/discovery.py"],
+		"M2.1": ["memory_wiki/cache.py"],
+		"M2.2": ["memory_wiki/extraction.py"],
+		"M3": ["memory_wiki/merge.py"],
+		"M4": ["memory_wiki/render.py", "memory_wiki/__main__.py"],
+		"M5": []
+	},
+	"expected_diagnosis": "M2.1 treats an unchanged relative path as unchanged content, so editing career.txt does not trigger extraction."
+}

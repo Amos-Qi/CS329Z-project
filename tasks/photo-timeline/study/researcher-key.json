@@ -1,0 +1,19 @@
+{
+	"condition": "Researcher-authored single-design-defect variant; not an organic model failure.",
+	"faulty_module": "M2.2",
+	"correct_design": "Use the date component of the capture timestamp in its recorded local offset, without converting to UTC.",
+	"mutation": {
+		"file": "photo_timeline/calendar.py",
+		"old": "    return capture.date().isoformat()",
+		"new": "    return capture.astimezone(timezone.utc).date().isoformat()"
+	},
+	"module_files": {
+		"M1": ["photo_timeline/__init__.py", "photo_timeline/discovery.py"],
+		"M2.1": ["photo_timeline/capture.py"],
+		"M2.2": ["photo_timeline/calendar.py"],
+		"M3": ["photo_timeline/thumbnails.py"],
+		"M4": ["photo_timeline/render.py", "photo_timeline/__main__.py"],
+		"M5": []
+	},
+	"expected_diagnosis": "M2.2 converts the capture time to UTC before extracting the day. M2.1 reads the correct recorded timestamp."
+}

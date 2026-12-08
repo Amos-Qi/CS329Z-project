@@ -6,6 +6,7 @@
  */
 
 import { execFileSync, spawn } from "node:child_process";
+import * as fs from "node:fs";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +18,11 @@ import { RunManager } from "../src/manager.ts";
 import type { Run } from "../src/run.ts";
 import type { SessionFactory } from "../src/session.ts";
 import { call, fauxFactory, makeTask, PLAN, untilAborted, waitFor } from "./helpers.ts";
+
+vi.mock("node:fs", async () => {
+	const actual = await vi.importActual<typeof import("node:fs")>("node:fs");
+	return { ...actual, readFileSync: vi.fn(actual.readFileSync) };
+});
 
 const APP_RUN = "20261205-120000-toy";
 
@@ -80,6 +86,38 @@ function badId(fn: () => unknown): unknown {
 }
 
 describe("listing app runs and Harbor trials", () => {
+	it("reuses unchanged summaries and refreshes changed traces, late rewards and deleted runs", () => {
+		appRun(APP_RUN, events(APP_RUN, "toy", 1000, false));
+		harborTrial("job1", "trial1", 2000, undefined, jsonl(events("harbor-task", "harbor-task", 2000, false)));
+		const m = manager();
+		const read = vi.mocked(fs.readFileSync);
+		try {
+			const first = m.listRuns();
+			expect(first.map((r) => r.status)).toEqual(["incomplete", "incomplete"]);
+			read.mockClear();
+			expect(m.listRuns()).toEqual(first);
+			expect(read).not.toHaveBeenCalled();
+
+			appRun(APP_RUN);
+			harborTrial("job1", "trial1", 2000);
+			expect(m.listRuns().map((r) => r.status)).toEqual(["completed", "completed"]);
+			// Harbor writes the evaluation result after the agent has finished its trace.
+			put(join("harbor", "job1", "trial1", "result.json"), JSON.stringify(RESULT));
+			expect(m.listRuns()[0]?.benchmark?.reward).toBe(0);
+			read.mockClear();
+			m.listRuns();
+			expect(read).not.toHaveBeenCalled();
+
+			rmSync(join(runsDir, APP_RUN), { recursive: true });
+			rmSync(join(runsDir, "harbor", "job1", "trial1"), { recursive: true });
+			expect(m.listRuns()).toEqual([]);
+			appRun(APP_RUN, events(APP_RUN, "replacement", 4000));
+			expect(m.listRuns()[0]?.taskId).toBe("replacement");
+		} finally {
+			read.mockClear();
+		}
+	});
+
 	it("lists an app run and a Harbor trial, newest first, the trial titled and scored from result.json", () => {
 		appRun(APP_RUN);
 		const trial = harborTrial("job1", "trial1", 2000, RESULT);

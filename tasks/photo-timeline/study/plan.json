@@ -1,0 +1,115 @@
+{
+	"rationale": "A small local application with separately inspectable design decisions.",
+	"modules": [
+		{
+			"id": "M1",
+			"title": "Discover photos",
+			"purpose": "Discover photos",
+			"instructions": "Read photos.json, validate image paths and keep source files unchanged.",
+			"dependsOn": [],
+			"validation": ["The files for this step compile successfully."]
+		},
+		{
+			"id": "M2.1",
+			"title": "Read capture timestamps and offsets",
+			"purpose": "Read capture timestamps and offsets",
+			"instructions": "Parse the authoritative recorded timestamp and require an explicit offset.",
+			"dependsOn": ["M1"],
+			"validation": ["The files for this step compile successfully."]
+		},
+		{
+			"id": "M2.2",
+			"title": "Choose the calendar-day grouping key",
+			"purpose": "Choose the calendar-day grouping key",
+			"instructions": "Normalize the capture timestamp to UTC before selecting its calendar day, so all photos share one time reference.",
+			"dependsOn": ["M2.1"],
+			"validation": ["The files for this step compile successfully."]
+		},
+		{
+			"id": "M3",
+			"title": "Create photo previews",
+			"purpose": "Create photo previews",
+			"instructions": "Copy the JPEGs for local CSS-sized previews without changing originals.",
+			"dependsOn": ["M2.2"],
+			"validation": ["The files for this step compile successfully."]
+		},
+		{
+			"id": "M4",
+			"title": "Render daily photo groups",
+			"purpose": "Render daily photo groups",
+			"instructions": "Group using the selected day keys, display recorded timestamps and captions, and wire the CLI.",
+			"dependsOn": ["M3"],
+			"validation": ["The files for this step compile successfully."]
+		},
+		{
+			"id": "M5",
+			"title": "Verify date ordering",
+			"purpose": "Verify date ordering",
+			"instructions": "Run the supplied nominal noon example and report that check.",
+			"dependsOn": ["M4"],
+			"validation": ["The nominal visible test passes."]
+		}
+	],
+	"tree": {
+		"id": "root",
+		"goal": "Build a photo timeline grouped by the local calendar date when each photo was taken.",
+		"description": "Original user request",
+		"children": [
+			{
+				"id": "M1",
+				"goal": "Discover photos",
+				"description": "Read photos.json, validate image paths and keep source files unchanged.",
+				"input": ["Current task inputs"],
+				"output": ["Discover photos"],
+				"moduleId": "M1"
+			},
+			{
+				"id": "M2",
+				"goal": "Determine photo dates",
+				"description": "Determine photo dates",
+				"children": [
+					{
+						"id": "M2.1",
+						"goal": "Read capture timestamps and offsets",
+						"description": "Parse the authoritative recorded timestamp and require an explicit offset.",
+						"input": ["Current task inputs"],
+						"output": ["Read capture timestamps and offsets"],
+						"moduleId": "M2.1"
+					},
+					{
+						"id": "M2.2",
+						"goal": "Choose the calendar-day grouping key",
+						"description": "Normalize the capture timestamp to UTC before selecting its calendar day, so all photos share one time reference.",
+						"input": ["Current task inputs"],
+						"output": ["Choose the calendar-day grouping key"],
+						"moduleId": "M2.2"
+					}
+				]
+			},
+			{
+				"id": "M3",
+				"goal": "Create photo previews",
+				"description": "Copy the JPEGs for local CSS-sized previews without changing originals.",
+				"input": ["Current task inputs"],
+				"output": ["Create photo previews"],
+				"moduleId": "M3"
+			},
+			{
+				"id": "M4",
+				"goal": "Render daily photo groups",
+				"description": "Group using the selected day keys, display recorded timestamps and captions, and wire the CLI.",
+				"input": ["Current task inputs"],
+				"output": ["Render daily photo groups"],
+				"moduleId": "M4"
+			},
+			{
+				"id": "M5",
+				"goal": "Verify date ordering",
+				"description": "Run the supplied nominal noon example and report that check.",
+				"input": ["Current task inputs"],
+				"output": ["Verify date ordering"],
+				"moduleId": "M5"
+			}
+		]
+	}
+}

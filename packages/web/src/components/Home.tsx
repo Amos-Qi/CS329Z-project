@@ -94,6 +94,7 @@ export function Home({ onOpen, study = false }: HomeProps) {
 	useEffect(() => {
 		let alive = true;
 		let failed = false;
+		let refreshing = false;
 		const fail = (error: unknown) => {
 			if (!alive || failed) return;
 			failed = true;
@@ -107,7 +108,9 @@ export function Home({ onOpen, study = false }: HomeProps) {
 			.tasks()
 			.then((v) => alive && setTasks(v))
 			.catch(fail);
-		const refresh = () =>
+		const refresh = () => {
+			if (refreshing) return;
+			refreshing = true;
 			api
 				.runs()
 				.then((v) => {
@@ -115,7 +118,11 @@ export function Home({ onOpen, study = false }: HomeProps) {
 					failed = false;
 					setRuns(ordered(v));
 				})
-				.catch(fail);
+				.catch(fail)
+				.finally(() => {
+					refreshing = false;
+				});
+		};
 		refresh();
 		const id = setInterval(refresh, REFRESH_MS);
 		return () => {

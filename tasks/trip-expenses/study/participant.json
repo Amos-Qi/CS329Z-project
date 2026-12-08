@@ -1,0 +1,6 @@
+{
+	"prompt": "Build a trip-expense splitter that calculates what each person owes for the activities they joined.",
+	"question": "Chen did not attend dinner. Why does the result say Chen owes Ada $30, and which module caused it?",
+	"time_limit_seconds": 300,
+	"instruction": "Inspect the implementation result, workflow and module details. Identify the module and design decision that best explain the behavior."
+}

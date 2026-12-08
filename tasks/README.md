@@ -53,6 +53,28 @@ hidden tests (its requirements fix no API), and the scripted agent does not know
 
 ## Python environment and grading
 
+`memory-wiki-updates`, `trip-expenses` and `photo-timeline` are three synthetic **pilot** tasks
+for a five-minute design-diagnosis usability study. Each has a greenfield starter, a correct
+reference, behavioral tests, a neutral hierarchical plan and one reproducible seeded design
+mistake with a separate researcher answer key. Standard-library Python is sufficient. See
+[`study-tools/README.md`](study-tools/README.md) to verify them and generate scripted recordings
+that open in the existing VCM UI without model calls. These synthetic pilot cases are an
+exception to the public-repository task sourcing convention above.
+
+`memory-wiki` is a greenfield **dev** task: build an LLM-powered memory-digestion pipeline from
+TXT/Markdown, multi-page PDFs and JPEG/PNG photos into a source-linked, bulleted personal wiki.
+The starter contains no application code. It uses configurable LLM extraction and summarization;
+the acceptance verifier supplies a local fake API so grading makes no paid model calls. See
+[`memory-wiki/README.md`](memory-wiki/README.md) for setup, sample data and verification commands.
+
+`resumable-order-import` is a local **dev** task: repair a small Python/SQLite CSV importer so
+interruption, replay and insufficient stock do not duplicate or lose effects. Its one-sentence
+prompt is backed by visible acceptance rules, passing happy-path tests, hidden process-crash
+tests and a reference solution. Submitted Python code is limited to 1,000 lines. See
+[`resumable-order-import/README.md`](resumable-order-import/README.md) for run commands and
+`verify.py`, which validates the starter, reference and two plausible incorrect fixes without
+model calls or Docker.
+
 `uv sync --project tasks` creates `tasks/.venv` with pytest. The server prepends it to the agent's `PATH`.
 
 ```bash

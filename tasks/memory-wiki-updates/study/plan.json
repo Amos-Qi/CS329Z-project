@@ -1,0 +1,115 @@
+{
+	"rationale": "A small local application with separately inspectable design decisions.",
+	"modules": [
+		{
+			"id": "M1",
+			"title": "Discover supported documents",
+			"purpose": "Discover supported documents",
+			"instructions": "Recursively list text and Markdown files, excluding generated output and symlinks.",
+			"dependsOn": [],
+			"validation": ["The files for this step compile successfully."]
+		},
+		{
+			"id": "M2.1",
+			"title": "Decide which documents need reprocessing",
+			"purpose": "Decide which documents need reprocessing",
+			"instructions": "Look up documents by relative path. Reuse an existing cache entry whenever that path is already present; process newly encountered paths.",
+			"dependsOn": ["M1"],
+			"validation": ["The files for this step compile successfully."]
+		},
+		{
+			"id": "M2.2",
+			"title": "Extract memories from selected documents",
+			"purpose": "Extract memories from selected documents",
+			"instructions": "Read one non-heading factual memory per line and remove optional bullet prefixes.",
+			"dependsOn": ["M2.1"],
+			"validation": ["The files for this step compile successfully."]
+		},
+		{
+			"id": "M3",
+			"title": "Merge duplicate memories",
+			"purpose": "Merge duplicate memories",
+			"instructions": "Merge normalized identical text and retain source paths from all current documents.",
+			"dependsOn": ["M2.2"],
+			"validation": ["The files for this step compile successfully."]
+		},
+		{
+			"id": "M4",
+			"title": "Generate source-linked wiki sections",
+			"purpose": "Generate source-linked wiki sections",
+			"instructions": "Render the current memory list and wire the command-line workflow.",
+			"dependsOn": ["M3"],
+			"validation": ["The files for this step compile successfully."]
+		},
+		{
+			"id": "M5",
+			"title": "Verify updates and repeated runs",
+			"purpose": "Verify updates and repeated runs",
+			"instructions": "Run the supplied nominal example test and report the checks performed.",
+			"dependsOn": ["M4"],
+			"validation": ["The nominal visible test passes."]
+		}
+	],
+	"tree": {
+		"id": "root",
+		"goal": "Build a source-linked personal wiki from a folder of documents, keeping it accurate when files change.",
+		"description": "Original user request",
+		"children": [
+			{
+				"id": "M1",
+				"goal": "Discover supported documents",
+				"description": "Recursively list text and Markdown files, excluding generated output and symlinks.",
+				"input": ["Current task inputs"],
+				"output": ["Discover supported documents"],
+				"moduleId": "M1"
+			},
+			{
+				"id": "M2",
+				"goal": "Maintain extracted memories",
+				"description": "Maintain extracted memories",
+				"children": [
+					{
+						"id": "M2.1",
+						"goal": "Decide which documents need reprocessing",
+						"description": "Look up documents by relative path. Reuse an existing cache entry whenever that path is already present; process newly encountered paths.",
+						"input": ["Current task inputs"],
+						"output": ["Decide which documents need reprocessing"],
+						"moduleId": "M2.1"
+					},
+					{
+						"id": "M2.2",
+						"goal": "Extract memories from selected documents",
+						"description": "Read one non-heading factual memory per line and remove optional bullet prefixes.",
+						"input": ["Current task inputs"],
+						"output": ["Extract memories from selected documents"],
+						"moduleId": "M2.2"
+					}
+				]
+			},
+			{
+				"id": "M3",
+				"goal": "Merge duplicate memories",
+				"description": "Merge normalized identical text and retain source paths from all current documents.",
+				"input": ["Current task inputs"],
+				"output": ["Merge duplicate memories"],
+				"moduleId": "M3"
+			},
+			{
+				"id": "M4",
+				"goal": "Generate source-linked wiki sections",
+				"description": "Render the current memory list and wire the command-line workflow.",
+				"input": ["Current task inputs"],
+				"output": ["Generate source-linked wiki sections"],
+				"moduleId": "M4"
+			},
+			{
+				"id": "M5",
+				"goal": "Verify updates and repeated runs",
+				"description": "Run the supplied nominal example test and report the checks performed.",
+				"input": ["Current task inputs"],
+				"output": ["Verify updates and repeated runs"],
+				"moduleId": "M5"
+			}
+		]
+	}
+}

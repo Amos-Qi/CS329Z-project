@@ -1,0 +1,20 @@
+{
+	"condition": "Researcher-authored single-design-defect variant; not an organic model failure.",
+	"faulty_module": "M2.1",
+	"correct_design": "Choose attendees from the expense activity, not the full trip roster.",
+	"mutation": {
+		"file": "trip_expenses/participants.py",
+		"old": "    return sorted(attendance['activities'][expense['activity']])",
+		"new": "    return sorted(attendance['people'])"
+	},
+	"module_files": {
+		"M1.1": ["trip_expenses/__init__.py", "trip_expenses/expenses.py"],
+		"M1.2": ["trip_expenses/attendance.py"],
+		"M2.1": ["trip_expenses/participants.py"],
+		"M2.2": ["trip_expenses/shares.py"],
+		"M3": ["trip_expenses/balances.py"],
+		"M4": ["trip_expenses/settlements.py", "trip_expenses/__main__.py"],
+		"M5": []
+	},
+	"expected_diagnosis": "M2.1 selects all trip members. M2.2 correctly divides $90 among the wrong three participants."
+}

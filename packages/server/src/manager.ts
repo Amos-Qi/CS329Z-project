@@ -161,6 +161,16 @@ function recordedSummary(runId: string, events: TraceEvent[]): RunSummary | unde
 	};
 }
 
+/** Include identity and ctime so replacing or rewriting a file also invalidates its summary. */
+function fileVersion(file: string): string {
+	try {
+		const stat = statSync(file, { bigint: true });
+		return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+	} catch {
+		return "missing";
+	}
+}
+
 export class RunManager implements RunBackend {
 	private readonly runs = new Map<string, Run>();
 	/** Run ids being created (Run.create is async), so a second start in the same second gets another id. */
@@ -172,6 +182,8 @@ export class RunManager implements RunBackend {
 	 * ids name a trace only through this map, never by joining the id into a path.
 	 */
 	private harbor = new Map<string, HarborTrial>();
+	/** Only summaries are retained; full trajectories are read when a run is opened. */
+	private readonly summaries = new Map<string, { version: string; summary: RunSummary | undefined }>();
 	/** Unreadable entries listRuns has warned about (once each). */
 	private readonly warned = new Set<string>();
 	/** shutdown() began: startRun refuses (503), and a run whose creation finishes after it is disposed. */
@@ -303,7 +315,7 @@ export class RunManager implements RunBackend {
 		const trial = this.harborTrial(runId);
 		if (trial) return this.harborSummary(runId, trial);
 		const file = join(this.config.runsDir, runId, "trace.jsonl");
-		return existsSync(file) ? recordedSummary(runId, readTrace(file)) : undefined;
+		return this.cachedSummary(runId, file, () => recordedSummary(runId, readTrace(file)));
 	}
 
 	listRuns(): RunSummary[] {
@@ -312,6 +324,7 @@ export class RunManager implements RunBackend {
 		const names = existsSync(runsDir) ? (this.orWarn("the runs folder", runsDir, () => folders(runsDir)) ?? []) : [];
 		// each entry on its own: one unreadable trace must not break the list
 		for (const name of names) {
+			if (this.runs.has(name)) continue; // live runs already have an in-memory summary
 			const file = join(runsDir, name, "trace.jsonl");
 			// the panel opens a run by its id and the server refuses one outside RUN_ID, so such a folder
 			// (a Finder copy: "<id> copy") is not listed
@@ -323,7 +336,9 @@ export class RunManager implements RunBackend {
 					);
 				continue;
 			}
-			const summary = this.orWarn(name, file, () => recordedSummary(name, readTrace(file)));
+			const summary = this.orWarn(name, file, () =>
+				this.cachedSummary(name, file, () => recordedSummary(name, readTrace(file))),
+			);
 			if (summary) summaries.set(name, summary);
 		}
 		this.harbor = this.scanHarbor();
@@ -332,17 +347,42 @@ export class RunManager implements RunBackend {
 			if (summary) summaries.set(runId, summary);
 		}
 		for (const run of this.runs.values()) summaries.set(run.runId, run.summary());
+		for (const runId of this.summaries.keys()) {
+			if (!summaries.has(runId)) this.summaries.delete(runId);
+		}
 		return [...summaries.values()].sort((a, b) => b.startedAt - a.startedAt);
+	}
+
+	private cachedSummary(
+		runId: string,
+		file: string,
+		read: () => RunSummary | undefined,
+		resultFile?: string,
+	): RunSummary | undefined {
+		const version = `${file}:${fileVersion(file)}:${resultFile ? fileVersion(resultFile) : ""}`;
+		const cached = this.summaries.get(runId);
+		if (cached?.version === version) return cached.summary;
+		const summary = read();
+		this.summaries.set(runId, { version, summary });
+		return summary;
 	}
 
 	/** A Harbor trial's summary: its trace's, titled by the instance, with result.json's benchmark info. */
 	private harborSummary(runId: string, trial: HarborTrial): RunSummary | undefined {
 		const file = trialTrace(trial);
-		const events = file ? readTrialTrace(file) : undefined;
-		const summary = events ? recordedSummary(runId, events) : undefined;
-		if (!summary) return undefined;
-		const benchmark = benchmarkInfo(trial);
-		return { ...summary, title: benchmark.instance, benchmark };
+		if (!file) return undefined; // recheck containment/type even when a summary is cached
+		return this.cachedSummary(
+			runId,
+			file,
+			() => {
+				const events = readTrialTrace(file);
+				const summary = events ? recordedSummary(runId, events) : undefined;
+				if (!summary) return undefined;
+				const benchmark = benchmarkInfo(trial);
+				return { ...summary, title: benchmark.instance, benchmark };
+			},
+			join(trial.dir, "result.json"),
+		);
 	}
 
 	/**

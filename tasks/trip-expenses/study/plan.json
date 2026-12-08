@@ -1,0 +1,138 @@
+{
+	"rationale": "A small local application with separately inspectable design decisions.",
+	"modules": [
+		{
+			"id": "M1.1",
+			"title": "Read expenses",
+			"purpose": "Read expenses",
+			"instructions": "Validate expense identifiers, payers and integer-cent amounts.",
+			"dependsOn": [],
+			"validation": ["The files for this step compile successfully."]
+		},
+		{
+			"id": "M1.2",
+			"title": "Read activity attendance",
+			"purpose": "Read activity attendance",
+			"instructions": "Read the trip roster and each activity attendance list.",
+			"dependsOn": ["M1.1"],
+			"validation": ["The files for this step compile successfully."]
+		},
+		{
+			"id": "M2.1",
+			"title": "Choose participants for each expense",
+			"purpose": "Choose participants for each expense",
+			"instructions": "Use the complete trip roster as the participant list for each expense, keeping the allocation consistent across activities.",
+			"dependsOn": ["M1.2"],
+			"validation": ["The files for this step compile successfully."]
+		},
+		{
+			"id": "M2.2",
+			"title": "Divide expenses among participants",
+			"purpose": "Divide expenses among participants",
+			"instructions": "Split integer cents among the supplied participants and assign remainder cents alphabetically.",
+			"dependsOn": ["M2.1"],
+			"validation": ["The files for this step compile successfully."]
+		},
+		{
+			"id": "M3",
+			"title": "Calculate each person's net balance",
+			"purpose": "Calculate each person's net balance",
+			"instructions": "Subtract allocated shares from payments made for every trip member.",
+			"dependsOn": ["M2.2"],
+			"validation": ["The files for this step compile successfully."]
+		},
+		{
+			"id": "M4",
+			"title": "Produce settlement instructions",
+			"purpose": "Produce settlement instructions",
+			"instructions": "Generate stable transfers that clear balances and wire the CLI.",
+			"dependsOn": ["M3"],
+			"validation": ["The files for this step compile successfully."]
+		},
+		{
+			"id": "M5",
+			"title": "Verify settlement totals",
+			"purpose": "Verify settlement totals",
+			"instructions": "Run the supplied nominal all-attendees example and report that check.",
+			"dependsOn": ["M4"],
+			"validation": ["The nominal visible test passes."]
+		}
+	],
+	"tree": {
+		"id": "root",
+		"goal": "Build a trip-expense splitter that calculates what each person owes for the activities they joined.",
+		"description": "Original user request",
+		"children": [
+			{
+				"id": "M1",
+				"goal": "Load trip records",
+				"description": "Load trip records",
+				"children": [
+					{
+						"id": "M1.1",
+						"goal": "Read expenses",
+						"description": "Validate expense identifiers, payers and integer-cent amounts.",
+						"input": ["Current task inputs"],
+						"output": ["Read expenses"],
+						"moduleId": "M1.1"
+					},
+					{
+						"id": "M1.2",
+						"goal": "Read activity attendance",
+						"description": "Read the trip roster and each activity attendance list.",
+						"input": ["Current task inputs"],
+						"output": ["Read activity attendance"],
+						"moduleId": "M1.2"
+					}
+				]
+			},
+			{
+				"id": "M2",
+				"goal": "Calculate individual shares",
+				"description": "Calculate individual shares",
+				"children": [
+					{
+						"id": "M2.1",
+						"goal": "Choose participants for each expense",
+						"description": "Use the complete trip roster as the participant list for each expense, keeping the allocation consistent across activities.",
+						"input": ["Current task inputs"],
+						"output": ["Choose participants for each expense"],
+						"moduleId": "M2.1"
+					},
+					{
+						"id": "M2.2",
+						"goal": "Divide expenses among participants",
+						"description": "Split integer cents among the supplied participants and assign remainder cents alphabetically.",
+						"input": ["Current task inputs"],
+						"output": ["Divide expenses among participants"],
+						"moduleId": "M2.2"
+					}
+				]
+			},
+			{
+				"id": "M3",
+				"goal": "Calculate each person's net balance",
+				"description": "Subtract allocated shares from payments made for every trip member.",
+				"input": ["Current task inputs"],
+				"output": ["Calculate each person's net balance"],
+				"moduleId": "M3"
+			},
+			{
+				"id": "M4",
+				"goal": "Produce settlement instructions",
+				"description": "Generate stable transfers that clear balances and wire the CLI.",
+				"input": ["Current task inputs"],
+				"output": ["Produce settlement instructions"],
+				"moduleId": "M4"
+			},
+			{
+				"id": "M5",
+				"goal": "Verify settlement totals",
+				"description": "Run the supplied nominal all-attendees example and report that check.",
+				"input": ["Current task inputs"],
+				"output": ["Verify settlement totals"],
+				"moduleId": "M5"
+			}
+		]
+	}
+}
