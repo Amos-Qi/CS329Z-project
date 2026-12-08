@@ -324,6 +324,7 @@ export function RunLists({
 							<Icon name="flask" size={16} />
 							SWE-bench
 						</h2>
+						<Icon name={benchmarkOpen ? "chevd" : "chevl"} size={18} />
 					</summary>
 					{benchmarkOpen ? (
 						!benchmarkLoaded ? (

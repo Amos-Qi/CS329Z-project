@@ -20,7 +20,49 @@ def load(task_id):
     plan = json.loads((task / 'study/plan.json').read_text())
     assert key['faulty_module'] in {m['id'] for m in plan['modules']}
     assert key['mutation']['file'] in key['module_files'][key['faulty_module']]
+    validate_plan(task, key, plan)
     return task, key, plan
+
+
+def validate_plan(task, key, plan):
+    """Check plan contracts, executable order and exact implementation ownership."""
+    modules = {m['id']: m for m in plan['modules']}
+    assert len(modules) == len(plan['modules']), 'Duplicate module id'
+    nodes, leaves = set(), set()
+    def visit(node):
+        assert node['id'] not in nodes, 'Duplicate tree node id'
+        nodes.add(node['id'])
+        assert node['description'].strip() and node['description'] != node['goal']
+        assert node['input'] and node['output']
+        if node.get('children'):
+            assert len(node['children']) >= 2 and 'moduleId' not in node
+            for child in node['children']:
+                visit(child)
+        else:
+            module_id = node['moduleId']
+            assert module_id not in leaves
+            leaves.add(module_id)
+            module = modules[module_id]
+            assert node['goal'] == module['title']
+            assert node['description'] == module['instructions']
+            assert node['input'] == module['inputs'] and node['output'] == module['outputs']
+    visit(plan['tree'])
+    assert leaves == set(modules) == set(key['module_files'])
+    available = set()
+    for module in plan['modules']:
+        assert set(module['dependsOn']) <= available, 'Modules must follow dependency order'
+        available.add(module['id'])
+        assert len(module['validation']) == 1 and module['validation'][0].strip()
+    files = [file for owned in key['module_files'].values() for file in owned]
+    expected = {p.relative_to(task / 'reference').as_posix() for p in (task / 'reference').rglob('*.py')}
+    assert len(files) == len(set(files)) and set(files) == expected, 'Each implementation file needs one owner'
+    assert set(key['module_checks']) == {id for id, files in key['module_files'].items() if files}
+
+
+def module_check(key, module_id, condition):
+    if condition == 'reference' and module_id == key['faulty_module']:
+        return key['correct_check']
+    return key['module_checks'][module_id]
 
 
 def text_plan(plan):
@@ -28,9 +70,12 @@ def text_plan(plan):
     modules = {m['id']: m for m in plan['modules']}
     def visit(node, depth=0):
         lines.append('  ' * depth + node['id'] + ': ' + node['goal'])
+        prefix = '  ' * (depth + 1)
+        lines.extend(prefix + line for line in node['description'].splitlines())
+        lines.append(prefix + 'Inputs: ' + '; '.join(node['input']))
+        lines.append(prefix + 'Outputs: ' + '; '.join(node['output']))
         module = modules.get(node['id'])
         if module:
-            lines.append('  ' * (depth + 1) + module['instructions'])
             lines.append('  ' * (depth + 1) + 'Prerequisites: ' + (', '.join(module['dependsOn']) or 'none'))
             lines.append('  ' * (depth + 1) + 'Checks: ' + '; '.join(module['validation']))
         for child in node.get('children', []):
@@ -55,6 +100,7 @@ def apply_condition(task_id, workspace, condition):
         for module in plan['modules']:
             if module['id'] == key['faulty_module']:
                 module['instructions'] = key['correct_design']
+                module['validation'] = [key['correct_validation']]
         def revise(node):
             if node.get('id') == key['faulty_module']:
                 node['description'] = key['correct_design']
@@ -118,6 +164,13 @@ def verify():
                 hidden = result['hidden']
                 assert result['ok'] == (condition == 'reference'), result
                 if condition != 'starter':
+                    for module in plan['modules']:
+                        if key['module_files'][module['id']]:
+                            check = module_check(key, module['id'], condition)
+                            checked = subprocess.run([sys.executable, '-c', check], cwd=workspace,
+                                                     capture_output=True, text=True, timeout=20)
+                            assert checked.returncode == 0, (task_id, condition, module['id'],
+                                                             checked.stdout, checked.stderr)
                     assert result['visible']['passed'] == 1 and result['visible']['failed'] == 0, result
                     assert hidden['errors'] == 0, result
                     symptom = reproduce(task_id, workspace, root / f'{condition}-demo')

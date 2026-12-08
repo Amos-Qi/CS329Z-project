@@ -196,7 +196,7 @@ export async function buildLivePlan(
 		}
 	}
 	const root = await buildAgentPlanTree(
-		request,
+		initial ? asSpec({ ...initial, goal: request }, "root") : request,
 		async (context) => {
 			const children = seeds.get(context.node.id)?.children;
 			if (children?.length) {

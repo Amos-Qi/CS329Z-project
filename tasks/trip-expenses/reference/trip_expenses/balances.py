@@ -3,6 +3,7 @@ from .shares import divide_expense
 
 
 def calculate_balances(expenses, attendance):
+    """Credit each payer and subtract the selected participants' allocated shares."""
     balances = {name: 0 for name in sorted(attendance['people'])}
     for expense in expenses:
         if expense['payer'] not in balances:

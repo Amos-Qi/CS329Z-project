@@ -13,6 +13,22 @@ const spec = (goal: string, dependsOn?: string[]) => ({
 const split = (...children: ReturnType<typeof spec>[]) => ({ splittable: true as const, children });
 
 describe("live plan refinement", () => {
+	it("preserves the supplied root approach when refining a draft tree", async () => {
+		const description = "1. Read source data.\n2. Write the selected output.";
+		const plan = await buildLivePlan("Build app", async () => ({ splittable: false }), {
+			tree: {
+				id: "root",
+				goal: "Build app",
+				description,
+				children: [
+					{ id: "M1", goal: "Read source data", description: "Read the input file." },
+					{ id: "M2", goal: "Write output", description: "Write the requested file." },
+				],
+			},
+		});
+		expect(plan.tree.description).toBe(description);
+	});
+
 	it("uses a refined leaf method in both the tree and executable draft instructions", async () => {
 		const how = "Divide each expense among its event attendees, distributing remaining cents alphabetically.";
 		const plan = await buildLivePlan("Settle trip expenses", async () => ({ splittable: false, description: how }), {

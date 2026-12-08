@@ -1,4 +1,5 @@
 def make_settlements(balances):
+    """Match alphabetically ordered debts and credits without modifying input balances."""
     debts = [[name, -value] for name, value in sorted(balances.items()) if value < 0]
     credits = [[name, value] for name, value in sorted(balances.items()) if value > 0]
     result = []

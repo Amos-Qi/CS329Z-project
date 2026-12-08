@@ -8,6 +8,7 @@ from .settlements import make_settlements
 
 
 def main():
+    """Load inputs, calculate balances and settlements, and write JSON from CLI arguments."""
     parser = argparse.ArgumentParser(description='Split trip expenses by activity attendance')
     parser.add_argument('--expenses', type=Path, required=True)
     parser.add_argument('--attendance', type=Path, required=True)

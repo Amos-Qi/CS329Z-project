@@ -34,7 +34,10 @@ for (const taskId of values.task === "all" ? ids : [values.task]) {
 	const plan = JSON.parse(readFileSync(join(taskDir, "study", "plan.json"), "utf8"));
 	if (values.condition === "reference") {
 		for (const module of plan.modules) {
-			if (module.id === key.faulty_module) module.instructions = key.correct_design;
+			if (module.id === key.faulty_module) {
+				module.instructions = key.correct_design;
+				module.validation = [key.correct_validation];
+			}
 		}
 		const visit = (node: { id: string; description: string; children?: any[] }) => {
 			if (node.id === key.faulty_module) node.description = key.correct_design;
@@ -55,8 +58,12 @@ for (const taskId of values.task === "all" ? ids : [values.task]) {
 			}
 			steps.push(call("write", { path: file, content }));
 		}
+		const check =
+			values.condition === "reference" && module.id === key.faulty_module
+				? key.correct_check
+				: key.module_checks[module.id];
 		const command = files.length
-			? `${quote(python)} -m py_compile ${files.map(quote).join(" ")}`
+			? `${quote(python)} -m py_compile ${files.map(quote).join(" ")} && ${quote(python)} -c ${quote(check)}`
 			: `${quote(python)} -m pytest -q tests`;
 		steps.push(call("bash", { command }));
 		steps.push(
@@ -64,13 +71,13 @@ for (const taskId of values.task === "all" ? ids : [values.task]) {
 				id: module.id,
 				status: "completed",
 				summary: files.length
-					? "Wrote this step's files and checked their syntax."
+					? "Wrote this step's files and checked the stated module behavior."
 					: "Ran the supplied nominal test only.",
 				validation: [
 					{
 						criterion: module.validation[0],
 						met: true,
-						evidence: `${command} completed successfully. This is a syntax/nominal check, not full acceptance.`,
+						evidence: `${command} completed successfully. This checks the authored module design, not full task acceptance.`,
 					},
 				],
 			}),
@@ -79,7 +86,7 @@ for (const taskId of values.task === "all" ? ids : [values.task]) {
 	steps.push(
 		fauxAssistantMessage(
 			fauxText(
-				"Scripted study implementation recorded. Syntax and nominal checks passed; full behavioral acceptance was not run in this recording.",
+				"Scripted study implementation recorded. Module-design checks and the nominal test passed; full task acceptance was not run in this recording.",
 			),
 		),
 	);
@@ -112,6 +119,8 @@ for (const taskId of values.task === "all" ? ids : [values.task]) {
 		if (state.status !== "completed") throw new Error(state.error ?? `Run ended as ${state.status}`);
 		if (run.trace.events.some((e) => e.type === "module_tool_error"))
 			throw new Error("Scripted module tools rejected a step");
+		if (run.trace.events.some((e) => e.type === "action_ended" && e.isError))
+			throw new Error("A recorded implementation or module check failed");
 		execFileSync(
 			python,
 			[
@@ -126,11 +135,17 @@ for (const taskId of values.task === "all" ? ids : [values.task]) {
 			{ stdio: "pipe" },
 		);
 		const lines = [task.prompt, ""];
-		const visit = (node: { id: string; goal: string; children?: any[] }, depth = 0) => {
+		const visit = (
+			node: { id: string; goal: string; description: string; input: string[]; output: string[]; children?: any[] },
+			depth = 0,
+		) => {
 			lines.push(`${"  ".repeat(depth)}${node.id}: ${node.goal}`);
+			const prefix = "  ".repeat(depth + 1);
+			lines.push(...node.description.split("\n").map((line) => `${prefix}${line}`));
+			lines.push(`${prefix}Inputs: ${node.input.join("; ")}`);
+			lines.push(`${prefix}Outputs: ${node.output.join("; ")}`);
 			const module = plan.modules.find((m: { id: string }) => m.id === node.id);
 			if (module) {
-				lines.push(`${"  ".repeat(depth + 1)}${module.instructions}`);
 				lines.push(`${"  ".repeat(depth + 1)}Prerequisites: ${module.dependsOn.join(", ") || "none"}`);
 				lines.push(`${"  ".repeat(depth + 1)}Checks: ${module.validation.join("; ")}`);
 			}

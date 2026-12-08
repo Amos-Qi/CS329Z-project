@@ -1,7 +1,7 @@
 {
 	"condition": "Researcher-authored single-design-defect variant; not an organic model failure.",
 	"faulty_module": "M2.1",
-	"correct_design": "Choose attendees from the expense activity, not the full trip roster.",
+	"correct_design": "`participants_for(expense, attendance)` returns the people to charge.\n\n1. Check that the expense names a known activity.\n2. Return only that activity's attendees in alphabetical order.\n\nExample: a dinner attended by Ada and Ben returns `[\"Ada\", \"Ben\"]`, even when Chen is on the trip.",
 	"mutation": {
 		"file": "trip_expenses/participants.py",
 		"old": "    return sorted(attendance['activities'][expense['activity']])",
@@ -13,8 +13,20 @@
 		"M2.1": ["trip_expenses/participants.py"],
 		"M2.2": ["trip_expenses/shares.py"],
 		"M3": ["trip_expenses/balances.py"],
-		"M4": ["trip_expenses/settlements.py", "trip_expenses/__main__.py"],
+		"M4.1": ["trip_expenses/settlements.py"],
+		"M4.2": ["trip_expenses/__main__.py"],
 		"M5": []
 	},
-	"expected_diagnosis": "M2.1 selects all trip members. M2.2 correctly divides $90 among the wrong three participants."
+	"expected_diagnosis": "M2.1 selects all trip members. M2.2 correctly divides $90 among the wrong three participants.",
+	"module_checks": {
+		"M1.1": "import json, tempfile\nfrom pathlib import Path\nfrom trip_expenses.expenses import read_expenses\nwith tempfile.TemporaryDirectory() as tmp:\n    path = Path(tmp) / 'expenses.json'\n    row = {'id': 'E1', 'activity': 'dinner', 'payer': 'Ada', 'amount_cents': 5}\n    path.write_text(json.dumps([row])); assert read_expenses(path) == [row]\n    row['amount_cents'] = True; path.write_text(json.dumps([row]))\n    try: read_expenses(path)\n    except ValueError: pass\n    else: raise AssertionError('Boolean amount accepted')\n",
+		"M1.2": "import json, tempfile\nfrom pathlib import Path\nfrom trip_expenses.attendance import read_attendance\nwith tempfile.TemporaryDirectory() as tmp:\n    path = Path(tmp) / 'attendance.json'; data = {'people': ['Ada', 'Ben'], 'activities': {'dinner': ['Ada']}}\n    path.write_text(json.dumps(data)); assert read_attendance(path) == data\n    data['activities']['dinner'] = ['Chen']; path.write_text(json.dumps(data))\n    try: read_attendance(path)\n    except ValueError: pass\n    else: raise AssertionError('Unknown attendee accepted')\n",
+		"M2.1": "from trip_expenses.participants import participants_for\nattendance = {'people': ['Chen', 'Ben', 'Ada'], 'activities': {'dinner': ['Ada', 'Ben']}}\nassert participants_for({'activity': 'dinner'}, attendance) == ['Ada', 'Ben', 'Chen']\n",
+		"M2.2": "from trip_expenses.shares import divide_expense\nnames = ['Ben', 'Ada']; assert divide_expense(5, names) == {'Ada': 3, 'Ben': 2}\nassert names == ['Ben', 'Ada']\n",
+		"M3": "from trip_expenses.balances import calculate_balances\nattendance = {'people': ['Ada', 'Ben', 'Chen'], 'activities': {'dinner': ['Ada', 'Ben', 'Chen']}}\nexpenses = [{'id': 'E1', 'payer': 'Ada', 'activity': 'dinner', 'amount_cents': 6}]\nassert calculate_balances(expenses, attendance) == {'Ada': 4, 'Ben': -2, 'Chen': -2}\n",
+		"M4.1": "from trip_expenses.settlements import make_settlements\nbalances = {'Ada': 3, 'Ben': -3}\nassert make_settlements(balances) == [{'from': 'Ben', 'to': 'Ada', 'amount_cents': 3}]\nassert balances == {'Ada': 3, 'Ben': -3}\n",
+		"M4.2": "import json, subprocess, sys, tempfile\nfrom pathlib import Path\nwith tempfile.TemporaryDirectory() as tmp:\n    out = Path(tmp) / 'output'\n    subprocess.run([sys.executable, '-m', 'trip_expenses', '--expenses', 'examples/all-attend/expenses.json', '--attendance', 'examples/all-attend/attendance.json', '--out', str(out)], check=True, capture_output=True, text=True)\n    assert set(json.loads(out.read_text())) == {'balances_cents', 'settlements'}\n"
+	},
+	"correct_validation": "Participant selection returns only the named activity's attendees.",
+	"correct_check": "from trip_expenses.participants import participants_for\nattendance = {'people': ['Chen', 'Ben', 'Ada'], 'activities': {'dinner': ['Ada', 'Ben']}}\nassert participants_for({'activity': 'dinner'}, attendance) == ['Ada', 'Ben']\n"
 }

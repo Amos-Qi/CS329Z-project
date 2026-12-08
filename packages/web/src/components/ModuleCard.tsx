@@ -43,7 +43,6 @@ import { EASE, EASE_TRAIN, ghostOf, play, reducedMotion } from "../ui/motion.ts"
 import { CodeBlock, DiffBar, Glyph, Pips, Strip, tipImg } from "../ui/primitives.tsx";
 import { Editor, RedoPanel } from "./Editors.tsx";
 import { GoalDetails } from "./GoalDetails.tsx";
-import { SummaryMap } from "./SummaryMap.tsx";
 
 /** Props of Work: the shared PanelProps. */
 export type WorkProps = PanelProps;
@@ -170,6 +169,7 @@ export function GoalCard({ panel, ui, node }: PanelProps & { node: PlanGoalNode 
 	return (
 		<article className="card noev" aria-labelledby="cardT">
 			<div className="cm">
+				<SummaryButton panel={panel} ui={ui} placement="card" />
 				<header className="ch">
 					<Glyph status={row.status} size={24} />
 					<span className="cid">{node.id}</span>
@@ -231,12 +231,14 @@ export function ModuleCard({ panel, ui, mod: m, goal }: ModuleCardProps) {
 	const st = m.status;
 	/* keep the real status shape; a small slashed chip says a pending redo will replace it */
 	const replaced = st !== "replaced" && shownStatus(panel, redoTarget(ui.s), m.id) === "replaced";
-	const left = m.goal || m.criteria.length || m.planning?.length;
+	const showPurpose = !!m.goal && (!goal || goal.description.trim() !== m.goal.trim());
+	const left = showPurpose || m.criteria.length || m.planning?.length;
 	/* a call the module gate refused did nothing: on its own it is no fact (its step is in the Steps tab) */
 	const hasFacts = !!(m.files.length || m.tests || m.looked.length || m.actions.some((a) => !a.blocked));
 	return (
 		<article ref={cardRef} className={evOpen ? "card" : "card noev"} aria-labelledby="cardT">
 			<div className="cm">
+				<SummaryButton panel={panel} ui={ui} placement="card" />
 				<header className="ch">
 					<Glyph status={st} size={24} />
 					{replaced ? (
@@ -256,10 +258,11 @@ export function ModuleCard({ panel, ui, mod: m, goal }: ModuleCardProps) {
 						<CardTools ui={ui} mod={m} redoHere={redoHere} />
 					</div>
 				</header>
+				{goal ? <GoalDetails key={goal.id} panel={panel} ui={ui} node={goal} /> : null}
 				<div className={left && hasFacts ? "cbody" : "cbody solo"}>
 					{left ? (
 						<div className="cl">
-							{m.goal ? (
+							{showPurpose ? (
 								<p className="goal">
 									<Icon name="target" size={16} />
 									<span>{m.goal}</span>
@@ -271,15 +274,6 @@ export function ModuleCard({ panel, ui, mod: m, goal }: ModuleCardProps) {
 					) : null}
 					{hasFacts ? <Facts ui={ui} mod={m} off={redoHere} /> : null}
 				</div>
-				{goal ? (
-					<GoalDetails
-						key={goal.id}
-						panel={panel}
-						ui={ui}
-						node={goal}
-						hideDescription={!!m.goal && goal.description.trim() === m.goal.trim()}
-					/>
-				) : null}
 				{edHere ? <Editor panel={panel} ui={ui} mod={m} /> : null}
 				{/* in a tree plan a leaf offers both: its instructions here, its goal (goal repair) in the details above */}
 				{edHere || redoHere ? null : (
@@ -1053,8 +1047,7 @@ export interface RunSummaryProps extends PanelProps {
 
 /**
  * `<article class="card sum">`, finished and nothing selected: the run at one glance, to check the
- * design and then go into the detail. The outcome in one line of plain words; the module map (the
- * modules, the dependencies the plan declared and the links the files show: SummaryMap); the final
+ * design and then go into the detail. The outcome in one line of plain words; the final
  * plan's modules as the plan overview's rows (so every skin draws them), each with its outcome and the
  * facts behind it (criteria tests show vs ones only the agent claims, tests, attempts, your
  * interventions), and a row opens that module's card; every intervention you made; the file
@@ -1083,7 +1076,6 @@ export function RunSummary({ panel, ui, summary }: RunSummaryProps) {
 				<p className="sum-out">
 					<OutcomeParts parts={summary.outcomeParts} />
 				</p>
-				<SummaryMap summary={summary} onOpen={ui.selectMod} />
 				<SumModules ui={ui} summary={summary} />
 				<SumInterventions summary={summary} />
 				<SumDependencies summary={summary} />
@@ -1290,23 +1282,30 @@ function SumModules({ ui, summary }: { ui: Ui; summary: SummaryView }) {
 				{rows.flatMap((r, n) => {
 					if (r.kind === "goal") {
 						const g = r.goal;
-						/* a plain li with text, so a screen reader reads the grouping before the goal's modules */
+						/* Parent goals open the same detail cards as nodes in the plan overview. */
 						return [
 							<li key={`g:${g.id}`} className="sum-goal" data-id={g.id} style={at()}>
-								<span className="ov-node">
-									<Glyph status={g.status} size={18} />
-								</span>
-								<span className="cid">{g.id}</span>
-								{/* (the count follows the title's last word, however many lines the title takes) */}
-								<span className="sum-gt">
-									{g.title}
-									<span className="sum-gn" aria-hidden="true">
-										{g.finished} of {g.total} finished
+								<button
+									type="button"
+									className="sum-goal-button"
+									data-k={`sum-goal-${g.id}`}
+									onClick={() => ui.openGoal(g.id)}
+								>
+									<span className="ov-node">
+										<Glyph status={g.status} size={18} />
 									</span>
-								</span>
-								<span className="sr-only">
-									, {g.statusLabel}, {g.finished} of {plural(g.total, "module")} finished
-								</span>
+									<span className="cid">{g.id}</span>
+									{/* (the count follows the title's last word, however many lines the title takes) */}
+									<span className="sum-gt">
+										{g.title}
+										<span className="sum-gn" aria-hidden="true">
+											{g.finished} of {g.total} finished
+										</span>
+									</span>
+									<span className="sr-only">
+										, {g.statusLabel}, {g.finished} of {plural(g.total, "module")} finished
+									</span>
+								</button>
 							</li>,
 						];
 					}
@@ -1547,14 +1546,14 @@ function SumDependencies({ summary }: { summary: SummaryView }) {
  * summary below the rows. It carries the card title's terminus glyph, a mark nothing else uses; on a
  * phone the glyph alone (the name stays for screen readers).
  */
-export function SummaryButton({ panel, ui }: PanelProps) {
+export function SummaryButton({ panel, ui, placement = "bar" }: PanelProps & { placement?: "bar" | "card" }) {
 	if (!panel.summary || ui.s.view === "raw") return null;
 	return (
-		<div className="ctls">
+		<div className={placement === "card" ? "card-summary-link" : "ctls"}>
 			<button
 				type="button"
 				className="btn sm sumbtn"
-				data-k="sumbtn"
+				data-k={placement === "card" ? "card-sumbtn" : "sumbtn"}
 				data-tip={ui.s.view === "modules" ? "Show the run summary" : "Go to the run summary at the end of the log"}
 				onClick={ui.showSummary}
 			>

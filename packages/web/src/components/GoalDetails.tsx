@@ -1,5 +1,6 @@
 import type { GoalEdit, PlanGoalNode } from "@vcm/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import Markdown from "react-markdown";
 import { CHANGE_TAG, changeCount, changeCountText, NO_BREAK } from "../model/goal-change.ts";
 import { goalChangeCost, goalLeaves, goalTrail } from "../model/goal-navigation.ts";
 import type { Panel } from "../model/panel.ts";
@@ -8,14 +9,8 @@ import { Icon } from "../ui/icons.tsx";
 
 /**
  * The selected goal's contract and an expandable folder navigator, shared by parents and leaves.
- * `hideDescription`: the card above already shows the same text (a leaf's purpose line).
  */
-export function GoalDetails({
-	panel,
-	ui,
-	node,
-	hideDescription = false,
-}: PanelProps & { node: PlanGoalNode; hideDescription?: boolean }) {
+export function GoalDetails({ panel, ui, node }: PanelProps & { node: PlanGoalNode }) {
 	const overview = panel.overview;
 	const [edit, setEdit] = useState<GoalEdit | null>(null);
 	const [requested, setRequested] = useState(false);
@@ -77,16 +72,17 @@ export function GoalDetails({
 		original.current = initial;
 		setEdit(initial);
 	};
+	const parent = goalTrail(overview.tree, node.id)?.at(-2);
 
 	return (
 		<section className="goal-details" aria-label={`Details of ${node.id}`}>
-			<nav className="goal-breadcrumbs" aria-label="Goal ancestors">
-				{(goalTrail(overview.tree, node.id) ?? []).slice(0, -1).map((parent) => (
-					<button type="button" className="btn" key={parent.id} onClick={() => ui.openGoal(parent.id)}>
-						{parent.id === "root" ? "Root" : parent.id}
+			{parent ? (
+				<nav className="goal-breadcrumbs" aria-label="Parent goal">
+					<button type="button" className="btn" data-tip={parent.goal} onClick={() => ui.openGoal(parent.id)}>
+						Parent: {parent.id === overview.tree.id ? "Root" : (parent.moduleId ?? parent.id)}
 					</button>
-				))}
-			</nav>
+				</nav>
+			) : null}
 			<div className="goal-detail-head">
 				<h3 className="lab">Goal contract</h3>
 				{/* its visible words are its name (the card's own primary changes a module's instructions) */}
@@ -112,7 +108,11 @@ export function GoalDetails({
 					</span>
 				</p>
 			) : null}
-			{node.description && !hideDescription ? <p className="goal-description">{node.description}</p> : null}
+			{node.description ? (
+				<div className="goal-description">
+					<Markdown>{node.description}</Markdown>
+				</div>
+			) : null}
 			<dl className="goal-contract">
 				{(
 					[

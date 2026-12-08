@@ -2,6 +2,7 @@ import json
 
 
 def render(output, person, memories, cache):
+    """Write matching source-linked Markdown, memory JSON and the current cache."""
     output.mkdir(parents=True, exist_ok=True)
     lines = [f'# {person}', '', '## Memories', '']
     for memory in memories:

@@ -6,6 +6,7 @@ from .capture import read_capture
 
 
 def render(output, photos):
+    """Write sorted day groups to JSON and local HTML with escaped captions."""
     days = {}
     for photo in photos:
         day = calendar_day(read_capture(photo['taken_at']))

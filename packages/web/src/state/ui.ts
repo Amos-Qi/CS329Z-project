@@ -244,8 +244,8 @@ export function initialUi(init: Partial<UiState> = {}): UiState {
 		theme: storedTheme(),
 		sel: null,
 		pinned: false,
-		evOpen: false,
-		evTab: "steps",
+		evOpen: true,
+		evTab: "diff",
 		exp: null,
 		pop: null,
 		editor: null,
@@ -517,7 +517,7 @@ export class UiStore implements UiActions {
 			this.set({ sel: id, pinned: true, goalPath, evOpen: true, evOpener: own, focus: [`tab-${s.evTab}`] });
 			return;
 		}
-		this.set({ ...this.selectPatch(id), goalPath, focus: [own] });
+		this.set({ ...this.selectPatch(id), goalPath, evOpen: true, evTab: "diff", focus: [own] });
 	};
 
 	openGoal = (id: string, options?: { focus?: boolean }): void => {
@@ -529,7 +529,8 @@ export class UiStore implements UiActions {
 		this.set({
 			...this.selectPatch(selected),
 			goalPath: [...new Set([...this.state.goalPath, ...this.goalPathFor(selected)])],
-			evOpen: false,
+			evOpen: !!goal.moduleId,
+			evTab: "diff",
 			...(options?.focus === false ? {} : { focus: [`goal-${id}`, `ov-${id}`, `st-${id}`, "__fallback"] }),
 		});
 	};

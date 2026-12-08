@@ -1,6 +1,6 @@
 /**
- * The workflow column (the Metro line, the plan overview and the card) and the optional 3D workflow
- * tree beside it. One disclosure toggle under the line opens and closes the tree; it stays in place, so
+ * The workflow column (the Metro line, the plan overview and the card) and optional workflow visuals
+ * beside it: tabs for the 3D tree and completed run's module map. One toggle opens and closes the pane, so
  * focus stays on it. In the DOM the pane comes right after the toggle and before the column's content,
  * so Tab reaches it next; on a wide screen CSS grid puts it in a resizable right-hand column, on a narrow
  * or short one it sits in the flow under the toggle. Study mode never offers it (docs/design.md §6.3).
@@ -9,6 +9,7 @@ import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useR
 import type { PanelProps } from "../state/ui.ts";
 import { Icon } from "../ui/icons.tsx";
 import { reducedMotion } from "../ui/motion.ts";
+import { SummaryMap } from "./SummaryMap.tsx";
 import { WorkflowTree3D } from "./WorkflowTree3D.tsx";
 
 const DIVIDER = 12;
@@ -36,6 +37,7 @@ export interface WorkflowSplitViewProps extends PanelProps {
 
 export function WorkflowSplitView({ panel, ui, header, children, study = false }: WorkflowSplitViewProps) {
 	const [open, setOpen] = useState(false);
+	const [visual, setVisual] = useState<"tree" | "map">("tree");
 	const [left, setLeft] = useState(DEFAULT_LEFT);
 	const [width, setWidth] = useState(1200);
 	const [dragging, setDragging] = useState(false);
@@ -129,7 +131,7 @@ export function WorkflowSplitView({ panel, ui, header, children, study = false }
 							onClick={() => changeOpen(!visible)}
 						>
 							<Icon name="layers" size={14} />
-							3D workflow tree
+							Workflow visuals
 							<Icon name="chevd" size={14} className="workflow-3d-chev" />
 						</button>
 					</div>
@@ -144,8 +146,66 @@ export function WorkflowSplitView({ panel, ui, header, children, study = false }
 					hidden={!visible}
 					onKeyDown={onPaneKeyDown}
 				>
-					{/* mounted only while open: the renderer and its WebGL context go when the pane closes */}
-					{visible ? <WorkflowTree3D panel={panel} ui={ui} /> : null}
+					{visible ? (
+						<>
+							<div className="tabs workflow-visual-tabs" role="tablist" aria-label="Workflow visuals">
+								{(["tree", "map"] as const).map((view) => (
+									<button
+										key={view}
+										type="button"
+										className="tab"
+										role="tab"
+										id={`workflow-tab-${view}`}
+										aria-selected={visual === view}
+										aria-controls="workflow-visual-content"
+										tabIndex={visual === view ? 0 : -1}
+										onClick={() => setVisual(view)}
+										onKeyDown={(event) => {
+											const next =
+												event.key === "Home"
+													? "tree"
+													: event.key === "End"
+														? "map"
+														: event.key === "ArrowLeft" || event.key === "ArrowRight"
+															? visual === "tree"
+																? "map"
+																: "tree"
+															: null;
+											if (!next) return;
+											event.preventDefault();
+											event.stopPropagation();
+											setVisual(next);
+											document.getElementById(`workflow-tab-${next}`)?.focus();
+										}}
+									>
+										{view === "tree" ? "3D workflow tree" : "Module map"}
+									</button>
+								))}
+							</div>
+							<div
+								id="workflow-visual-content"
+								className="workflow-visual-content"
+								role="tabpanel"
+								aria-labelledby={`workflow-tab-${visual}`}
+							>
+								{visual === "tree" ? (
+									<WorkflowTree3D panel={panel} ui={ui} />
+								) : (
+									<div className="workflow-module-map">
+										{panel.summary ? (
+											panel.summary.modules.length >= 2 ? (
+												<SummaryMap summary={panel.summary} onOpen={ui.selectMod} onOpenGoal={ui.openGoal} />
+											) : (
+												<p>A module map requires at least two modules.</p>
+											)
+										) : (
+											<p>The module map will appear when the run finishes.</p>
+										)}
+									</div>
+								)}
+							</div>
+						</>
+					) : null}
 				</div>
 			) : null}
 			{visible ? (
@@ -154,12 +214,12 @@ export function WorkflowSplitView({ panel, ui, header, children, study = false }
 					className="workflow-divider"
 					role="separator"
 					tabIndex={0}
-					aria-label="Resize workflow and 3D panes"
+					aria-label="Resize workflow and visual panes"
 					aria-orientation="vertical"
 					aria-valuemin={Math.round(bounds.min)}
 					aria-valuemax={Math.round(bounds.max)}
 					aria-valuenow={Math.round(left)}
-					aria-valuetext={`Workflow ${Math.round(left)}%, 3D tree ${Math.round(100 - left)}%`}
+					aria-valuetext={`Workflow ${Math.round(left)}%, visuals ${Math.round(100 - left)}%`}
 					aria-controls="workflow-primary workflow-secondary"
 					onPointerDown={(event) => {
 						if (event.button !== 0) return;

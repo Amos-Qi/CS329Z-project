@@ -2,6 +2,7 @@ import json
 
 
 def read_attendance(path):
+    """Load a unique trip roster and nonempty lists of known activity attendees."""
     data = json.loads(path.read_text(encoding='utf-8'))
     if not isinstance(data, dict):
         raise ValueError('Attendance must be an object')

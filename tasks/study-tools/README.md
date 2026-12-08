@@ -42,7 +42,7 @@ Open the new `study-<task>-<timestamp>` runs in the UI. The recordings live unde
 
 - `participant/participant.md`: the observed symptom and five-minute diagnosis question.
 - `participant/output/`: the generated wiki/timeline, or `participant/result.json` for expenses.
-- `participant/plan.txt`: the same authored workflow's hierarchy, decisions, prerequisites and checks
+- `participant/plan.txt`: the same authored workflow's hierarchy, methods, inputs/outputs, prerequisites and checks
   in text form, for a nonvisual comparison condition. Code/diffs and execution evidence must be
   equally available in both study conditions.
 - `study-session.json`: explicitly identifies the recording as researcher-authored/scripted.
@@ -51,7 +51,17 @@ Open the new `study-<task>-<timestamp>` runs in the UI. The recordings live unde
 The fake provider performs real file writes and checks but does not reason or make model calls.
 **Do not describe these recordings as spontaneously generated agent failures.** They are controlled
 single-design-defect stimuli for evaluating diagnosis with the visualization. Tool completion means
-that the recorded syntax/nominal checks passed, not that all task requirements were verified.
+that its stated module-design checks and the nominal example passed, not that all task requirements
+were verified. The seeded module's check deliberately matches its authored design decision; it does
+not make that decision correct against the user's requirements. Separate acceptance tests expose
+the resulting mistake.
+
+Titles state **what** a node delivers; descriptions state **how**, using short Markdown lists,
+actual function names, contracts and examples. Each leaf's displayed description is identical to
+its executable instructions. `M4` now groups two leaves: `M4.1` generates outputs (or settlement
+payments), and `M4.2` connects the CLI. `M5` explicitly checks only the supplied nominal example.
+Parent descriptions explain how their direct children work together. Existing recorded runs are
+snapshots; run the recording command again to see updated plans without overwriting older runs.
 
 Record only one task, or the corrected control implementation:
 
@@ -89,7 +99,7 @@ reference/                  correct implementation, outside the agent source
 hidden_tests/               behavioral acceptance tests
 study/plan.json             neutral module titles and inspectable design decisions
 study/participant.json      symptom question and time limit; no faulty-module label
-study/researcher-key.json   answer key, exact one-line mutation and module-to-file mapping
+study/researcher-key.json   answer key, exact mutation, file ownership and module-design checks
 ```
 
 Do not give participants the `reference/`, `hidden_tests/` or `researcher-key.json` materials.
@@ -104,6 +114,9 @@ This uses the project's exact `tasks/grade.py` on temporary starter, reference a
 workspaces. The references must pass; the empty starters fail; every seeded case must pass the
 nominal test but fail behavioral acceptance and reproduce its specific symptom. The verifier also
 checks that only the designated source file differs, with exactly the declared one-line replacement.
+It also validates tree/leaf contracts, dependency order and complete, non-overlapping file ownership,
+then executes each module's design check for both reference and seeded implementations. The corrected
+control changes only the designated leaf's method and check, alongside the single implementation line.
 
 Acceptance coverage: memory lifecycle, deduplication/provenance, nested and changed inputs, stable
 output and a disposable cache; activity-specific expense shares, exact cents, payer/attendee

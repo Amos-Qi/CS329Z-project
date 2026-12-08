@@ -1,7 +1,7 @@
 {
 	"condition": "Researcher-authored single-design-defect variant; not an organic model failure.",
 	"faulty_module": "M2.1",
-	"correct_design": "Reuse a cache entry only if the document contents match its stored fingerprint.",
+	"correct_design": "`needs_refresh(relative_path, text, cache)` returns whether extraction should run.\n\n1. Look up the path and compare the current text fingerprint with the stored fingerprint.\n2. Extract new or changed documents; reuse an unchanged entry.\n\nExample: an edited `career.txt` returns `True`, even when its name and modification time stay the same.",
 	"mutation": {
 		"file": "memory_wiki/cache.py",
 		"old": "    return relative_path not in cache or cache[relative_path].get('digest') != fingerprint(text)",
@@ -12,8 +12,19 @@
 		"M2.1": ["memory_wiki/cache.py"],
 		"M2.2": ["memory_wiki/extraction.py"],
 		"M3": ["memory_wiki/merge.py"],
-		"M4": ["memory_wiki/render.py", "memory_wiki/__main__.py"],
+		"M4.1": ["memory_wiki/render.py"],
+		"M4.2": ["memory_wiki/__main__.py"],
 		"M5": []
 	},
-	"expected_diagnosis": "M2.1 treats an unchanged relative path as unchanged content, so editing career.txt does not trigger extraction."
+	"expected_diagnosis": "M2.1 treats an unchanged relative path as unchanged content, so editing career.txt does not trigger extraction.",
+	"module_checks": {
+		"M1": "from pathlib import Path\nimport tempfile\nfrom memory_wiki.discovery import discover\nwith tempfile.TemporaryDirectory() as tmp:\n    root = Path(tmp); output = root / 'output'; output.mkdir()\n    (root / 'a.TXT').write_text('A memory.'); (root / 'skip.csv').write_text('ignored')\n    (output / 'wiki.md').write_text('Generated.'); (root / 'link.md').symlink_to(root / 'a.TXT')\n    assert discover(root, output) == [root / 'a.TXT']\n",
+		"M2.1": "from memory_wiki.cache import fingerprint, needs_refresh\ncache = {'a.txt': {'digest': fingerprint('old'), 'memories': ['old']}}\nassert needs_refresh('new.txt', 'new', cache) is True\nassert needs_refresh('a.txt', 'old', cache) is False\nassert needs_refresh('a.txt', 'new', cache) is False\n",
+		"M2.2": "from memory_wiki.extraction import extract_memories\nassert extract_memories('# Notes\\n\\n- Enjoys   hiking.\\nLives in Oslo.') == ['Enjoys hiking.', 'Lives in Oslo.']\n",
+		"M3": "from memory_wiki.merge import merge_memories\nassert merge_memories({'b.md': ['enjoys hiking'], 'a.txt': ['Enjoys hiking.']}) == [{'text': 'Enjoys hiking.', 'sources': ['a.txt', 'b.md']}]\n",
+		"M4.1": "import json, tempfile\nfrom pathlib import Path\nfrom memory_wiki.render import render\nwith tempfile.TemporaryDirectory() as tmp:\n    out = Path(tmp); memories = [{'text': 'Enjoys hiking.', 'sources': ['a.txt']}]\n    assert render(out, 'Alex', memories, {}) is None\n    assert '[source: a.txt]' in (out / 'wiki.md').read_text()\n    assert json.loads((out / 'memories.json').read_text())['memories'] == memories\n    assert json.loads((out / '.memory-cache.json').read_text()) == {}\n",
+		"M4.2": "import json, subprocess, sys, tempfile\nfrom pathlib import Path\nwith tempfile.TemporaryDirectory() as tmp:\n    out = Path(tmp) / 'output'\n    subprocess.run([sys.executable, '-m', 'memory_wiki', 'examples/notes', '--out', str(out), '--person', 'Alex'], check=True, capture_output=True, text=True)\n    assert json.loads((out / 'memories.json').read_text())['person'] == 'Alex' and (out / 'wiki.md').is_file()\n"
+	},
+	"correct_validation": "New or edited document contents require extraction; unchanged contents reuse cached memories.",
+	"correct_check": "from memory_wiki.cache import fingerprint, needs_refresh\ncache = {'a.txt': {'digest': fingerprint('old'), 'memories': ['old']}}\nassert needs_refresh('new.txt', 'new', cache) is True\nassert needs_refresh('a.txt', 'old', cache) is False\nassert needs_refresh('a.txt', 'new', cache) is True\n"
 }

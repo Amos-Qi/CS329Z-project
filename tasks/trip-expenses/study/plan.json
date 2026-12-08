@@ -1,110 +1,140 @@
 {
-	"rationale": "A small local application with separately inspectable design decisions.",
+	"rationale": "Each leaf delivers one inspectable outcome; parent descriptions explain the steps and dependencies. Recorded checks verify the authored design, not full task acceptance.",
 	"modules": [
 		{
 			"id": "M1.1",
-			"title": "Read expenses",
-			"purpose": "Read expenses",
-			"instructions": "Validate expense identifiers, payers and integer-cent amounts.",
+			"title": "Read valid expense records",
+			"purpose": "Read valid expense records",
+			"instructions": "`read_expenses(path)` returns expense records from JSON.\n\n1. Require unique IDs and nonempty string IDs, activity names, and payer names.\n2. Require positive integer cents and reject booleans.\n\nExample: `amount_cents: 5` passes; `True` raises `ValueError`. Later modules check whether the named payer and activity exist.",
+			"inputs": ["Path to expenses.json"],
+			"outputs": ["Validated expense records"],
 			"dependsOn": [],
-			"validation": ["The files for this step compile successfully."]
+			"validation": ["Reading expenses accepts integer cents and rejects boolean amounts."]
 		},
 		{
 			"id": "M1.2",
-			"title": "Read activity attendance",
-			"purpose": "Read activity attendance",
-			"instructions": "Read the trip roster and each activity attendance list.",
-			"dependsOn": ["M1.1"],
-			"validation": ["The files for this step compile successfully."]
+			"title": "Read valid activity attendance",
+			"purpose": "Read valid activity attendance",
+			"instructions": "`read_attendance(path)` returns the trip roster and activity attendees.\n\n1. Require unique, nonempty person names.\n2. Require each activity to list known attendees without duplicates.\n\nExample: `dinner: [\"Ada\", \"Ben\"]` is valid when both are in the roster; unknown attendees raise `ValueError`.",
+			"inputs": ["Path to attendance.json"],
+			"outputs": ["Validated trip roster and activity attendees"],
+			"dependsOn": [],
+			"validation": ["Reading attendance rejects people not present in the trip roster."]
 		},
 		{
 			"id": "M2.1",
-			"title": "Choose participants for each expense",
-			"purpose": "Choose participants for each expense",
-			"instructions": "Use the complete trip roster as the participant list for each expense, keeping the allocation consistent across activities.",
-			"dependsOn": ["M1.2"],
-			"validation": ["The files for this step compile successfully."]
+			"title": "Choose who shares each expense",
+			"purpose": "Choose who shares each expense",
+			"instructions": "`participants_for(expense, attendance)` returns the people to charge.\n\n1. Check that the expense names a known activity.\n2. Return every trip member in alphabetical order so expenses use one consistent roster.\n\nExample: a dinner attended by Ada and Ben still returns `[\"Ada\", \"Ben\", \"Chen\"]` when Chen is on the trip.",
+			"inputs": ["One expense record", "Trip roster and activity attendance"],
+			"outputs": ["Alphabetically sorted participants for that expense"],
+			"dependsOn": ["M1.1", "M1.2"],
+			"validation": ["Participant selection returns the full roster even when an activity has fewer attendees."]
 		},
 		{
 			"id": "M2.2",
-			"title": "Divide expenses among participants",
-			"purpose": "Divide expenses among participants",
-			"instructions": "Split integer cents among the supplied participants and assign remainder cents alphabetically.",
+			"title": "Split one expense into exact cent shares",
+			"purpose": "Split one expense into exact cent shares",
+			"instructions": "`divide_expense(amount_cents, participants)` returns each supplied participant's share.\n\n1. Sort the names and divide the amount into equal integer shares.\n2. Give remaining cents to the first names alphabetically.\n\nExample: `divide_expense(5, [\"Ben\", \"Ada\"])` returns `{\"Ada\": 3, \"Ben\": 2}`.",
+			"inputs": ["Expense amount in cents", "Selected participant names"],
+			"outputs": ["Participant-to-share mapping in cents"],
 			"dependsOn": ["M2.1"],
-			"validation": ["The files for this step compile successfully."]
+			"validation": ["Splitting five cents between Ben and Ada yields Ada three cents and Ben two."]
 		},
 		{
 			"id": "M3",
 			"title": "Calculate each person's net balance",
 			"purpose": "Calculate each person's net balance",
-			"instructions": "Subtract allocated shares from payments made for every trip member.",
+			"instructions": "`calculate_balances(expenses, attendance)` returns paid minus owed for every trip member.\n\n1. Credit each known payer for the amount they paid.\n2. Subtract the shares returned for that expense's selected participants.\n\nExample: Ada pays `6` cents for three selected people; balances are `Ada: 4, Ben: -2, Chen: -2`.",
+			"inputs": ["Validated expenses", "Validated attendance", "Participant-selection and share functions"],
+			"outputs": ["Every trip member's balance in cents"],
 			"dependsOn": ["M2.2"],
-			"validation": ["The files for this step compile successfully."]
+			"validation": ["Balances credit the payer, subtract allocated shares and sum to zero."]
 		},
 		{
-			"id": "M4",
-			"title": "Produce settlement instructions",
-			"purpose": "Produce settlement instructions",
-			"instructions": "Generate stable transfers that clear balances and wire the CLI.",
+			"id": "M4.1",
+			"title": "Turn balances into settlement payments",
+			"purpose": "Turn balances into settlement payments",
+			"instructions": "`make_settlements(balances)` returns payments that clear the balances.\n\n1. Sort people who owe money and people who should receive it.\n2. Match the next pair and transfer the smaller outstanding amount until both lists are settled.\n\nExample: `{\"Ada\": 3, \"Ben\": -3}` produces one payment of `3` cents from Ben to Ada.",
+			"inputs": ["Zero-sum balances in cents"],
+			"outputs": ["Stable positive payments between different people"],
 			"dependsOn": ["M3"],
-			"validation": ["The files for this step compile successfully."]
+			"validation": ["Settlement payments clear the balances without changing the input mapping."]
+		},
+		{
+			"id": "M4.2",
+			"title": "Run the expense splitter from the command line",
+			"purpose": "Run the expense splitter from the command line",
+			"instructions": "`main()` reads expense, attendance, and output paths.\n\n1. Load the inputs and call the balance and settlement functions.\n2. Write stable JSON or report invalid input with exit code `2`.\n\nExample: `python -m trip_expenses --expenses expenses.json --attendance attendance.json --out result.json` writes balances and payments.",
+			"inputs": ["CLI input and output paths", "Validated-record and settlement functions"],
+			"outputs": ["result.json or an input error"],
+			"dependsOn": ["M4.1"],
+			"validation": ["The CLI writes balances and settlements for the all-attendees example."]
 		},
 		{
 			"id": "M5",
-			"title": "Verify settlement totals",
-			"purpose": "Verify settlement totals",
-			"instructions": "Run the supplied nominal all-attendees example and report that check.",
-			"dependsOn": ["M4"],
-			"validation": ["The nominal visible test passes."]
+			"title": "Check the supplied all-attendees example",
+			"purpose": "Check the supplied all-attendees example",
+			"instructions": "Run `python -m pytest -q tests` on the supplied all-attendees example. Report that result without claiming that differing activity attendance or full acceptance was tested.",
+			"inputs": ["Implemented CLI", "Supplied visible test"],
+			"outputs": ["Nominal test result"],
+			"dependsOn": ["M4.2"],
+			"validation": ["The supplied nominal visible test passes."]
 		}
 	],
 	"tree": {
 		"id": "root",
 		"goal": "Build a trip-expense splitter that calculates what each person owes for the activities they joined.",
-		"description": "Original user request",
+		"description": "1. Load expense and attendance records.\n2. Select participants, divide each expense, and calculate net balances.\n3. Produce settlement JSON through the CLI and check the supplied all-attendees example.",
+		"input": ["User-supplied input files and output location"],
+		"output": ["Generated application output", "Reported nominal check"],
 		"children": [
 			{
 				"id": "M1",
-				"goal": "Load trip records",
-				"description": "Load trip records",
+				"goal": "Load valid trip records",
+				"description": "1. Read expense records and validate their field types.\n2. Independently read the trip roster and activity attendance.",
+				"input": ["Expense and attendance JSON paths"],
+				"output": ["Validated expenses", "Validated roster and activity attendees"],
 				"children": [
 					{
 						"id": "M1.1",
-						"goal": "Read expenses",
-						"description": "Validate expense identifiers, payers and integer-cent amounts.",
-						"input": ["Current task inputs"],
-						"output": ["Read expenses"],
+						"goal": "Read valid expense records",
+						"description": "`read_expenses(path)` returns expense records from JSON.\n\n1. Require unique IDs and nonempty string IDs, activity names, and payer names.\n2. Require positive integer cents and reject booleans.\n\nExample: `amount_cents: 5` passes; `True` raises `ValueError`. Later modules check whether the named payer and activity exist.",
+						"input": ["Path to expenses.json"],
+						"output": ["Validated expense records"],
 						"moduleId": "M1.1"
 					},
 					{
 						"id": "M1.2",
-						"goal": "Read activity attendance",
-						"description": "Read the trip roster and each activity attendance list.",
-						"input": ["Current task inputs"],
-						"output": ["Read activity attendance"],
+						"goal": "Read valid activity attendance",
+						"description": "`read_attendance(path)` returns the trip roster and activity attendees.\n\n1. Require unique, nonempty person names.\n2. Require each activity to list known attendees without duplicates.\n\nExample: `dinner: [\"Ada\", \"Ben\"]` is valid when both are in the roster; unknown attendees raise `ValueError`.",
+						"input": ["Path to attendance.json"],
+						"output": ["Validated trip roster and activity attendees"],
 						"moduleId": "M1.2"
 					}
 				]
 			},
 			{
 				"id": "M2",
-				"goal": "Calculate individual shares",
-				"description": "Calculate individual shares",
+				"goal": "Calculate the shares for each expense",
+				"description": "1. Choose the participants who will share an expense.\n2. Divide its integer-cent amount among those selected people.",
+				"input": ["One expense", "Trip roster and attendance"],
+				"output": ["Exact cent shares for the selected people"],
 				"children": [
 					{
 						"id": "M2.1",
-						"goal": "Choose participants for each expense",
-						"description": "Use the complete trip roster as the participant list for each expense, keeping the allocation consistent across activities.",
-						"input": ["Current task inputs"],
-						"output": ["Choose participants for each expense"],
+						"goal": "Choose who shares each expense",
+						"description": "`participants_for(expense, attendance)` returns the people to charge.\n\n1. Check that the expense names a known activity.\n2. Return every trip member in alphabetical order so expenses use one consistent roster.\n\nExample: a dinner attended by Ada and Ben still returns `[\"Ada\", \"Ben\", \"Chen\"]` when Chen is on the trip.",
+						"input": ["One expense record", "Trip roster and activity attendance"],
+						"output": ["Alphabetically sorted participants for that expense"],
 						"moduleId": "M2.1"
 					},
 					{
 						"id": "M2.2",
-						"goal": "Divide expenses among participants",
-						"description": "Split integer cents among the supplied participants and assign remainder cents alphabetically.",
-						"input": ["Current task inputs"],
-						"output": ["Divide expenses among participants"],
+						"goal": "Split one expense into exact cent shares",
+						"description": "`divide_expense(amount_cents, participants)` returns each supplied participant's share.\n\n1. Sort the names and divide the amount into equal integer shares.\n2. Give remaining cents to the first names alphabetically.\n\nExample: `divide_expense(5, [\"Ben\", \"Ada\"])` returns `{\"Ada\": 3, \"Ben\": 2}`.",
+						"input": ["Expense amount in cents", "Selected participant names"],
+						"output": ["Participant-to-share mapping in cents"],
 						"moduleId": "M2.2"
 					}
 				]
@@ -112,25 +142,42 @@
 			{
 				"id": "M3",
 				"goal": "Calculate each person's net balance",
-				"description": "Subtract allocated shares from payments made for every trip member.",
-				"input": ["Current task inputs"],
-				"output": ["Calculate each person's net balance"],
+				"description": "`calculate_balances(expenses, attendance)` returns paid minus owed for every trip member.\n\n1. Credit each known payer for the amount they paid.\n2. Subtract the shares returned for that expense's selected participants.\n\nExample: Ada pays `6` cents for three selected people; balances are `Ada: 4, Ben: -2, Chen: -2`.",
+				"input": ["Validated expenses", "Validated attendance", "Participant-selection and share functions"],
+				"output": ["Every trip member's balance in cents"],
 				"moduleId": "M3"
 			},
 			{
 				"id": "M4",
-				"goal": "Produce settlement instructions",
-				"description": "Generate stable transfers that clear balances and wire the CLI.",
-				"input": ["Current task inputs"],
-				"output": ["Produce settlement instructions"],
-				"moduleId": "M4"
+				"goal": "Deliver command-line settlement results",
+				"description": "1. Turn net balances into payments.\n2. Connect input loading and calculation through the CLI and write result JSON.",
+				"input": ["Net balances", "CLI paths"],
+				"output": ["Runnable expense-splitting command", "Balances and payments JSON"],
+				"children": [
+					{
+						"id": "M4.1",
+						"goal": "Turn balances into settlement payments",
+						"description": "`make_settlements(balances)` returns payments that clear the balances.\n\n1. Sort people who owe money and people who should receive it.\n2. Match the next pair and transfer the smaller outstanding amount until both lists are settled.\n\nExample: `{\"Ada\": 3, \"Ben\": -3}` produces one payment of `3` cents from Ben to Ada.",
+						"input": ["Zero-sum balances in cents"],
+						"output": ["Stable positive payments between different people"],
+						"moduleId": "M4.1"
+					},
+					{
+						"id": "M4.2",
+						"goal": "Run the expense splitter from the command line",
+						"description": "`main()` reads expense, attendance, and output paths.\n\n1. Load the inputs and call the balance and settlement functions.\n2. Write stable JSON or report invalid input with exit code `2`.\n\nExample: `python -m trip_expenses --expenses expenses.json --attendance attendance.json --out result.json` writes balances and payments.",
+						"input": ["CLI input and output paths", "Validated-record and settlement functions"],
+						"output": ["result.json or an input error"],
+						"moduleId": "M4.2"
+					}
+				]
 			},
 			{
 				"id": "M5",
-				"goal": "Verify settlement totals",
-				"description": "Run the supplied nominal all-attendees example and report that check.",
-				"input": ["Current task inputs"],
-				"output": ["Verify settlement totals"],
+				"goal": "Check the supplied all-attendees example",
+				"description": "Run `python -m pytest -q tests` on the supplied all-attendees example. Report that result without claiming that differing activity attendance or full acceptance was tested.",
+				"input": ["Implemented CLI", "Supplied visible test"],
+				"output": ["Nominal test result"],
 				"moduleId": "M5"
 			}
 		]

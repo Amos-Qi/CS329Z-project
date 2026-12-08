@@ -1,4 +1,5 @@
 def merge_memories(documents):
+    """Merge equivalent wording and retain all current supporting source paths."""
     merged = {}
     for path, memories in sorted(documents.items()):
         for text in memories:

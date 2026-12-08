@@ -8,6 +8,7 @@ from .render import render
 
 
 def main():
+    """Run discovery, cache selection, extraction, merging and writing from CLI arguments."""
     parser = argparse.ArgumentParser(description='Build a wiki of current personal documents')
     parser.add_argument('input', type=Path)
     parser.add_argument('--out', type=Path, required=True)

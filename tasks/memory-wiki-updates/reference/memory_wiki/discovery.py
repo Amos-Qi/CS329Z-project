@@ -3,6 +3,7 @@ import os
 
 
 def discover(root, output):
+    """Return sorted supported source paths, excluding output files and symlinks."""
     result = []
     for directory, folders, names in os.walk(root, followlinks=False):
         base = Path(directory)

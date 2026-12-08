@@ -2,6 +2,7 @@ import json
 
 
 def read_expenses(path):
+    """Load expense records and validate unique IDs and positive integer cents."""
     items = json.loads(path.read_text(encoding='utf-8'))
     if not isinstance(items, list):
         raise ValueError('Expenses must be a list')

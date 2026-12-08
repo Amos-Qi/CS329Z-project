@@ -7,6 +7,7 @@ from .thumbnails import copy_previews
 
 
 def main():
+    """Validate CLI paths and timestamps, copy photos and render the timeline."""
     parser = argparse.ArgumentParser(description='Group photos by their local capture dates')
     parser.add_argument('input', type=Path)
     parser.add_argument('--out', type=Path, required=True)

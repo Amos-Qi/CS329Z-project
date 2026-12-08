@@ -36,8 +36,12 @@ ${IMPLEMENTATION_RULES}
 
 - Keep every generated or refined title and description concise and easy for a human to understand.
   This is a priority for all nodes, including leaves: use plain language, explain necessary technical
-  terms, and omit repetition and unnecessary detail. Aim for 1-3 short sentences per description;
+  terms, and omit repetition and unnecessary detail. Aim for 1-3 short sentences or a brief list;
   keep any required function contract and example compact without omitting essential behavior.
+- Format descriptions as concise Markdown. Use numbered lists for sequential steps and bullets for
+  independent details; put each item on its own line with a blank line before the list. Avoid packing
+  "First... Then... Finally..." into one paragraph. Use inline code for function names, parameters,
+  file paths and example values. Keep titles plain text; do not add headings for a short description.
 - Each subgoal does one and only one task: one necessary step toward its immediate parent's goal,
   with one clear, independently verifiable outcome. Split outcomes that can be completed or revised
   separately; keep focused tests with their outcome.
@@ -49,8 +53,8 @@ ${IMPLEMENTATION_RULES}
   concrete approach and important design decisions, rather than repeating the title. Every node,
   including a leaf, needs an approach. Refine it as the plan becomes clearer; preserve human edits.
 - For a function subgoal, include its name, inputs, expected output, processing logic and an example.
-  Example: shareExpense(amountCents, attendees) -> shares; divide the amount among only the event's
-  attendees and distribute remaining cents alphabetically; shareExpense(5, ["Ada", "Ben"]) -> {Ada: 3, Ben: 2}.
+  Example: \`shareExpense(amountCents, attendees) -> shares\`; divide the amount among only the event's
+  attendees and distribute remaining cents alphabetically; \`shareExpense(5, ["Ada", "Ben"]) -> {Ada: 3, Ben: 2}\`.
 - Separate infrastructure from features: "Serve the app over HTTP" and "Persist the leaderboard"
   are separate subgoals. Avoid broad buckets such as "Implement the backend".
 

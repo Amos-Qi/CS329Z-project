@@ -2,6 +2,7 @@ import json
 
 
 def discover(root):
+    """Read metadata and validate unique JPEG paths contained in the input folder."""
     photos = json.loads((root / 'photos.json').read_text(encoding='utf-8'))
     if not isinstance(photos, list):
         raise ValueError('photos.json must contain a list')
