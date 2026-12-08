@@ -21,7 +21,7 @@ import { call, fauxFactory, makeTask, PLAN, untilAborted, waitFor } from "./help
 
 vi.mock("node:fs", async () => {
 	const actual = await vi.importActual<typeof import("node:fs")>("node:fs");
-	return { ...actual, readFileSync: vi.fn(actual.readFileSync) };
+	return { ...actual, readFileSync: vi.fn(actual.readFileSync), readdirSync: vi.fn(actual.readdirSync) };
 });
 
 const APP_RUN = "20261205-120000-toy";
@@ -86,6 +86,22 @@ function badId(fn: () => unknown): unknown {
 }
 
 describe("listing app runs and Harbor trials", () => {
+	it("skips all Harbor discovery for app-only lists and preserves benchmark caches", () => {
+		appRun(APP_RUN);
+		harborTrial("job1", "trial1", 2000, RESULT);
+		const m = manager();
+		const dirs = vi.mocked(fs.readdirSync);
+		dirs.mockClear();
+		expect(m.listRuns("app").map((r) => r.runId)).toEqual([APP_RUN]);
+		expect(dirs.mock.calls.map(([path]) => String(path))).toEqual([runsDir]);
+		expect(m.listRuns()).toHaveLength(2);
+		m.listRuns("app");
+		const read = vi.mocked(fs.readFileSync);
+		read.mockClear();
+		expect(m.listRuns()).toHaveLength(2);
+		expect(read).not.toHaveBeenCalled();
+	});
+
 	it("reuses unchanged summaries and refreshes changed traces, late rewards and deleted runs", () => {
 		appRun(APP_RUN, events(APP_RUN, "toy", 1000, false));
 		harborTrial("job1", "trial1", 2000, undefined, jsonl(events("harbor-task", "harbor-task", 2000, false)));

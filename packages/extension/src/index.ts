@@ -657,6 +657,12 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 							},
 							{
 								modules: params.modules,
+								protectedInstructions: new Map(
+									(store.currentPlan?.moduleOrder ?? []).flatMap((id) => {
+										const current = store.latest(id);
+										return current?.author === "user" ? [[id, current.instructions] as const] : [];
+									}),
+								),
 								tree: params.tree,
 								signal,
 								...treeLimits,

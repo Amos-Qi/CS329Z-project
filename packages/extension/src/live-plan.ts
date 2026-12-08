@@ -33,6 +33,8 @@ export interface LivePlanOptions {
 	/** False when building a subtree whose root remains an executable child of a larger plan. */
 	rootIsRequest?: boolean;
 	modules?: PlannedModuleInput[];
+	/** Current human-authored instructions, keyed by module id; planner refinements cannot overwrite them. */
+	protectedInstructions?: ReadonlyMap<string, string>;
 	tree?: PlannedGoalInput;
 	signal?: AbortSignal;
 	/** The goal tree's limits (knobs maxDepth / maxNodes); absent: buildAgentPlanTree's defaults. */
@@ -136,8 +138,16 @@ export async function buildLivePlan(
 	// a planner child's prerequisites as its siblings' BFS paths, so they resolve to those siblings even when
 	// another branch has a goal with the same name
 	const siblingRefs = new Map<string, string[]>();
+	const refinedDescriptions = new Map<string, string>();
 	/** Asks the planner for one node until an answer passes checkPlanAnswer or the retries are spent. */
 	async function plannerDecision(context: PlanNodeContext): Promise<PlanNodeDecision> {
+		const draftId = draftAt.get(context.node.id)?.id;
+		const protectedHow = draftId ? options.protectedInstructions?.get(draftId) : undefined;
+		if (protectedHow !== undefined)
+			context = {
+				...context,
+				prompt: `${context.prompt}\nPreserve these human-authored instructions: ${JSON.stringify(protectedHow)}`,
+			};
 		const node = { path: context.node.id, depth: context.node.depth, goal: context.node.goal };
 		let rejected: string | undefined;
 		for (let answer = 1; ; answer++) {
@@ -180,6 +190,8 @@ export async function buildLivePlan(
 						);
 				});
 			}
+			if (protectedHow !== undefined) decision.description = protectedHow;
+			if (decision.description !== undefined) refinedDescriptions.set(context.node.id, decision.description.trim());
 			return decision;
 		}
 	}
@@ -247,12 +259,21 @@ export async function buildLivePlan(
 		goalReferences.set(node.goal, goalReferences.has(node.goal) ? null : leafIds);
 		if (node.isLeaf) {
 			const moduleId = leafIds[0] as string;
+			const protectedHow = draft?.id ? options.protectedInstructions?.get(draft.id) : undefined;
+			const refinedHow = refinedDescriptions.get(node.id);
+			const instructions =
+				protectedHow ??
+				(refinedHow !== undefined
+					? `${node.goal}\n\n${node.description}`
+					: (draft?.instructions ?? `${node.goal}\n\n${node.description}`));
+			// The displayed method must be the same one the implementation agent receives.
+			node.description = protectedHow ?? refinedHow ?? draft?.instructions ?? node.description;
 			modules.push({
 				...(draft ?? {}),
 				id: moduleId,
 				title: node.goal,
 				purpose: draft?.purpose ?? node.goal,
-				instructions: draft?.instructions ?? `${node.goal}\n\n${node.description}`,
+				instructions,
 				inputs: draft?.inputs ?? node.input,
 				outputs: draft?.outputs ?? node.output,
 				validation: leafCriteria(node.goal, draft, node.validation, node.output) ?? fallbackCriteria(node, draft),

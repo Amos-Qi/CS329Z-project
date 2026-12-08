@@ -318,12 +318,13 @@ export class RunManager implements RunBackend {
 		return this.cachedSummary(runId, file, () => recordedSummary(runId, readTrace(file)));
 	}
 
-	listRuns(): RunSummary[] {
+	listRuns(scope: "all" | "app" = "all"): RunSummary[] {
 		const summaries = new Map<string, RunSummary>();
 		const { runsDir } = this.config;
 		const names = existsSync(runsDir) ? (this.orWarn("the runs folder", runsDir, () => folders(runsDir)) ?? []) : [];
 		// each entry on its own: one unreadable trace must not break the list
 		for (const name of names) {
+			if (name === HARBOR_DIR) continue;
 			if (this.runs.has(name)) continue; // live runs already have an in-memory summary
 			const file = join(runsDir, name, "trace.jsonl");
 			// the panel opens a run by its id and the server refuses one outside RUN_ID, so such a folder
@@ -341,13 +342,16 @@ export class RunManager implements RunBackend {
 			);
 			if (summary) summaries.set(name, summary);
 		}
-		this.harbor = this.scanHarbor();
-		for (const [runId, trial] of this.harbor) {
-			const summary = this.orWarn(runId, trial.trace, () => this.harborSummary(runId, trial));
-			if (summary) summaries.set(runId, summary);
+		if (scope === "all") {
+			this.harbor = this.scanHarbor();
+			for (const [runId, trial] of this.harbor) {
+				const summary = this.orWarn(runId, trial.trace, () => this.harborSummary(runId, trial));
+				if (summary) summaries.set(runId, summary);
+			}
 		}
 		for (const run of this.runs.values()) summaries.set(run.runId, run.summary());
 		for (const runId of this.summaries.keys()) {
+			if (scope === "app" && this.summaries.get(runId)?.summary?.benchmark) continue;
 			if (!summaries.has(runId)) this.summaries.delete(runId);
 		}
 		return [...summaries.values()].sort((a, b) => b.startedAt - a.startedAt);

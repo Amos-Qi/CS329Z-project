@@ -34,6 +34,10 @@ ${IMPLEMENTATION_RULES}
 
 ## 3. Define smaller subgoals
 
+- Keep every generated or refined title and description concise and easy for a human to understand.
+  This is a priority for all nodes, including leaves: use plain language, explain necessary technical
+  terms, and omit repetition and unnecessary detail. Aim for 1-3 short sentences per description;
+  keep any required function contract and example compact without omitting essential behavior.
 - Each subgoal does one and only one task: one necessary step toward its immediate parent's goal,
   with one clear, independently verifiable outcome. Split outcomes that can be completed or revised
   separately; keep focused tests with their outcome.
@@ -41,8 +45,12 @@ ${IMPLEMENTATION_RULES}
   it achieves in plain language; keep implementation details, syntax and contracts in description.
   Example: "Read which private members the user wants documented", rather than
   "Parse :private-members: option with optional arguments".
-- For a function subgoal, put its name, inputs, expected output and an example in the description.
-  Example: add(a: number, b: number) -> number; return the sum; add(2, 3) -> 5.
+- The title states WHAT to achieve; the description explains HOW to achieve it. Describe the
+  concrete approach and important design decisions, rather than repeating the title. Every node,
+  including a leaf, needs an approach. Refine it as the plan becomes clearer; preserve human edits.
+- For a function subgoal, include its name, inputs, expected output, processing logic and an example.
+  Example: shareExpense(amountCents, attendees) -> shares; divide the amount among only the event's
+  attendees and distribute remaining cents alphabetically; shareExpense(5, ["Ada", "Ben"]) -> {Ada: 3, Ben: 2}.
 - Separate infrastructure from features: "Serve the app over HTTP" and "Persist the leaderboard"
   are separate subgoals. Avoid broad buckets such as "Implement the backend".
 
@@ -54,6 +62,8 @@ ${IMPLEMENTATION_RULES}
 - Before returning a split, examine the subgoals together: each must be necessary, their outputs
   must supply the inputs needed by later steps, and completing them in dependency order must
   fulfill the entire parent goal. Fix missing steps, overlapping work and incompatible contracts.
+- Each direct child is one step of its parent's HOW. The children together must carry out the
+  parent's described approach and achieve its WHAT; refine the description to match the accepted steps.
 - Record true prerequisites with dependsOn and order prerequisites first. Leave independent
   subgoals independent; do not add dependencies just to force a sequence.`;
 

@@ -118,7 +118,7 @@ describe("Home", () => {
 
 	it("puts Start a run first, then the runs, and the skin chooser last", () => {
 		const headings = [...home().matchAll(/<h2 id="(\w+)">/g)].map((m) => m[1]);
-		expect(headings).toEqual(["hStart", "hRuns", "hLook"]);
+		expect(headings).toEqual(["hStart", "hRuns", "hBench", "hLook"]);
 	});
 
 	it("opens with the skin's entrances (it settles only once the skin changes while it is open)", () => {
@@ -158,6 +158,7 @@ describe("Home's SWE-bench section (Harbor trials the server lists)", () => {
 		renderToStaticMarkup(
 			createElement(RunLists, {
 				runs,
+				benchmarkOpen: true,
 				tasks: [{ id: "toy-tree", title: "Toy tree", split: "dev", variants: [], scripted: true }],
 				onOpen: () => {},
 			}),
@@ -167,7 +168,7 @@ describe("Home's SWE-bench section (Harbor trials the server lists)", () => {
 		const html = lists([app, trial("astropy__astropy-12907__a1b2", 0)]);
 		expect([...html.matchAll(/<h2 id="(\w+)">/g)].map((m) => m[1])).toEqual(["hRuns", "hBench"]);
 		expect(html).toMatch(/<h2 id="hBench">(<svg.*?<\/svg>)?SWE-bench<\/h2>/);
-		const [runs, bench] = html.split('<section class="hcard" aria-labelledby="hBench">');
+		const [runs, bench] = html.split('<details class="hcard" aria-labelledby="hBench" open="">');
 		expect(runs).toContain("Toy tree");
 		expect(runs).not.toContain("astropy");
 		expect(bench).toContain("astropy__astropy-12907");
@@ -191,7 +192,7 @@ describe("Home's SWE-bench section (Harbor trials the server lists)", () => {
 
 	it("keeps a trial's tag whole on a narrow row (it wraps under the instance); an app run's row is as before", () => {
 		const html = lists([app, { ...app, runId: "r2", variant: "misleading-doc" }, trial("b__b-2__x", 0)]);
-		const [runs, bench] = html.split('<section class="hcard" aria-labelledby="hBench">');
+		const [runs, bench] = html.split('<details class="hcard" aria-labelledby="hBench" open="">');
 		// the wrap rules live in styles/base.css (.rlb .nm.trial); the markup only names them
 		expect(bench).toContain('<span class="nm trial">');
 		expect(bench).toContain('<span class="inst">b__b-2</span>');

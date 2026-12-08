@@ -16,7 +16,7 @@ export class AgentPlanTreeNode implements PlanNodeSpec {
 	readonly parentId: string | null;
 	readonly depth: number;
 	readonly goal: string;
-	readonly description: string;
+	description: string;
 	readonly input: string[];
 	readonly output: string[];
 	readonly dependsOn: string[];
@@ -50,8 +50,8 @@ export class AgentPlanTreeNode implements PlanNodeSpec {
 
 /** A leaf answer may carry its done-when criteria (observable checks), which become the module's validation. */
 export type PlanNodeDecision =
-	| { splittable: false; validation?: string[] }
-	| { splittable: true; children: PlanNodeSpec[] };
+	| { splittable: false; description?: string; validation?: string[] }
+	| { splittable: true; description?: string; children: PlanNodeSpec[] };
 
 export interface PlanNodeContext {
 	node: Readonly<PlanNodeSpec> & { id: string; depth: number };
@@ -99,9 +99,11 @@ export function buildPlanNodePrompt(
 	return `${PLAN_TREE_RULES}
 
 Assess only the current node. Do not execute the task or recursively expand its children.
-If unsplittable, return {"splittable":false,"validation":["…"]} with 1-4 observable checks that prove this
+If unsplittable, return {"splittable":false,"description":"…","validation":["…"]} with 1-4 observable checks that prove this
 goal is done (a test that passes, a command and its expected output, a visible behaviour). Do not restate the goal.
-Otherwise return {"splittable":true,"children":[...]} with at least two strictly smaller subgoals.
+Otherwise return {"splittable":true,"description":"…","children":[...]} with at least two strictly smaller subgoals.
+In either answer, description explains HOW to achieve the current goal, refining its existing approach.
+For a split, summarize how the direct children work together; for a leaf, state its concrete method.
 Each child must have goal and description strings and input and output arrays of strings.
 Optional dependsOn arrays must reference sibling goal names.
 Do not repeat the current goal or an ancestor as a child. Return only JSON, without Markdown.
@@ -147,6 +149,7 @@ export async function buildAgentPlanTree(
 		});
 		options.signal?.throwIfAborted();
 		validateDecision(decision);
+		if (decision.description !== undefined) node.description = decision.description.trim();
 		if (!decision.splittable) {
 			node.status = "leaf";
 			if (decision.validation) node.validation = [...decision.validation];
@@ -214,8 +217,15 @@ function validateSpec(value: unknown): asserts value is PlanNodeSpec {
 
 /** The structural check of one planner decision (plan-validate.ts's checkPlanAnswer adds the context checks). */
 export function validateDecision(value: unknown): asserts value is PlanNodeDecision {
-	const decision = value as Partial<{ splittable: boolean; children: unknown[]; validation: unknown }> | null;
+	const decision = value as Partial<{
+		splittable: boolean;
+		description: unknown;
+		children: unknown[];
+		validation: unknown;
+	}> | null;
 	if (!decision || typeof decision.splittable !== "boolean") throw new Error("Expected a splittable boolean.");
+	if (decision.description !== undefined && (typeof decision.description !== "string" || !decision.description.trim()))
+		throw new Error("A decision's description must be a nonempty explanation of how to achieve the goal.");
 	if (!decision.splittable) {
 		if (decision.children !== undefined) throw new Error("A leaf decision must not include children.");
 		if (

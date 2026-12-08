@@ -13,6 +13,38 @@ const spec = (goal: string, dependsOn?: string[]) => ({
 const split = (...children: ReturnType<typeof spec>[]) => ({ splittable: true as const, children });
 
 describe("live plan refinement", () => {
+	it("uses a refined leaf method in both the tree and executable draft instructions", async () => {
+		const how = "Divide each expense among its event attendees, distributing remaining cents alphabetically.";
+		const plan = await buildLivePlan("Settle trip expenses", async () => ({ splittable: false, description: how }), {
+			modules: [
+				{ id: "M1", title: "Calculate shares", purpose: "Shares", instructions: "Calculate shares." },
+				{ id: "M2", title: "Settle balances", purpose: "Settlement", instructions: "Settle balances." },
+			],
+		});
+		expect(plan.tree.children?.[0]?.description).toBe(how);
+		expect(plan.modules[0]?.instructions).toBe(`Calculate shares\n\n${how}`);
+	});
+
+	it("keeps human instructions in the tree and implementation even when the planner proposes another method", async () => {
+		const human = "Use only each event's attendees. Never include the entire trip roster.";
+		const plan = await buildLivePlan(
+			"Settle trip expenses",
+			async ({ node, prompt }) => {
+				if (node.goal === "Calculate shares") expect(prompt).toContain(human);
+				return { splittable: false, description: "Divide expenses among the entire trip roster." };
+			},
+			{
+				modules: [
+					{ id: "M1", title: "Calculate shares", purpose: "Shares", instructions: "Old draft." },
+					{ id: "M2", title: "Settle balances", purpose: "Settlement", instructions: "Settle balances." },
+				],
+				protectedInstructions: new Map([["M1", human]]),
+			},
+		);
+		expect(plan.modules[0]?.instructions).toBe(human);
+		expect(plan.tree.children?.[0]?.description).toBe(human);
+	});
+
 	it("recursively refines a flat draft instead of accepting its coarse modules as leaves", async () => {
 		const visited: string[] = [];
 		const progress: LivePlanProgress[] = [];

@@ -3085,6 +3085,33 @@ button.frow[aria-disabled="true"]:hover {
 	flex-direction: column;
 	gap: 12px;
 }
+.hcard > summary {
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	list-style: none;
+	gap: 12px;
+}
+.hcard > summary::-webkit-details-marker {
+	display: none;
+}
+.hcard > summary::after {
+	content: "";
+	flex-shrink: 0;
+	border-top: 5px solid transparent;
+	border-bottom: 5px solid transparent;
+	border-left: 6px solid currentColor;
+}
+.hcard[open] > summary::after {
+	transform: rotate(90deg);
+}
+.home .hcard > summary h2 {
+	display: inline-flex;
+}
+.hcard[open] > summary {
+	margin-bottom: 12px;
+}
 /* Start a run: the three selects, Pause after plan and Start on one line where the row has room (a
    desktop's Home), the task (the first select, the longest text) taking most of the room left; on a
    narrower row the task and its variant share the first line and the agent, the checkbox and Start go

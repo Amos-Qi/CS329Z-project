@@ -345,6 +345,16 @@ describe("HTTP: starting runs", () => {
 });
 
 describe("HTTP: reading", () => {
+	it("forwards app-only run listings and rejects unknown scopes", async () => {
+		const { backend } = fakeBackend();
+		const listRuns = vi.spyOn(backend, "listRuns");
+		const app = makeApp({ backend });
+		expect((await call(app, { url: "/api/runs?scope=app" })).status).toBe(200);
+		expect(listRuns).toHaveBeenLastCalledWith("app");
+		expectError(await call(app, { url: "/api/runs?scope=unknown" }), 400, "bad_request");
+		expect(listRuns).toHaveBeenCalledTimes(1);
+	});
+
 	it("serves info, tasks and runs", async () => {
 		const app = makeApp();
 		const info = await call(app, { url: "/api/info" });

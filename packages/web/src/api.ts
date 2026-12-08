@@ -131,8 +131,8 @@ export const api = {
 	info: () => getJson<ServerInfo>("/api/info"),
 	/** GET /api/tasks */
 	tasks: () => getJson<TaskSummary[]>("/api/tasks"),
-	/** GET /api/runs: live and recorded runs. */
-	runs: () => getJson<RunSummary[]>("/api/runs"),
+	/** App-only requests skip Harbor scans; all includes SWE-bench trials. */
+	runs: (scope: "all" | "app" = "all") => getJson<RunSummary[]>(scope === "app" ? "/api/runs?scope=app" : "/api/runs"),
 	/** GET /api/runs/:id: one run's summary (a benchmark trial's carries `benchmark`); 404 for a run the server does not list. */
 	run: (runId: string) => getJson<RunSummary>(`/api/runs/${encodeURIComponent(runId)}`),
 	/** POST /api/runs: starts a live run; rejects with the server's error message. */

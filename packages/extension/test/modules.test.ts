@@ -1928,7 +1928,7 @@ describe("modules extension", () => {
 				},
 			);
 			await ctx.session.prompt("Build app");
-			expect(prompts[0]).toContain('If unsplittable, return {"splittable":false,"validation":["…"]}');
+			expect(prompts[0]).toContain('If unsplittable, return {"splittable":false,"description":"…","validation":["…"]}');
 			expect(reduceTrace(events).modules.M1?.latest.validation).toEqual(["npm test passes"]);
 		});
 

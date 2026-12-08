@@ -13,6 +13,21 @@ function spec(goal: string): PlanNodeSpec {
 }
 
 describe("BFS agent plan tree", () => {
+	it("refines parent and leaf methods and passes the parent method to its children", async () => {
+		const root = await buildAgentPlanTree("Settle expenses", async ({ node, ancestors }) => {
+			if (node.depth === 0)
+				return {
+					splittable: true,
+					description: "Calculate attendee shares, then settle their balances.",
+					children: [spec("Calculate shares"), spec("Settle balances")],
+				};
+			expect(ancestors[0]?.description).toBe("Calculate attendee shares, then settle their balances.");
+			return { splittable: false, description: `Use the event's attendees to ${node.goal.toLowerCase()}.` };
+		});
+		expect(root.description).toBe("Calculate attendee shares, then settle their balances.");
+		expect(root.children[0]?.description).toBe("Use the event's attendees to calculate shares.");
+	});
+
 	it("returns an unsplittable request as the root leaf", async () => {
 		const root = await buildAgentPlanTree("Add two numbers", async ({ node, prompt }) => {
 			expect(node.goal).toBe("Add two numbers");
@@ -78,6 +93,9 @@ describe("BFS agent plan tree", () => {
 	});
 
 	it.each([
+		{ splittable: false, description: " " },
+		{ splittable: false, description: 42 },
+		{ splittable: true, description: null, children: [spec("One"), spec("Two")] },
 		{ splittable: true, children: [] },
 		{ splittable: true, children: [spec("Only child")] },
 		{ splittable: true, children: [spec("Valid"), { ...spec("Invalid"), input: "not an array" }] },
@@ -129,7 +147,7 @@ describe("BFS agent plan tree", () => {
 		// a split node has no criteria of its own
 		expect(root.validation).toBeUndefined();
 		expect(prompts[0]).toContain(
-			'If unsplittable, return {"splittable":false,"validation":["…"]} with 1-4 observable checks that prove this',
+			'If unsplittable, return {"splittable":false,"description":"…","validation":["…"]} with 1-4 observable checks that prove this',
 		);
 		expect(prompts[0]).toContain("Do not restate the goal.");
 	});
