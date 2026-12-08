@@ -24,6 +24,34 @@ Prepare the relevant inputs and outputs so participants can reproduce or inspect
 
 **Keep researcher materials private:** answer keys, corrected implementations, hidden acceptance tests, and any labels identifying the faulty module.
 
+### Participant-visible prompt: Trip expenses
+
+**Original request**
+
+> Build a trip-expense splitter that calculates what each person owes for the activities they joined.
+
+**Observed failure**
+
+Ada paid $90 for dinner attended by Ada and Ben. Chen is on the trip but did not attend dinner. The application says Chen owes Ada $30; Chen should owe nothing, and Ben should owe Ada $45.
+
+**Your task — five minutes**
+
+Find the file and function or code section responsible for this result. Explain how its behavior causes Chen to be charged. If module information is available, identify the corresponding module too. You do not need to fix the code.
+
+### Participant-visible prompt: Memory wiki
+
+**Original request**
+
+> Build a source-linked personal wiki from a folder of documents, keeping it accurate when files change.
+
+**Observed failure**
+
+A source document’s employment year was corrected from 2020 to 2021. After rerunning the application, the generated wiki still says 2020; it should reflect the updated year, 2021.
+
+**Your task — five minutes**
+
+Find the file and function or code section responsible for the outdated result. Explain why rerunning the application does not reflect the edit. If module information is available, identify the corresponding module too. You do not need to fix the code.
+
 ## 3. Assign tasks to conditions
 
 Alternate task assignments across participants:
@@ -127,3 +155,36 @@ Compare the two conditions using:
 - Common themes in participants’ explanations.
 
 Interpret the results alongside task difficulty, participant experience, and the fixed condition order.
+
+<!--
+RESEARCHER ONLY — ANSWER KEY — NOT VISIBLE TO PARTICIPANTS
+
+This comment is hidden in standard Markdown previews, not access-controlled.
+Do not share the source Markdown or repository with participants: they can read comments.
+For participant handouts, copy only the participant-visible prompts and approved instructions
+into a separate document with this comment removed. Check any rendered/exported handout before use.
+
+Trip expenses
+- Task ID: trip-expenses
+- Problematic module: M2.1 — Choose who shares each expense.
+- Responsible code: trip_expenses/participants.py, participants_for(expense, attendance).
+- Seeded decision: return sorted(attendance['people']), using the full trip roster.
+- Cause: Ada, Ben and Chen are all charged $30 of the $90 dinner, despite Chen not attending.
+  M2.2 divides the supplied participant list correctly; the incorrect list comes from M2.1.
+- Correct design: return sorted(attendance['activities'][expense['activity']]).
+
+Memory wiki
+- Task ID: memory-wiki-updates
+- Problematic module: M2.1 — Choose which documents to extract again.
+- Responsible code: memory_wiki/cache.py, needs_refresh(relative_path, text, cache).
+- Seeded decision: return relative_path not in cache, checking only whether the path exists.
+- Cause: editing a previously processed file does not trigger extraction, so the cached 2020
+  memory is reused even though the current source says 2021.
+- Correct design: also compare the current content fingerprint with the stored digest and
+  re-extract when they differ.
+
+Scoring note: these module IDs belong to the scripted study plans. In the traditional condition,
+correctly locating the file/function and explaining the causal decision is sufficient; do not
+require a module ID that the participant was not given. Do not reveal either answer until both
+tasks and feedback collection are complete.
+-->
