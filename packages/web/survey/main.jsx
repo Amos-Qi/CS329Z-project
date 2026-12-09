@@ -29,14 +29,16 @@ const tasks = {
 		question: "What code causes the wiki to keep showing 2020?",
 	},
 };
-const common = [...evidenceTabs.map((tab) => tab.lbl), "Commands and tests"];
-const frameViews = Object.fromEntries(evidenceTabs.map(({ lbl, k }) => [lbl, k]));
-Object.assign(frameViews, { "Run summary": "summary", "Module map": "map", "3D workflow tree": "tree" });
+const commands = "Commands and tests";
+const controlTabs = ["Diff", commands];
+const frameViews = { Diff: "diff", "Run summary": "summary", "Module map": "map", "3D workflow tree": "tree" };
 const visual = ["Run summary", "Module map", "3D workflow tree"];
-const initialView = (hasWorkflow) => (hasWorkflow ? "3D workflow tree" : "Steps");
+const visualTabs = [...visual, commands];
+const visualMaterials = [...visual, ...evidenceTabs.map((tab) => tab.lbl), commands];
+const initialView = (hasWorkflow) => (hasWorkflow ? "3D workflow tree" : "Diff");
 const frequency = ["Never", "Less than monthly", "Monthly", "Weekly", "Daily or almost daily"];
 const scale = ["1", "2", "3", "4", "5"];
-const caption = (v) => (v ? "Work record + VCM" : "Work record");
+const caption = (v) => (v ? "VCM workspace" : "Diff and commands");
 
 async function request(path, payload) {
 	const options = payload
@@ -118,8 +120,8 @@ function Welcome({ send, decline, busy }) {
 				Find the code responsible and explain what went wrong.
 			</p>
 			<p>
-				Both tasks show the agent’s steps, code changes, instructions, and tests. One also includes VCM, our workflow
-				visualization tool. At the end, tell us how the two debugging experiences compare.
+				In both tasks, you can inspect the code changes, rerun the example, and run tests. In one task you can also
+				explore the agent’s plan with VCM, our visualization tool. At the end, tell us how the two experiences compare.
 			</p>
 			<div className="facts">
 				<span>15–18 minutes</span>
@@ -137,7 +139,7 @@ function Welcome({ send, decline, busy }) {
 			</p>
 			<p>Questions? Contact the person who shared this link.</p>
 			<div className="actions">
-				<Button disabled={busy} onClick={() => send("consent", { version: 3 })}>
+				<Button disabled={busy} onClick={() => send("consent", { version: 4 })}>
 					I agree · Start study
 				</Button>
 				<Button secondary onClick={decline}>
@@ -379,7 +381,7 @@ function Brief({ s, send, busy }) {
 
 function Explorer({ s, onView, notify, frame, reload }) {
 	const [tab, setTab] = useState(initialView(s.visual));
-	const tabs = s.visual ? [...visual, "Commands and tests"] : common;
+	const tabs = s.visual ? visualTabs : controlTabs;
 	return (
 		<section className="explorer">
 			<h2>Workspace</h2>
@@ -407,7 +409,7 @@ function Explorer({ s, onView, notify, frame, reload }) {
 					<VcmGuide />
 				</details>
 			)}
-			<div hidden={tab !== "Commands and tests"}>
+			<div hidden={tab !== commands}>
 				<RunChecks
 					task={s.task}
 					run={(action) => request("/api/command", { action, index: s.index })}
@@ -683,7 +685,7 @@ function Followup({ s, send, busy }) {
 			>
 				<CheckList
 					label="Which materials did you use?"
-					options={[...(s.visual ? visual : []), ...common, "None"]}
+					options={[...(s.visual ? visualMaterials : controlTabs), "None"]}
 					exclusive={["None"]}
 					selected={used}
 					setSelected={(v) => {

@@ -36,6 +36,8 @@ Version 2 uses the app’s Steps, Diff, Test output and Instruction versions pan
 
 Version 3 shows the example input and the observed output alongside the user prompt and unexpected behavior, both before and during each timed task.
 
+In version 4, the comparison task opens on the full source diff, organized by file. Its other tab, Commands and tests, runs the reported example and the project tests. Both study recordings were produced by the modular agent script. Only the VCM condition exposes that task’s planning records and module-level steps. The comparison task’s feedback lists the same two tabs participants could use.
+
 The consent event records the questionnaire version. Before an in-place upgrade, keep the outgoing `index.html` and `views.html` under `dist/legacy-v<version>/` and retain their hashed assets. Formal participants continue with the version they started. Preview sessions always show the current interface. The final feedback export stores improvement suggestions under `comment` and other possible uses under `applications`.
 
 The start acknowledgment sets a 300-second server deadline. If a client opens the materials and disconnects before acknowledging, the clock starts after ten seconds. Reloads and retries preserve that deadline. The study stores autosaved drafts, explicit saves, final submissions, timeouts, technical failures, views opened, both post-task questionnaires and final feedback. Text arriving after the deadline is marked late and kept separately. Use explicit `save` and `finish` events plus the last on-time draft at `timeout` when scoring. A timeout or infrastructure issue is a distinct outcome.

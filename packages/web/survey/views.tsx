@@ -2,14 +2,15 @@ import { isTestCommand, reduceTrace, type TraceEvent } from "@vcm/protocol";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { parseTestRun } from "../../extension/src/capture.ts";
-import { EvidenceBody, Work } from "../src/components/ModuleCard.tsx";
+import { Work } from "../src/components/ModuleCard.tsx";
 import { SummaryMap } from "../src/components/SummaryMap.tsx";
 import { WorkflowTree3D } from "../src/components/WorkflowTree3D.tsx";
 import { NO_CONTROLS } from "../src/controls.ts";
-import { buildPanel, type Panel } from "../src/model/panel.ts";
-import { type EvTab, type Ui, useUi } from "../src/state/ui.ts";
-import { evidenceTabs } from "../src/ui/evidence-tabs.ts";
+import type { CodeLine } from "../src/model/format.ts";
+import { buildPanel } from "../src/model/panel.ts";
+import { useUi } from "../src/state/ui.ts";
 import { IconSprite } from "../src/ui/icons.tsx";
+import { CodeBlock } from "../src/ui/primitives.tsx";
 import { hideTip, installTooltips } from "../src/ui/tooltip.ts";
 import "../src/styles/base.css";
 import "../src/skins/corporate/skin.css";
@@ -18,28 +19,45 @@ import "./views.css";
 
 const root = createRoot(document.getElementById("root")!);
 const view = new URLSearchParams(location.search).get("view");
-const evidenceTab = evidenceTabs.find((tab) => tab.k === view);
 function tellStudy(message: string) {
 	if (window.parent !== window) window.parent.postMessage(message, location.origin);
 }
 
-function WorkRecord({ panel, ui, tab }: { panel: Panel; ui: Ui; tab: EvTab }) {
-	const entries = panel.modules.filter((m) =>
-		tab === "steps" ? m.steps.length : tab === "diff" ? m.files.length : tab === "tests" ? m.tests : m.versions.length,
-	);
+function FileDiff({ patch }: { patch: string }) {
+	useEffect(() => {
+		tellStudy("study-view-ready");
+	}, []);
+	const sections = patch.split(/(?=^diff --git )/m).filter(Boolean);
 	return (
-		<section className="work-record" aria-label={evidenceTab?.lbl}>
-			{entries.length === 0 && <p>No {evidenceTab?.lbl.toLowerCase()} was recorded for this task.</p>}
-			{entries.map((m) => (
-				<details key={m.id} className="record-entry" open={tab === "steps" || tab === "tests" || undefined}>
-					<summary>
-						{m.title}
-						{m.files.length > 0 && <small>{m.files.map((file) => file.path).join(" · ")}</small>}
-					</summary>
-					<EvidenceBody ui={ui} mod={m} tab={tab} />
-				</details>
-			))}
-		</section>
+		<main className="recording" aria-label="Diff">
+			{!sections.length && <p>No file changes.</p>}
+			{sections.map((section) => {
+				const [header, ...rows] = section.replace(/\n$/, "").split("\n");
+				const firstHunk = rows.findIndex((line) => line.startsWith("@@"));
+				const metadata = firstHunk < 0 ? rows : rows.slice(0, firstHunk);
+				const pathLine =
+					metadata.find((line) => line.startsWith("+++ ") && line !== "+++ /dev/null") ??
+					metadata.find((line) => line.startsWith("--- ") && line !== "--- /dev/null");
+				const path =
+					pathLine
+						?.slice(4)
+						.replace(/^[ab]\//, "")
+						.trimEnd() ?? header;
+				const content = firstHunk < 0 ? rows : rows.slice(firstHunk);
+				const lines = content.map((line): CodeLine => {
+					if (line.startsWith("+")) return ["a", line];
+					if (line.startsWith("-")) return ["d", line];
+					if (line.startsWith("@@") || line.startsWith("\\")) return ["h", line];
+					return ["c", line];
+				});
+				return (
+					<article key={header} className="file-diff">
+						<h2>{path}</h2>
+						<CodeBlock lines={lines} label={`Diff for ${path}`} />
+					</article>
+				);
+			})}
+		</main>
 	);
 }
 
@@ -98,13 +116,6 @@ function RecordedView({ events }: { events: TraceEvent[] }) {
 		setDetail(true);
 	};
 	const chartName = view === "tree" ? "3D workflow tree" : "Module map";
-	if (evidenceTab)
-		return (
-			<main className="recording">
-				<IconSprite />
-				<WorkRecord panel={panel} ui={ui} tab={evidenceTab.k} />
-			</main>
-		);
 	if (!panel.summary) return <p>Run summary unavailable.</p>;
 	return (
 		<main className="recording">
@@ -144,12 +155,17 @@ function RecordedView({ events }: { events: TraceEvent[] }) {
 		</main>
 	);
 }
-fetch(evidenceTab ? "/api/evidence" : "/api/trace")
-	.then(async (r) => {
-		if (!r.ok) throw Error();
-		root.render(<RecordedView events={await r.json()} />);
-	})
-	.catch(() => {
-		tellStudy("study-view-error");
-		root.render(<p>This view could not load. Return to the study to retry.</p>);
-	});
+async function loadView() {
+	if (view !== "diff" && view !== "tree" && view !== "map" && view !== "summary") throw Error("Unknown view");
+	const response = await fetch(view === "diff" ? "/api/diff" : "/api/trace");
+	if (!response.ok) throw Error("View unavailable");
+	const data = await response.json();
+	if (view === "diff") {
+		if (typeof data.diff !== "string") throw Error("Invalid patch");
+		root.render(<FileDiff patch={data.diff} />);
+	} else root.render(<RecordedView events={data} />);
+}
+loadView().catch(() => {
+	tellStudy("study-view-error");
+	root.render(<p>This view could not load. Return to the study to retry.</p>);
+});

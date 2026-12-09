@@ -13,6 +13,8 @@ SCHEDULE = {
     "B1": [("memory-wiki-updates", False), ("trip-expenses", True)],
     "B2": [("trip-expenses", True), ("memory-wiki-updates", False)],
 }
+CURRENT_VERSION = 4
+CONTROL_VIEWS = ["Diff", "Commands and tests"]
 VIEWS = [
     "Steps",
     "Diff",
@@ -68,10 +70,19 @@ def now_ms():
     return int(time.time() * 1000)
 
 
+def consent_version(db, token):
+    row = db.execute(
+        "SELECT json_extract(data, '$.version') FROM events WHERE token=? AND kind='consent' LIMIT 1",
+        (token,),
+    ).fetchone()
+    return row[0] if row else None
+
+
 class Study:
-    def __init__(self, path, clock=now_ms):
+    def __init__(self, path, clock=now_ms, *, preview=False):
         self.path = Path(path)
         self.clock = clock
+        self.preview = preview
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self.connect()) as db:
             db.executescript("""
@@ -96,11 +107,7 @@ class Study:
 
     def interface_version(self, token):
         with closing(self.connect()) as db:
-            row = db.execute(
-                "SELECT json_extract(data, '$.version') FROM events WHERE token=? AND kind='consent' LIMIT 1",
-                (token,),
-            ).fetchone()
-            return row[0] if row else None
+            return consent_version(db, token)
 
     def maintain(self):
         with closing(self.connect()) as db:
@@ -160,6 +167,12 @@ class Study:
                 if action == "state":
                     return {"stage": "welcome", "now": at}
                 require(action == "consent", "Please start with consent.", 409)
+                version = data.get("version")
+                require(
+                    type(version) is int and version == CURRENT_VERSION,
+                    "The questionnaire has been updated. Reload this page to start.",
+                    409,
+                )
                 counts = dict(
                     db.execute("SELECT arm,count(*) FROM sessions GROUP BY arm")
                 )
@@ -172,10 +185,10 @@ class Study:
                     "INSERT INTO sessions VALUES(?,?,?,?)",
                     (token, arm, at, json.dumps(s)),
                 )
-                version = data.get("version", 1)
-                require(type(version) is int and version in (1, 2, 3), "Please reload this questionnaire.")
                 self.event(db, token, s, "consent", at, {"version": version})
             else:
+                version = CURRENT_VERSION if self.preview else consent_version(db, token)
+                require(version is not None, "Could not verify your questionnaire version.", 409)
                 s = json.loads(row["state"])
                 arm = row["arm"]
                 self.expire(db, token, s, at)
@@ -186,22 +199,24 @@ class Study:
                         "SELECT 1 FROM events WHERE token=? AND request_id=?",
                         (token, rid),
                     ).fetchone():
-                        self.advance(db, token, s, arm, action, data, rid, at)
+                        self.advance(db, token, s, arm, version, action, data, rid, at)
             self.write(db, token, s)
             db.commit()
             task, visual = SCHEDULE[arm][s["index"]]
-            public = {**s, "now": at, "task": task, "visual": visual}
+            public = {**s, "now": at, "task": task, "visual": visual, "version": version}
             if s["stage"] in ("feedback", "done"):
                 public["order"] = [
                     {"title": TITLES[t], "visual": v} for t, v in SCHEDULE[arm]
                 ]
             return public
 
-    def advance(self, db, token, s, arm, action, data, rid, at):
+    def advance(self, db, token, s, arm, version, action, data, rid, at):
         stage = s["stage"]
         idx = s["index"]
         task, visual = SCHEDULE[arm][idx]
         views = VIEWS + (VISUALS if visual else [])
+        if not visual and version >= 4:
+            views = CONTROL_VIEWS
         if action == "leave":
             require(stage not in ("done", "left"), "This session has ended.", 409)
             self.event(db, token, s, "leave", at, {}, rid)

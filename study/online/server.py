@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from materials import ROOT, TASKS, read_case, run_example
-from store import Problem, Study, require
+from store import CURRENT_VERSION, Problem, Study, require
 
 DIST = ROOT / "packages/web/survey/dist"
 COOKIE = "debug_study"
@@ -126,7 +126,7 @@ class ParticipantHandler(BaseHTTPRequestHandler):
                 {**study.call(token), "preview": self.server.preview},
                 cookie=raw if new else None,
             )
-        elif path in ("/api/materials", "/api/trace", "/api/evidence"):
+        elif path in ("/api/diff", "/api/materials", "/api/trace", "/api/evidence"):
             state = study.call(token)
             require(
                 state["stage"] in ("loading", "active"),
@@ -134,7 +134,14 @@ class ParticipantHandler(BaseHTTPRequestHandler):
                 403,
             )
             case = self.server.cases[state["task"]]
-            if path == "/api/materials":
+            require(
+                path == "/api/diff" or state["visual"] or state["version"] < 4,
+                "This view is unavailable for this task.",
+                403,
+            )
+            if path == "/api/diff":
+                result = {"diff": case["diff"]}
+            elif path == "/api/materials":
                 result = {k: case[k] for k in ("files", "examples", "diff")}
             elif path == "/api/evidence":
                 result = case["evidence"]
@@ -161,7 +168,7 @@ class ParticipantHandler(BaseHTTPRequestHandler):
                     if re.fullmatch(r"[0-9a-f]{64}", raw):
                         token = hashlib.sha256(raw.encode()).hexdigest()
                         version = self.server.study.interface_version(token)
-                        if version in (1, 2):
+                        if version is not None and version < CURRENT_VERSION:
                             archived = f"legacy-v{version}/{name}"
                             if (DIST / archived).is_file():
                                 name = archived
@@ -207,7 +214,7 @@ def serve(database, recordings, port, preview=False):
         for command in ("test", "reproduce"):
             run_example(case, task, command)
     server = ThreadingHTTPServer(("127.0.0.1", port), ParticipantHandler)
-    server.study = Study(database)
+    server.study = Study(database, preview=preview)
     server.cases = cases
     server.preview = preview
     server.command_slots = threading.BoundedSemaphore(4)

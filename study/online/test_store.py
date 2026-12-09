@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import threading
@@ -5,8 +6,11 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
-from store import LIMIT, Problem, Study, VISUALS
+from server import COOKIE, ParticipantHandler
+from store import CURRENT_VERSION, LIMIT, Problem, Study, VISUALS
 
 
 class SurveyTests(unittest.TestCase):
@@ -24,7 +28,7 @@ class SurveyTests(unittest.TestCase):
         )
 
     def begin(self):
-        self.run_action("consent")
+        self.run_action("consent", version=CURRENT_VERSION)
         self.run_action("background", python="1", debug="2", ai="3")
         self.run_action("practice")
         self.run_action("open")
@@ -38,7 +42,7 @@ class SurveyTests(unittest.TestCase):
 
     def test_retired_question_preserves_only_answers_actually_submitted(self):
         for token, optional in (("new", {}), ("legacy", {"seen": "Neither"})):
-            self.store.call(token, "consent")
+            self.store.call(token, "consent", {"version": CURRENT_VERSION})
             self.store.call(token, "background", {
                 "requestId": "background", "python": "1", "debug": "2", "ai": "3", **optional
             })
@@ -52,7 +56,7 @@ class SurveyTests(unittest.TestCase):
 
         def enroll(i):
             gate.wait()
-            self.store.call(str(i), "consent")
+            self.store.call(str(i), "consent", {"version": CURRENT_VERSION})
             self.store.call(str(i), "consent")
 
         with ThreadPoolExecutor(8) as workers:
@@ -65,14 +69,12 @@ class SurveyTests(unittest.TestCase):
 
     def test_interface_version_is_fixed_at_consent(self):
         self.assertIsNone(self.store.interface_version("new"))
-        self.store.call("old", "consent")
-        self.store.call("new", "consent", {"version": 2})
-        self.store.call("current", "consent", {"version": 3})
-        self.store.call("old", "consent", {"version": 3})
+        with self.assertRaises(Problem):
+            self.store.call("new", "consent", {"version": 3})
+        self.assertIsNone(self.store.interface_version("new"))
+        self.store.call("new", "consent", {"version": CURRENT_VERSION})
         self.store.call("new", "consent", {"version": 3})
-        self.assertEqual(self.store.interface_version("old"), 1)
-        self.assertEqual(self.store.interface_version("new"), 2)
-        self.assertEqual(self.store.interface_version("current"), 3)
+        self.assertEqual(self.store.interface_version("new"), CURRENT_VERSION)
 
     def test_expiry_preserves_timestamp_and_draft(self):
         start = self.begin()
@@ -96,7 +98,7 @@ class SurveyTests(unittest.TestCase):
         self.run_action("save", location="first", requestId="retry")
         self.now += 10
         self.run_action("finish", location="second", explanation="mechanism")
-        nxt = self.run_action("followup", used=["Steps", "Diff"], lead="Diff")
+        nxt = self.run_action("followup", used=["Commands and tests", "Diff"], lead="Diff")
         self.assertNotEqual(nxt["task"], first["task"])
         self.assertNotEqual(nxt["visual"], first["visual"])
         with self.assertRaises(Problem):
@@ -135,6 +137,75 @@ class SurveyTests(unittest.TestCase):
         self.now = state["readyBy"] + LIMIT + 1
         self.store.maintain()
         self.assertEqual(self.store.call("test")["outcome"], "timeout")
+
+    def test_materials_and_feedback_follow_the_served_version_and_current_task(self):
+        case = {
+            "diff": "diff --git a/sample.py b/sample.py",
+            "trace": ["plan"],
+            "evidence": ["instructions"],
+            "files": {},
+            "examples": {},
+        }
+        for stored, preview in ((1, False), (2, False), (3, False), (3, True), (4, False)):
+            with self.subTest(stored=stored, preview=preview):
+                study = Study(self.store.path, lambda: self.now, preview=preview)
+                raw = hashlib.sha256(f"{stored}-{preview}".encode()).hexdigest()
+                token = hashlib.sha256(raw.encode()).hexdigest()
+                study.call(token, "consent", {"version": CURRENT_VERSION})
+                with closing(study.connect()) as db:
+                    db.execute("UPDATE sessions SET arm='A1' WHERE token=?", (token,))
+                    # Re-create an existing enrollment as written by the old service.
+                    db.execute(
+                        "UPDATE events SET data=? WHERE kind='consent' AND token=?",
+                        (json.dumps({"version": stored}), token),
+                    )
+
+                handler = object.__new__(ParticipantHandler)
+                handler.server = SimpleNamespace(
+                    study=study, preview=preview,
+                    cases=dict.fromkeys(("trip-expenses", "memory-wiki-updates"), case),
+                )
+                handler.headers = {"Cookie": f"{COOKIE}={raw}"}
+                handler.reply = Mock()
+
+                def get(path):
+                    handler.path = path
+                    handler.do_GET()
+                    return handler.reply.call_args.args
+
+                def act(action, index=0, **fields):
+                    self.seq += 1
+                    return study.call(token, action, {"index": index, "requestId": str(self.seq), **fields})
+
+                self.assertEqual(get("/api/diff")[0], 403)
+                act("background", python="3", debug="3", ai="3")
+                act("practice")
+                act("open")
+                self.assertEqual(get("/api/diff"), (200, {"diff": case["diff"]}))
+                modern = stored >= 4 or preview
+                for path in ("/api/materials", "/api/evidence"):
+                    self.assertEqual(get(path)[0], 403 if modern else 200)
+                self.assertEqual(get("/api/trace")[0], 403)
+                act("ready")
+                act("view", view="Diff")
+                if modern:
+                    with self.assertRaises(Problem):
+                        act("view", view="Steps")
+                else:
+                    act("view", view="Steps")
+                act("unresolved")
+                if modern:
+                    with self.assertRaises(Problem):
+                        act("followup", used=["Instruction versions"], lead="Instruction versions")
+                used = ["Diff"] if modern else ["Steps"]
+                act("followup", used=used, lead=used[0])
+                act("open", index=1)
+                self.assertEqual(get("/api/trace"), (200, case["trace"]))
+                self.assertEqual(get("/api/evidence"), (200, case["evidence"]))
+                act("ready", index=1)
+                act("view", index=1, view="3D workflow tree")
+                act("unresolved", index=1)
+                act("followup", index=1, used=["Instruction versions"], lead="Instruction versions")
 
 
 if __name__ == "__main__":
