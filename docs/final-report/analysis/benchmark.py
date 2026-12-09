@@ -163,8 +163,10 @@ def describe(name, rows):
     for route in ("direct", "modules"):
         pairs = [p for p in rows.values() if p["vcm"]["route"] == route]
         ratios = [p["vcm"]["cost"] / p["baseline"]["cost"] for p in pairs]
+        only = outcomes(dict(enumerate(pairs)))
         print(f"  {route}: {len(pairs)} tasks, passes Pi/VCM",
               [sum(p[a]["pass"] for p in pairs) for a in AGENTS],
+              "Pi/VCM only", [only["Pi_only"], only["VCM_only"]],
               "completed/planned modules", [sum(p["vcm"][k] for p in pairs) for k in ("completed", "modules")],
               "median cost ratio", round(median(ratios), 2),
               "VCM more expensive", sum(v > 1 for v in ratios))

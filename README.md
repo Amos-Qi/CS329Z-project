@@ -230,9 +230,9 @@ Done, on main:
   Verified runs with two models.
 
 Next, from the report's limitations: a module that changed no files is still labelled "verified by tests"
-when no recognized test ran, and quoted interpreter paths hide test commands from the detector; seven
-regression assertions still expect older card and summary layouts; 3D tree nodes are labelled only by ID
-until hovered; and the study and benchmark need larger, sampled replications. The earlier order of
+when no recognized test ran, and quoted interpreter paths hide test commands from the detector; six web
+regression assertions still expect older card, run-summary and Home layouts; 3D tree nodes are labelled
+only by ID until hovered; and the study and benchmark need larger, sampled replications. The earlier order of
 functionality work is in [docs/week-plan.md](docs/week-plan.md#order-from-125-functionality-first).
 
 ## Conventions
@@ -265,10 +265,16 @@ runs from the repository root of a clone of `main`. Revisions named in the paper
 | `394e118` | Sonnet comparison record, [swebench-baseline-vcm-comparison.md](swebench-baseline-vcm-comparison.md) |
 
 To check out the exact state behind the screenshots and test table, run `git switch --detach 9b1c578`.
+The paper's Reproducibility Statement links that revision and mentions an accompanying
+`reproducibility.zip`; everything in that supplement is in this repository on `main`: the comparison
+driver (`npm run bench:compare`), the per-issue Luna results, both graded cart checkpoints, and the figure
+scripts, all under [docs/final-report/analysis/](docs/final-report/analysis/).
 
 ### Run the panel without model credentials
 
-Requirements: Git, Node.js 22.19 or later, npm, and [uv](https://docs.astral.sh/uv/). No API key is needed.
+Requirements: Git, Node.js 22.19 or later (`.nvmrc` pins 22; on odd-numbered releases such as 25, `npm ci`
+warns that vitest does not list them, but everything runs), npm, and [uv](https://docs.astral.sh/uv/). No API
+key is needed.
 
 ```bash
 npm ci
@@ -294,7 +300,14 @@ python3 -m unittest discover -s study/online -p 'test*.py'
 ```
 
 At `9b1c578` the Vitest suite has 1,194 cases: 1,186 pass, 7 fail, and 1 is skipped on macOS (the paper's
-Appendix Table "Results of running `npx vitest run`" and the paragraph after it explain the failures).
+Appendix Table "Results of running `npx vitest run`" and the paragraph after it explain the failures). On
+`main` the same command reports 1,187 passed, 6 failed and 1 skipped: the merged comparison driver
+(`763246f`) scripts the extra recovery replies a run takes before it ends with an unfinished plan, so the
+server test "counts planning usage in stats.json and record.json" passes. The application code is the same
+as at `9b1c578`, so the six remaining failures are the web assertions the paper describes. Both counts
+assume the setup above, including the recordings in `runs/`; without them two more protocol tests are
+skipped. The online-study store has 9 unit tests and the Harbor launcher 19
+(`uv run --project evals/harbor --frozen python -m unittest discover -s evals/harbor/tests`), all passing.
 
 ### Study materials
 
@@ -310,11 +323,13 @@ draws the timeline figure from the private export and is included for transparen
 
 ### Recompute the evaluation numbers and figures offline
 
-The analysis needs Python 3.10 or later with Matplotlib (tested with 3.10). After the setup above:
+The analysis needs Python 3.10 or later with Matplotlib. The pins below (Matplotlib 3.10.0, fontTools
+4.61.1) regenerate the committed figure PDFs byte for byte; other fontTools versions change only the
+embedded font bytes. After the setup above:
 
 ```bash
 uv venv --python 3.12 .venv-report
-uv pip install --python .venv-report/bin/python matplotlib==3.10.0
+uv pip install --python .venv-report/bin/python matplotlib==3.10.0 fonttools==4.61.1
 .venv-report/bin/python docs/final-report/analysis/benchmark.py
 .venv-report/bin/python docs/final-report/analysis/plot_diagnosis.py
 .venv-report/bin/python docs/final-report/analysis/plot_protocol.py
@@ -322,8 +337,8 @@ python3 docs/final-report/analysis/audit_diagnosis.py
 ```
 
 - `benchmark.py` reads `docs/final-report/analysis/luna_pairs.json` (per-issue GPT-6-Luna outcomes and
-  recorded costs) and the Sonnet record, prints the paired outcomes, McNemar p-values, bootstrap
-  intervals, and route totals behind the benchmark table (Luna 130 vs 125 of 200, cost ratio 2.55; Sonnet
+  recorded costs) and the Sonnet record, prints the paired outcomes (overall and per route), McNemar
+  p-values, bootstrap intervals, and route totals behind the benchmark table (Luna 130 vs 125 of 200, cost ratio 2.55; Sonnet
   68 vs 70 of 101, cost ratio 6.08), and redraws `figures/benchmark.pdf`. Its Sonnet route ratios use the
   record's rounded per-task prices, so the direct route prints 3.62; the paper's 3.61 uses the unrounded
   totals in section 4 of the record.
@@ -365,6 +380,7 @@ npm run bench:compare -- --task-list evals/harbor/task-lists/planning-10.txt \
 Claude Sonnet 5.5 on the 101 issues scored for both agents:
 
 ```bash
+mkdir -p runs
 .venv-report/bin/python docs/final-report/analysis/benchmark.py --write-sonnet-list runs/sonnet-paired.txt
 for agent in baseline vcm; do
   npm run bench:swebench -- --task-list runs/sonnet-paired.txt --agent "$agent" \
@@ -372,4 +388,5 @@ for agent in baseline vcm; do
 done
 ```
 
-Add `--dry-run` to preview a launch without running it.
+Add `--dry-run` to a `bench:swebench` command to print the Harbor command without running it
+(`bench:compare` has no dry-run mode).
