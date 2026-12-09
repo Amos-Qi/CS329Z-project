@@ -1,0 +1,6008 @@
+{
+  "source": "runs/harbor/luna-200/compare-result.json",
+  "source_sha256": "42cf3478c589cd3c9b51a98a83c06fdc70f84a5d9088341e85daa7e42cc2a8ee",
+  "model": "openrouter/openai/gpt-6-luna",
+  "snapshot_utc": "2026-12-08T08:07:19+00:00",
+  "pairs": {
+    "astropy__astropy-12907": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00447048,
+        "tokens": 92288,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 42.19,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00569908,
+        "tokens": 93628,
+        "planning_cost": 0.001139455,
+        "planning_calls": 1,
+        "seconds": 34.167,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "astropy__astropy-13236": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006275174999999999,
+        "tokens": 185840,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 64.356,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01040931,
+        "tokens": 261554,
+        "planning_cost": 0.001309705,
+        "planning_calls": 1,
+        "seconds": 79.167,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      }
+    },
+    "astropy__astropy-13398": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01125359,
+        "tokens": 393301,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 105.702,
+        "failed_repair_tests": 4,
+        "failed_regression_tests": 68
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 8,
+        "completed": 8,
+        "cost": 0.05470860999999999,
+        "tokens": 1628218,
+        "planning_cost": 0.026790005,
+        "planning_calls": 11,
+        "seconds": 196.032,
+        "failed_repair_tests": 4,
+        "failed_regression_tests": 68
+      }
+    },
+    "astropy__astropy-13453": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006851029999999999,
+        "tokens": 254332,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 53.881,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.014492405,
+        "tokens": 426855,
+        "planning_cost": 0.00361783,
+        "planning_calls": 1,
+        "seconds": 45.343,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "astropy__astropy-13579": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0067409900000000005,
+        "tokens": 221796,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 48.78,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.010428435,
+        "tokens": 265620,
+        "planning_cost": 0.00193883,
+        "planning_calls": 1,
+        "seconds": 65.087,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "astropy__astropy-13977": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006203640000000001,
+        "tokens": 180761,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 61.995,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0090527,
+        "tokens": 226370,
+        "planning_cost": 0.0015193300000000002,
+        "planning_calls": 1,
+        "seconds": 58.906,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "astropy__astropy-14182": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004926705000000001,
+        "tokens": 130942,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 42.513,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 3,
+        "completed": 3,
+        "cost": 0.013188130000000001,
+        "tokens": 327737,
+        "planning_cost": 0.0054526950000000005,
+        "planning_calls": 4,
+        "seconds": 82.997,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "astropy__astropy-14369": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.011679205000000002,
+        "tokens": 459644,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 76.229,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.016256720000000002,
+        "tokens": 506917,
+        "planning_cost": 0.001828955,
+        "planning_calls": 1,
+        "seconds": 89.292,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "astropy__astropy-14539": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0048271600000000005,
+        "tokens": 162015,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 37.083,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009187174999999999,
+        "tokens": 191829,
+        "planning_cost": 0.001569705,
+        "planning_calls": 1,
+        "seconds": 49.473,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "astropy__astropy-14598": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01409842,
+        "tokens": 516533,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 119.991,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.011959410000000002,
+        "tokens": 367320,
+        "planning_cost": 0.00210683,
+        "planning_calls": 1,
+        "seconds": 53.247,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "astropy__astropy-8707": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004613159999999999,
+        "tokens": 160294,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 41.976,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.008903005,
+        "tokens": 230531,
+        "planning_cost": 0.0015723299999999998,
+        "planning_calls": 1,
+        "seconds": 43.562,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "astropy__astropy-8872": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.002786365,
+        "tokens": 65770,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 25.761,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004703074999999999,
+        "tokens": 46293,
+        "planning_cost": 0.00129933,
+        "planning_calls": 1,
+        "seconds": 15.486,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-10554": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.016116064999999995,
+        "tokens": 565835,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 123.757,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.022469484999999997,
+        "tokens": 642770,
+        "planning_cost": 0.00185108,
+        "planning_calls": 1,
+        "seconds": 143.31,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-11087": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00769623,
+        "tokens": 191633,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 362.481,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 2,
+        "completed": 2,
+        "cost": 0.029925109999999994,
+        "tokens": 1107887,
+        "planning_cost": 0.006970115,
+        "planning_calls": 3,
+        "seconds": 480.821,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-11095": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00401869,
+        "tokens": 109009,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 31.598,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 3,
+        "completed": 3,
+        "cost": 0.017326569999999996,
+        "tokens": 501884,
+        "planning_cost": 0.007956399999999999,
+        "planning_calls": 5,
+        "seconds": 80.977,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-11138": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.012270299999999998,
+        "tokens": 423976,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 90.073,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 3,
+        "completed": 3,
+        "cost": 0.04414524,
+        "tokens": 1953914,
+        "planning_cost": 0.01110332,
+        "planning_calls": 4,
+        "seconds": 185.194,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-11141": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0033198,
+        "tokens": 71369,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 35.124,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0075442700000000005,
+        "tokens": 160025,
+        "planning_cost": 0.0013143299999999998,
+        "planning_calls": 1,
+        "seconds": 53.193,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-11149": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.011332514999999998,
+        "tokens": 449912,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 80.018,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.017045415,
+        "tokens": 578304,
+        "planning_cost": 0.00328591,
+        "planning_calls": 2,
+        "seconds": 166.694,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-11211": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005008005,
+        "tokens": 178075,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 41.352,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.012164775000000001,
+        "tokens": 370301,
+        "planning_cost": 0.0020857049999999998,
+        "planning_calls": 1,
+        "seconds": 59.41,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-11265": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.008079125,
+        "tokens": 327605,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 59.431,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007282229999999999,
+        "tokens": 196847,
+        "planning_cost": 0.00135658,
+        "planning_calls": 1,
+        "seconds": 40.371,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-11292": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00813091,
+        "tokens": 302674,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 159.946,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.011460339999999998,
+        "tokens": 342384,
+        "planning_cost": 0.001372455,
+        "planning_calls": 1,
+        "seconds": 360.237,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-11400": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0059530799999999995,
+        "tokens": 224007,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 49.652,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 2,
+        "completed": 2,
+        "cost": 0.01475255,
+        "tokens": 583763,
+        "planning_cost": 0.00322024,
+        "planning_calls": 3,
+        "seconds": 94.926,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-11477": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004624245000000001,
+        "tokens": 158762,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 54.738,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.014891334999999999,
+        "tokens": 581169,
+        "planning_cost": 0.00079208,
+        "planning_calls": 1,
+        "seconds": 87.793,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-11551": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00353179,
+        "tokens": 105618,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 36.693,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00692034,
+        "tokens": 165498,
+        "planning_cost": 0.00125883,
+        "planning_calls": 1,
+        "seconds": 47.918,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-11815": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004182415000000001,
+        "tokens": 119933,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 34.464,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.012970835,
+        "tokens": 317748,
+        "planning_cost": 0.00359891,
+        "planning_calls": 2,
+        "seconds": 59.022,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-11885": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.013979314999999997,
+        "tokens": 510819,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 83.404,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.028052039999999993,
+        "tokens": 1240563,
+        "planning_cost": 0.00106508,
+        "planning_calls": 1,
+        "seconds": 775.475,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-12143": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00160535,
+        "tokens": 40899,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 28.379,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0047989799999999996,
+        "tokens": 95756,
+        "planning_cost": 0.000829705,
+        "planning_calls": 1,
+        "seconds": 37.621,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-12325": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0033139349999999996,
+        "tokens": 92386,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 33.595,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0074046749999999995,
+        "tokens": 124095,
+        "planning_cost": 0.001540955,
+        "planning_calls": 1,
+        "seconds": 35.939,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-12406": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006141689999999999,
+        "tokens": 261659,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 67.17,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.016372875,
+        "tokens": 377194,
+        "planning_cost": 0.005317535,
+        "planning_calls": 2,
+        "seconds": 62.911,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-12663": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.02073205,
+        "tokens": 1105091,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 120.332,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.031279375,
+        "tokens": 1120440,
+        "planning_cost": 0.008468660000000001,
+        "planning_calls": 6,
+        "seconds": 154.89,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-12708": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006069410000000001,
+        "tokens": 247258,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 65.221,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 2,
+        "completed": 2,
+        "cost": 0.08269443499999998,
+        "tokens": 3033134,
+        "planning_cost": 0.031234434999999998,
+        "planning_calls": 7,
+        "seconds": 342.507,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-12774": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.003684565,
+        "tokens": 108625,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 31.643,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0074249,
+        "tokens": 171181,
+        "planning_cost": 0.001312705,
+        "planning_calls": 1,
+        "seconds": 36.863,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-12965": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007950859999999999,
+        "tokens": 295540,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 62.144,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009356615000000002,
+        "tokens": 255807,
+        "planning_cost": 0.00132433,
+        "planning_calls": 1,
+        "seconds": 57.46,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-13012": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00501014,
+        "tokens": 184433,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 40.331,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009694645,
+        "tokens": 295069,
+        "planning_cost": 0.0010292049999999998,
+        "planning_calls": 1,
+        "seconds": 64.173,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-13033": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00588636,
+        "tokens": 205895,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 44.632,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 5,
+        "completed": 5,
+        "cost": 0.03293068,
+        "tokens": 959291,
+        "planning_cost": 0.01603772,
+        "planning_calls": 9,
+        "seconds": 142.107,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-13128": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0051344500000000005,
+        "tokens": 185990,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 37.234,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.010539874999999999,
+        "tokens": 304685,
+        "planning_cost": 0.00182358,
+        "planning_calls": 1,
+        "seconds": 48.305,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-13158": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005337254999999999,
+        "tokens": 197147,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 36.116,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.008241745000000002,
+        "tokens": 322735,
+        "planning_cost": 0.000575205,
+        "planning_calls": 1,
+        "seconds": 48.063,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-13212": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006140715000000001,
+        "tokens": 241448,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 42.454,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 3,
+        "completed": 3,
+        "cost": 0.025399260000000003,
+        "tokens": 715483,
+        "planning_cost": 0.01028015,
+        "planning_calls": 5,
+        "seconds": 96.813,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-13279": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005353564999999999,
+        "tokens": 174599,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 46.307,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.008010185,
+        "tokens": 194231,
+        "planning_cost": 0.0013464549999999999,
+        "planning_calls": 1,
+        "seconds": 41.722,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-13315": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00626161,
+        "tokens": 212182,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 72.751,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00747456,
+        "tokens": 165193,
+        "planning_cost": 0.00114833,
+        "planning_calls": 1,
+        "seconds": 41.97,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-13344": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.014149774999999998,
+        "tokens": 565330,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 105.683,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 8,
+        "completed": 8,
+        "cost": 0.124522245,
+        "tokens": 2466752,
+        "planning_cost": 0.09516919,
+        "planning_calls": 29,
+        "seconds": 287.018,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-13449": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0052949500000000005,
+        "tokens": 185880,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 40.641,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.014090580000000002,
+        "tokens": 335283,
+        "planning_cost": 0.00260333,
+        "planning_calls": 1,
+        "seconds": 71.083,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-13569": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005487145,
+        "tokens": 196762,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 57.035,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.010306875000000002,
+        "tokens": 267151,
+        "planning_cost": 0.0018747050000000002,
+        "planning_calls": 1,
+        "seconds": 56.256,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-13786": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0021249999999999997,
+        "tokens": 50614,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 20.397,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004612649999999999,
+        "tokens": 97932,
+        "planning_cost": 0.000933705,
+        "planning_calls": 1,
+        "seconds": 22.781,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-13810": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0038108699999999996,
+        "tokens": 98458,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 30.903,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0076028450000000004,
+        "tokens": 191842,
+        "planning_cost": 0.00095358,
+        "planning_calls": 1,
+        "seconds": 58.681,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-13820": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004071979999999999,
+        "tokens": 125418,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 66.622,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006357945,
+        "tokens": 110741,
+        "planning_cost": 0.001182955,
+        "planning_calls": 1,
+        "seconds": 38.98,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-13837": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004599295000000001,
+        "tokens": 97059,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 36.328,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007462855,
+        "tokens": 157361,
+        "planning_cost": 0.000994205,
+        "planning_calls": 1,
+        "seconds": 47.622,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-14007": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0073265,
+        "tokens": 289368,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 56.165,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.013438944999999997,
+        "tokens": 510410,
+        "planning_cost": 0.0015609550000000002,
+        "planning_calls": 1,
+        "seconds": 64.472,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-14011": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005571355000000001,
+        "tokens": 156261,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 44.008,
+        "failed_repair_tests": 17,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 4,
+        "completed": 4,
+        "cost": 0.04073992,
+        "tokens": 1625938,
+        "planning_cost": 0.010762504999999999,
+        "planning_calls": 11,
+        "seconds": 198.359,
+        "failed_repair_tests": 17,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-14122": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007416584999999999,
+        "tokens": 345235,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 55.937,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.010014350000000002,
+        "tokens": 338708,
+        "planning_cost": 0.00138008,
+        "planning_calls": 1,
+        "seconds": 46.899,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-14170": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004425620000000001,
+        "tokens": 149278,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 39.953,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 9
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007491674999999999,
+        "tokens": 154172,
+        "planning_cost": 0.00118258,
+        "planning_calls": 1,
+        "seconds": 45.585,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 9
+      }
+    },
+    "django__django-14351": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.013303329999999999,
+        "tokens": 705097,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 72.277,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 2,
+        "completed": 2,
+        "cost": 0.4029741700000001,
+        "tokens": 4807004,
+        "planning_cost": 0.37053441500000006,
+        "planning_calls": 73,
+        "seconds": 360.087,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-14500": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0037994850000000004,
+        "tokens": 140548,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 26.528,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00983569,
+        "tokens": 186832,
+        "planning_cost": 0.00226483,
+        "planning_calls": 1,
+        "seconds": 33.264,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-14631": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00481833,
+        "tokens": 165221,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 37.383,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 2,
+        "completed": 2,
+        "cost": 0.012328810000000003,
+        "tokens": 431991,
+        "planning_cost": 0.003026615,
+        "planning_calls": 3,
+        "seconds": 97.764,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-14725": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0049822,
+        "tokens": 154863,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 32.485,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 4,
+        "completed": 4,
+        "cost": 0.040302214999999995,
+        "tokens": 1035986,
+        "planning_cost": 0.024609879999999997,
+        "planning_calls": 11,
+        "seconds": 114.771,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-15022": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007530634999999999,
+        "tokens": 214720,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 70.045,
+        "failed_repair_tests": 3,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.019911929999999998,
+        "tokens": 675432,
+        "planning_cost": 0.001728455,
+        "planning_calls": 1,
+        "seconds": 114.392,
+        "failed_repair_tests": 3,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-15037": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009631589999999999,
+        "tokens": 410936,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 61.409,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01362217,
+        "tokens": 309682,
+        "planning_cost": 0.00389991,
+        "planning_calls": 2,
+        "seconds": 55.262,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-15128": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009416895000000002,
+        "tokens": 350414,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 64.395,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.019090395000000003,
+        "tokens": 725706,
+        "planning_cost": 0.0019617050000000002,
+        "planning_calls": 1,
+        "seconds": 116.871,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-15252": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009943965,
+        "tokens": 321268,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 93.952,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 2,
+        "completed": 2,
+        "cost": 0.020234204999999998,
+        "tokens": 526406,
+        "planning_cost": 0.00855881,
+        "planning_calls": 7,
+        "seconds": 98.627,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-15268": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004776285,
+        "tokens": 134713,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 37.4,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.018993845000000002,
+        "tokens": 488406,
+        "planning_cost": 0.001842455,
+        "planning_calls": 1,
+        "seconds": 127.102,
+        "failed_repair_tests": 3,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-15280": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.014297325000000003,
+        "tokens": 615005,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 95.266,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 5,
+        "completed": 5,
+        "cost": 0.027898725000000003,
+        "tokens": 871091,
+        "planning_cost": 0.011245060000000001,
+        "planning_calls": 7,
+        "seconds": 130.732,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-15375": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00461263,
+        "tokens": 174534,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 31.273,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.008586855,
+        "tokens": 200396,
+        "planning_cost": 0.0017458299999999999,
+        "planning_calls": 1,
+        "seconds": 35.944,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-15382": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.010070370000000002,
+        "tokens": 467652,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 43.782,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.012079275,
+        "tokens": 389402,
+        "planning_cost": 0.001699705,
+        "planning_calls": 1,
+        "seconds": 66.025,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-15503": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007457549999999999,
+        "tokens": 239223,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 69.36,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 6
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 5,
+        "completed": 5,
+        "cost": 0.041210675,
+        "tokens": 912375,
+        "planning_cost": 0.02635096,
+        "planning_calls": 12,
+        "seconds": 106.575,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 6
+      }
+    },
+    "django__django-15525": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005311994999999999,
+        "tokens": 161357,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 37.244,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.010036970000000001,
+        "tokens": 259359,
+        "planning_cost": 0.0018258299999999999,
+        "planning_calls": 1,
+        "seconds": 60.511,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-15554": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0086995,
+        "tokens": 356351,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 67.972,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01323483,
+        "tokens": 426984,
+        "planning_cost": 0.0018384550000000001,
+        "planning_calls": 1,
+        "seconds": 65.881,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-15563": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.013133539999999999,
+        "tokens": 614482,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 85.982,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 3,
+        "completed": 3,
+        "cost": 0.026500555000000002,
+        "tokens": 662293,
+        "planning_cost": 0.013978185,
+        "planning_calls": 7,
+        "seconds": 103.485,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-15629": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01397371,
+        "tokens": 573718,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 85.795,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 2,
+        "completed": 2,
+        "cost": 0.027647480000000002,
+        "tokens": 1313776,
+        "planning_cost": 0.0038720350000000002,
+        "planning_calls": 2,
+        "seconds": 130.312,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-15732": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0045181250000000004,
+        "tokens": 168537,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 34.58,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009169714999999998,
+        "tokens": 262945,
+        "planning_cost": 0.001126205,
+        "planning_calls": 1,
+        "seconds": 63.708,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-15814": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00404688,
+        "tokens": 155668,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 37.339,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006218280000000001,
+        "tokens": 156235,
+        "planning_cost": 0.0011615800000000002,
+        "planning_calls": 1,
+        "seconds": 50.237,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-15957": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.021103909999999993,
+        "tokens": 1068794,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 162.2,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 1
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 5,
+        "completed": 5,
+        "cost": 0.060312599999999994,
+        "tokens": 1815492,
+        "planning_cost": 0.03206579,
+        "planning_calls": 13,
+        "seconds": 170.614,
+        "failed_repair_tests": 3,
+        "failed_regression_tests": 1
+      }
+    },
+    "django__django-15973": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00691384,
+        "tokens": 297963,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 71.639,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.015172325,
+        "tokens": 548660,
+        "planning_cost": 0.0019113300000000001,
+        "planning_calls": 1,
+        "seconds": 105.707,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-16032": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005831855,
+        "tokens": 213583,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 48.468,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.011754309999999999,
+        "tokens": 278377,
+        "planning_cost": 0.00159808,
+        "planning_calls": 1,
+        "seconds": 70.791,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-16263": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.033450175000000006,
+        "tokens": 1775199,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 223.252,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "aborted",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.037107209999999995,
+        "tokens": 1847100,
+        "planning_cost": 0.00173408,
+        "planning_calls": 1,
+        "seconds": 1804.386,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-16315": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007460495,
+        "tokens": 273330,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 55.383,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01298916,
+        "tokens": 455298,
+        "planning_cost": 0.00119083,
+        "planning_calls": 1,
+        "seconds": 71.188,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-16527": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00226331,
+        "tokens": 64296,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 72.963,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00390758,
+        "tokens": 79688,
+        "planning_cost": 0.00079283,
+        "planning_calls": 1,
+        "seconds": 22.333,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-16560": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.008957515,
+        "tokens": 305551,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 59.91,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 6,
+        "completed": 6,
+        "cost": 0.055375585000000005,
+        "tokens": 2246697,
+        "planning_cost": 0.021224425000000005,
+        "planning_calls": 10,
+        "seconds": 176.466,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-16631": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005067924999999999,
+        "tokens": 162470,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 72.211,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 4,
+        "completed": 4,
+        "cost": 0.02756846,
+        "tokens": 755208,
+        "planning_cost": 0.013730139999999998,
+        "planning_calls": 8,
+        "seconds": 115.026,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-16661": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0027373249999999997,
+        "tokens": 71261,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 34.695,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00544541,
+        "tokens": 128947,
+        "planning_cost": 0.000666955,
+        "planning_calls": 1,
+        "seconds": 39.809,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-16819": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007963315000000002,
+        "tokens": 292720,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 56.639,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009111825,
+        "tokens": 209803,
+        "planning_cost": 0.001693955,
+        "planning_calls": 1,
+        "seconds": 61.992,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-16901": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007133915,
+        "tokens": 291564,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 51.505,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 2,
+        "completed": 2,
+        "cost": 0.013682954999999998,
+        "tokens": 425996,
+        "planning_cost": 0.0044884750000000005,
+        "planning_calls": 4,
+        "seconds": 72.955,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-16938": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005992269999999999,
+        "tokens": 239241,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 55.545,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.010056910000000002,
+        "tokens": 318051,
+        "planning_cost": 0.00178758,
+        "planning_calls": 1,
+        "seconds": 47.317,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-16950": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.011901724999999998,
+        "tokens": 507560,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 82.867,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 1
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.021047185000000003,
+        "tokens": 595981,
+        "planning_cost": 0.00638616,
+        "planning_calls": 2,
+        "seconds": 101.522,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 1
+      }
+    },
+    "django__django-17084": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004964944999999999,
+        "tokens": 163910,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 38.523,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 4,
+        "completed": 4,
+        "cost": 0.0760259,
+        "tokens": 1621392,
+        "planning_cost": 0.05551201,
+        "planning_calls": 22,
+        "seconds": 173.106,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "django__django-7530": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00327392,
+        "tokens": 93036,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 32.829,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009075179999999999,
+        "tokens": 239626,
+        "planning_cost": 0.001283205,
+        "planning_calls": 1,
+        "seconds": 50.687,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "matplotlib__matplotlib-14623": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.015678255,
+        "tokens": 743138,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 162.721,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 2,
+        "completed": 2,
+        "cost": 0.01633604,
+        "tokens": 689660,
+        "planning_cost": 0.00297916,
+        "planning_calls": 2,
+        "seconds": 110.015,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "matplotlib__matplotlib-20826": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0062461800000000005,
+        "tokens": 223448,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 117.896,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.03315777,
+        "tokens": 1213563,
+        "planning_cost": 0.006241409999999999,
+        "planning_calls": 2,
+        "seconds": 257.003,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 3
+      }
+    },
+    "matplotlib__matplotlib-22865": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004535999999999999,
+        "tokens": 127854,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 59.214,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.011860810000000001,
+        "tokens": 345169,
+        "planning_cost": 0.0015787050000000001,
+        "planning_calls": 1,
+        "seconds": 93.898,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "matplotlib__matplotlib-22871": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004018635,
+        "tokens": 93223,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 50.113,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007500275000000001,
+        "tokens": 136321,
+        "planning_cost": 0.0014438300000000001,
+        "planning_calls": 1,
+        "seconds": 49.596,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "matplotlib__matplotlib-23299": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0046825650000000005,
+        "tokens": 129435,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 49.205,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.012088415,
+        "tokens": 348662,
+        "planning_cost": 0.0018074249999999999,
+        "planning_calls": 1,
+        "seconds": 72.948,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "matplotlib__matplotlib-23314": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.002590325,
+        "tokens": 70238,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 59.407,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0047549,
+        "tokens": 109446,
+        "planning_cost": 0.00089558,
+        "planning_calls": 1,
+        "seconds": 72.506,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "matplotlib__matplotlib-23412": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00323252,
+        "tokens": 100224,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 37.779,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 2,
+        "completed": 2,
+        "cost": 0.00796411,
+        "tokens": 241165,
+        "planning_cost": 0.0025780350000000002,
+        "planning_calls": 2,
+        "seconds": 60.964,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "matplotlib__matplotlib-24026": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.003205635,
+        "tokens": 81202,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 102.121,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005222485,
+        "tokens": 91506,
+        "planning_cost": 0.000783955,
+        "planning_calls": 1,
+        "seconds": 43.374,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "matplotlib__matplotlib-24627": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006248920000000001,
+        "tokens": 201118,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 132.064,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009134695,
+        "tokens": 283554,
+        "planning_cost": 0.00113008,
+        "planning_calls": 1,
+        "seconds": 181.737,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "matplotlib__matplotlib-24870": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006379284999999999,
+        "tokens": 263237,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 58.37,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.011924200000000001,
+        "tokens": 290073,
+        "planning_cost": 0.0022072050000000003,
+        "planning_calls": 1,
+        "seconds": 59.999,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "matplotlib__matplotlib-25775": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01303678,
+        "tokens": 644690,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 156.031,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 3,
+        "completed": 3,
+        "cost": 0.06163573500000001,
+        "tokens": 1949316,
+        "planning_cost": 0.03378562,
+        "planning_calls": 14,
+        "seconds": 182.233,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "matplotlib__matplotlib-25960": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009516785000000002,
+        "tokens": 336976,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 107.212,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.019199744999999997,
+        "tokens": 565817,
+        "planning_cost": 0.00206433,
+        "planning_calls": 1,
+        "seconds": 196.686,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "matplotlib__matplotlib-26291": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004250725,
+        "tokens": 169524,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 59.511,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006516785000000001,
+        "tokens": 133784,
+        "planning_cost": 0.001520455,
+        "planning_calls": 1,
+        "seconds": 44.78,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "matplotlib__matplotlib-26342": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00524516,
+        "tokens": 218134,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 53.772,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00633627,
+        "tokens": 150922,
+        "planning_cost": 0.001169205,
+        "planning_calls": 1,
+        "seconds": 47.06,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "mwaskom__seaborn-3069": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.018797085000000005,
+        "tokens": 817671,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 155.432,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 3,
+        "completed": 3,
+        "cost": 0.05425696999999999,
+        "tokens": 2380110,
+        "planning_cost": 0.01452532,
+        "planning_calls": 4,
+        "seconds": 278.05,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "mwaskom__seaborn-3187": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.013310464999999999,
+        "tokens": 658802,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 394.222,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 2,
+        "completed": 2,
+        "cost": 0.035169994999999996,
+        "tokens": 1512463,
+        "planning_cost": 0.011103695,
+        "planning_calls": 4,
+        "seconds": 394.7,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      }
+    },
+    "psf__requests-2931": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0064042050000000005,
+        "tokens": 210099,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 36.676,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.010573855,
+        "tokens": 240672,
+        "planning_cost": 0.00167633,
+        "planning_calls": 1,
+        "seconds": 38.766,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pydata__xarray-2905": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005380615,
+        "tokens": 159997,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 61.663,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0071724699999999985,
+        "tokens": 142361,
+        "planning_cost": 0.0010205799999999999,
+        "planning_calls": 1,
+        "seconds": 63.608,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "pydata__xarray-3095": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006988975000000001,
+        "tokens": 272612,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 53.137,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.012560495,
+        "tokens": 421961,
+        "planning_cost": 0.001136955,
+        "planning_calls": 1,
+        "seconds": 95.08,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pydata__xarray-3151": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.003121755,
+        "tokens": 80615,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 147.019,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00704949,
+        "tokens": 161101,
+        "planning_cost": 0.00160958,
+        "planning_calls": 1,
+        "seconds": 35.569,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pydata__xarray-3677": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0047328199999999996,
+        "tokens": 142181,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 40.111,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00802381,
+        "tokens": 153500,
+        "planning_cost": 0.001521955,
+        "planning_calls": 1,
+        "seconds": 39.934,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pydata__xarray-3993": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00435876,
+        "tokens": 121950,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 46.291,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.010197375000000002,
+        "tokens": 303357,
+        "planning_cost": 0.00106983,
+        "planning_calls": 1,
+        "seconds": 89.26,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pydata__xarray-4687": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00671138,
+        "tokens": 223517,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 74.961,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00927488,
+        "tokens": 241558,
+        "planning_cost": 0.001587455,
+        "planning_calls": 1,
+        "seconds": 67.816,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pydata__xarray-6599": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0047506,
+        "tokens": 148976,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 47.548,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 1
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.015460690000000003,
+        "tokens": 517851,
+        "planning_cost": 0.001458705,
+        "planning_calls": 1,
+        "seconds": 100.551,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pydata__xarray-6721": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005281164999999999,
+        "tokens": 199364,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 42.96,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.013296845000000002,
+        "tokens": 397303,
+        "planning_cost": 0.00294033,
+        "planning_calls": 1,
+        "seconds": 120.021,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pydata__xarray-6744": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00501329,
+        "tokens": 196376,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 91.074,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00845103,
+        "tokens": 237580,
+        "planning_cost": 0.0014698299999999999,
+        "planning_calls": 1,
+        "seconds": 84.423,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pydata__xarray-6938": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0034055300000000004,
+        "tokens": 112320,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 37.474,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.008124005,
+        "tokens": 215071,
+        "planning_cost": 0.00164058,
+        "planning_calls": 1,
+        "seconds": 57.469,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "pydata__xarray-7229": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.012343220000000002,
+        "tokens": 591259,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 80.149,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01367434,
+        "tokens": 437519,
+        "planning_cost": 0.00207733,
+        "planning_calls": 1,
+        "seconds": 78.421,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "pydata__xarray-7233": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00203011,
+        "tokens": 56381,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 25.056,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0053230000000000005,
+        "tokens": 113211,
+        "planning_cost": 0.00113333,
+        "planning_calls": 1,
+        "seconds": 33.281,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pydata__xarray-7393": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007000434999999999,
+        "tokens": 330203,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 56.32,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01112322,
+        "tokens": 318243,
+        "planning_cost": 0.002204455,
+        "planning_calls": 1,
+        "seconds": 56.481,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pylint-dev__pylint-4551": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009186905,
+        "tokens": 366175,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 56.698,
+        "failed_repair_tests": 10,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 4,
+        "completed": 4,
+        "cost": 0.033680039999999994,
+        "tokens": 1153878,
+        "planning_cost": 0.013016479999999999,
+        "planning_calls": 6,
+        "seconds": 347.155,
+        "failed_repair_tests": 10,
+        "failed_regression_tests": 0
+      }
+    },
+    "pylint-dev__pylint-4604": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0049821299999999995,
+        "tokens": 199708,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 45.233,
+        "failed_repair_tests": 21,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009298444999999999,
+        "tokens": 320490,
+        "planning_cost": 0.000823955,
+        "planning_calls": 1,
+        "seconds": 71.272,
+        "failed_repair_tests": 21,
+        "failed_regression_tests": 0
+      }
+    },
+    "pylint-dev__pylint-4661": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005133835,
+        "tokens": 129074,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 150.493,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 3,
+        "completed": 3,
+        "cost": 0.028826974999999994,
+        "tokens": 665271,
+        "planning_cost": 0.014785514999999999,
+        "planning_calls": 8,
+        "seconds": 123.19,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "pylint-dev__pylint-6528": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.02021184,
+        "tokens": 946321,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 224.647,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 2,
+        "completed": 2,
+        "cost": 0.03608498999999998,
+        "tokens": 1720048,
+        "planning_cost": 0.004679865,
+        "planning_calls": 3,
+        "seconds": 226.308,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pylint-dev__pylint-7080": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006137775,
+        "tokens": 224437,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 43.268,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.03186262,
+        "tokens": 1095679,
+        "planning_cost": 0.00505708,
+        "planning_calls": 1,
+        "seconds": 358.093,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "pylint-dev__pylint-8898": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009047355,
+        "tokens": 346047,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 71.312,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 2,
+        "completed": 2,
+        "cost": 0.014667415,
+        "tokens": 542472,
+        "planning_cost": 0.003234785,
+        "planning_calls": 2,
+        "seconds": 82.624,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pytest-dev__pytest-10051": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0023884299999999995,
+        "tokens": 70461,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 27.215,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005028885,
+        "tokens": 130061,
+        "planning_cost": 0.00083508,
+        "planning_calls": 1,
+        "seconds": 32.029,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pytest-dev__pytest-10356": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0035466599999999997,
+        "tokens": 81851,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 39.164,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.014039639999999999,
+        "tokens": 418613,
+        "planning_cost": 0.00220958,
+        "planning_calls": 1,
+        "seconds": 90.128,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "pytest-dev__pytest-5631": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0023055750000000002,
+        "tokens": 60671,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 22.925,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005712735,
+        "tokens": 100113,
+        "planning_cost": 0.0012803299999999999,
+        "planning_calls": 1,
+        "seconds": 27.746,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pytest-dev__pytest-5787": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.013452915,
+        "tokens": 517967,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 169.696,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.015078095,
+        "tokens": 385064,
+        "planning_cost": 0.00245358,
+        "planning_calls": 1,
+        "seconds": 159.574,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pytest-dev__pytest-6197": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.014187279999999998,
+        "tokens": 580886,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 84.462,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.025391085,
+        "tokens": 917715,
+        "planning_cost": 0.00290458,
+        "planning_calls": 1,
+        "seconds": 125.467,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pytest-dev__pytest-7236": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004396215,
+        "tokens": 139610,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 35.752,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006329605,
+        "tokens": 116657,
+        "planning_cost": 0.00133058,
+        "planning_calls": 1,
+        "seconds": 32.821,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pytest-dev__pytest-7490": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006179270000000001,
+        "tokens": 215031,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 51.064,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01355871,
+        "tokens": 320203,
+        "planning_cost": 0.003488955,
+        "planning_calls": 1,
+        "seconds": 126.665,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pytest-dev__pytest-7571": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00359275,
+        "tokens": 88392,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 28.669,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007741350000000001,
+        "tokens": 137587,
+        "planning_cost": 0.00149933,
+        "planning_calls": 1,
+        "seconds": 43.918,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "pytest-dev__pytest-8399": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.003945245,
+        "tokens": 122825,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 36.344,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00841855,
+        "tokens": 205400,
+        "planning_cost": 0.001476455,
+        "planning_calls": 1,
+        "seconds": 46.561,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "scikit-learn__scikit-learn-10297": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004085235,
+        "tokens": 136184,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 33.384,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006114605,
+        "tokens": 134887,
+        "planning_cost": 0.00110833,
+        "planning_calls": 1,
+        "seconds": 31.632,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "scikit-learn__scikit-learn-11578": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004048749999999999,
+        "tokens": 125237,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 29.962,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.011837920000000002,
+        "tokens": 320665,
+        "planning_cost": 0.002566955,
+        "planning_calls": 1,
+        "seconds": 44.562,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "scikit-learn__scikit-learn-12682": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0036050599999999998,
+        "tokens": 108856,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 50.257,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.014207945000000001,
+        "tokens": 460950,
+        "planning_cost": 0.001450455,
+        "planning_calls": 1,
+        "seconds": 390.804,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "scikit-learn__scikit-learn-12973": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0033849950000000005,
+        "tokens": 99713,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 33.483,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0050123799999999994,
+        "tokens": 96023,
+        "planning_cost": 0.000773205,
+        "planning_calls": 1,
+        "seconds": 30.056,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "scikit-learn__scikit-learn-13124": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00344346,
+        "tokens": 88606,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 30.962,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01000391,
+        "tokens": 222169,
+        "planning_cost": 0.00268083,
+        "planning_calls": 1,
+        "seconds": 50.709,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "scikit-learn__scikit-learn-14053": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0024986599999999998,
+        "tokens": 65600,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 28.662,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004908785,
+        "tokens": 93695,
+        "planning_cost": 0.00112458,
+        "planning_calls": 1,
+        "seconds": 25.501,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "scikit-learn__scikit-learn-14087": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.003888715,
+        "tokens": 127471,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 43.625,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.008296655,
+        "tokens": 200671,
+        "planning_cost": 0.00144233,
+        "planning_calls": 1,
+        "seconds": 51.062,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "scikit-learn__scikit-learn-14629": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.003577785,
+        "tokens": 102875,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 33.584,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00829445,
+        "tokens": 215276,
+        "planning_cost": 0.001456705,
+        "planning_calls": 1,
+        "seconds": 81.579,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "scikit-learn__scikit-learn-14710": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006508544999999999,
+        "tokens": 211683,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 156.734,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.008248980000000001,
+        "tokens": 174734,
+        "planning_cost": 0.0023524550000000003,
+        "planning_calls": 1,
+        "seconds": 93.519,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "scikit-learn__scikit-learn-14894": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.002478285,
+        "tokens": 79541,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 28.663,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006034080000000001,
+        "tokens": 151073,
+        "planning_cost": 0.001159205,
+        "planning_calls": 1,
+        "seconds": 47.279,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "scikit-learn__scikit-learn-25102": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.025608644999999996,
+        "tokens": 1202191,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 175.92,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 4,
+        "completed": 4,
+        "cost": 0.05107581499999999,
+        "tokens": 1911758,
+        "planning_cost": 0.015387219999999998,
+        "planning_calls": 9,
+        "seconds": 274.138,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      }
+    },
+    "scikit-learn__scikit-learn-25747": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006088565,
+        "tokens": 222128,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 56.845,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.015146829999999998,
+        "tokens": 496995,
+        "planning_cost": 0.00220858,
+        "planning_calls": 1,
+        "seconds": 106.447,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "scikit-learn__scikit-learn-25931": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00293089,
+        "tokens": 90639,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 31.922,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00762919,
+        "tokens": 147588,
+        "planning_cost": 0.0017100799999999999,
+        "planning_calls": 1,
+        "seconds": 41.733,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "scikit-learn__scikit-learn-26323": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0048829500000000005,
+        "tokens": 169538,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 44.099,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006119805000000001,
+        "tokens": 132516,
+        "planning_cost": 0.00114133,
+        "planning_calls": 1,
+        "seconds": 39.498,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "scikit-learn__scikit-learn-9288": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00349122,
+        "tokens": 110496,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 67.015,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.011054715000000001,
+        "tokens": 258354,
+        "planning_cost": 0.002585705,
+        "planning_calls": 1,
+        "seconds": 73.091,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-10466": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0043790700000000005,
+        "tokens": 84603,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 82.556,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005265885,
+        "tokens": 103725,
+        "planning_cost": 0.0013783299999999999,
+        "planning_calls": 1,
+        "seconds": 25.498,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-10673": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.011261044999999999,
+        "tokens": 581422,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 73.113,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.04859385,
+        "tokens": 2364072,
+        "planning_cost": 0.00271033,
+        "planning_calls": 1,
+        "seconds": 372.996,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-11445": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01508572,
+        "tokens": 559190,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 263.348,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.019247209999999997,
+        "tokens": 731316,
+        "planning_cost": 0.00110183,
+        "planning_calls": 1,
+        "seconds": 214.181,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-11510": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009744305000000002,
+        "tokens": 373446,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 184.337,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 2,
+        "completed": 2,
+        "cost": 0.022568359999999996,
+        "tokens": 726622,
+        "planning_cost": 0.00803032,
+        "planning_calls": 4,
+        "seconds": 126.356,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-7748": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.010725670000000001,
+        "tokens": 468395,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 77.394,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.018335315,
+        "tokens": 664426,
+        "planning_cost": 0.001465205,
+        "planning_calls": 1,
+        "seconds": 92.417,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-7757": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005414075,
+        "tokens": 167592,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 30.355,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.010179745,
+        "tokens": 272514,
+        "planning_cost": 0.001342955,
+        "planning_calls": 1,
+        "seconds": 40.179,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-7985": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.018768079999999996,
+        "tokens": 795429,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 156.928,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01719336,
+        "tokens": 515844,
+        "planning_cost": 0.001919455,
+        "planning_calls": 1,
+        "seconds": 77.952,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-8056": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0077696549999999994,
+        "tokens": 297705,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 49.528,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.02474002,
+        "tokens": 855333,
+        "planning_cost": 0.00282358,
+        "planning_calls": 1,
+        "seconds": 163.005,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-8120": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.010355115,
+        "tokens": 425310,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 107.113,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.028962935,
+        "tokens": 1315486,
+        "planning_cost": 0.002212455,
+        "planning_calls": 1,
+        "seconds": 103.36,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-8265": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.012256849999999998,
+        "tokens": 543243,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 52.272,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.02131957,
+        "tokens": 623509,
+        "planning_cost": 0.003694205,
+        "planning_calls": 1,
+        "seconds": 122.952,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-8548": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.010948405000000001,
+        "tokens": 488846,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 64.692,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.025543569999999998,
+        "tokens": 1141391,
+        "planning_cost": 0.00228633,
+        "planning_calls": 1,
+        "seconds": 120.933,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-8551": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.012971984999999995,
+        "tokens": 631485,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 57.036,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.013995610000000002,
+        "tokens": 526757,
+        "planning_cost": 0.0020380800000000003,
+        "planning_calls": 1,
+        "seconds": 49.845,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-8593": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0053108949999999995,
+        "tokens": 180188,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 37.732,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.008724059999999999,
+        "tokens": 262895,
+        "planning_cost": 0.001023955,
+        "planning_calls": 1,
+        "seconds": 42.222,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-8638": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00850398,
+        "tokens": 227359,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 96.487,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01724411,
+        "tokens": 479665,
+        "planning_cost": 0.003030205,
+        "planning_calls": 1,
+        "seconds": 56.036,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-9229": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.02804645,
+        "tokens": 1355812,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 200.144,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 3,
+        "completed": 3,
+        "cost": 0.051630385,
+        "tokens": 2283126,
+        "planning_cost": 0.015176695,
+        "planning_calls": 4,
+        "seconds": 219.859,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-9461": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.019919150000000004,
+        "tokens": 977080,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 169.298,
+        "failed_repair_tests": 3,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.03141710999999999,
+        "tokens": 1509783,
+        "planning_cost": 0.0021742050000000002,
+        "planning_calls": 1,
+        "seconds": 223.128,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-9602": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.008834425,
+        "tokens": 303728,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 58.108,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.012232225000000001,
+        "tokens": 338941,
+        "planning_cost": 0.0019278300000000002,
+        "planning_calls": 1,
+        "seconds": 65.268,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-9658": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.015222090000000002,
+        "tokens": 682458,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 130.997,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.013502919999999998,
+        "tokens": 358169,
+        "planning_cost": 0.002460955,
+        "planning_calls": 1,
+        "seconds": 58.047,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sphinx-doc__sphinx-9673": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0072012149999999995,
+        "tokens": 286058,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 51.585,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.012552889999999999,
+        "tokens": 386031,
+        "planning_cost": 0.002040205,
+        "planning_calls": 1,
+        "seconds": 59.962,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-11618": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.003978905,
+        "tokens": 134419,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 45.283,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005104389999999999,
+        "tokens": 121062,
+        "planning_cost": 0.000862455,
+        "planning_calls": 1,
+        "seconds": 41.256,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-12419": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.017399179999999993,
+        "tokens": 650085,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 136.012,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.024882069999999996,
+        "tokens": 993334,
+        "planning_cost": 0.001200455,
+        "planning_calls": 1,
+        "seconds": 163.547,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-12489": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.002918765,
+        "tokens": 76862,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 48.194,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.008345644999999997,
+        "tokens": 204146,
+        "planning_cost": 0.001188955,
+        "planning_calls": 1,
+        "seconds": 74.533,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-13031": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00376897,
+        "tokens": 110578,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 47.473,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006809015,
+        "tokens": 153966,
+        "planning_cost": 0.000936455,
+        "planning_calls": 1,
+        "seconds": 38.207,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-13091": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00877988,
+        "tokens": 337930,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 72.256,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.011500064999999999,
+        "tokens": 325955,
+        "planning_cost": 0.001174455,
+        "planning_calls": 1,
+        "seconds": 70.439,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-13551": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007872220000000001,
+        "tokens": 257766,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 70.997,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.015464429999999994,
+        "tokens": 499427,
+        "planning_cost": 0.00129383,
+        "planning_calls": 1,
+        "seconds": 86.724,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 17
+      }
+    },
+    "sympy__sympy-13615": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004517024999999999,
+        "tokens": 152706,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 44.888,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007140264999999998,
+        "tokens": 143334,
+        "planning_cost": 0.001035705,
+        "planning_calls": 1,
+        "seconds": 53.612,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-13757": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00390936,
+        "tokens": 147918,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 37.248,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00882484,
+        "tokens": 258563,
+        "planning_cost": 0.001443705,
+        "planning_calls": 1,
+        "seconds": 35.98,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-13852": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00478547,
+        "tokens": 121219,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 43.26,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "modules",
+        "status": "completed",
+        "modules": 2,
+        "completed": 2,
+        "cost": 0.01275958,
+        "tokens": 406961,
+        "planning_cost": 0.0038719900000000005,
+        "planning_calls": 3,
+        "seconds": 64.071,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-13877": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00518549,
+        "tokens": 174928,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 39.646,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.012913285,
+        "tokens": 359764,
+        "planning_cost": 0.00157258,
+        "planning_calls": 1,
+        "seconds": 59.194,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-13974": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007571605000000001,
+        "tokens": 262380,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 58.386,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.012356975000000003,
+        "tokens": 379801,
+        "planning_cost": 0.0011819550000000002,
+        "planning_calls": 1,
+        "seconds": 82.934,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-14248": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009692215,
+        "tokens": 391566,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 73.116,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.02624433,
+        "tokens": 1310827,
+        "planning_cost": 0.00103458,
+        "planning_calls": 1,
+        "seconds": 131.69,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-14531": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.015148410000000003,
+        "tokens": 743343,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 80.974,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "modules",
+        "status": "completed",
+        "modules": 2,
+        "completed": 2,
+        "cost": 0.012419405,
+        "tokens": 372195,
+        "planning_cost": 0.00425441,
+        "planning_calls": 2,
+        "seconds": 58.722,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-14976": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006023635000000001,
+        "tokens": 263850,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 40.811,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009416205,
+        "tokens": 234901,
+        "planning_cost": 0.00175258,
+        "planning_calls": 1,
+        "seconds": 47.475,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-15349": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00464526,
+        "tokens": 119992,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 44.692,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004968755000000001,
+        "tokens": 104232,
+        "planning_cost": 0.000767955,
+        "planning_calls": 1,
+        "seconds": 39.273,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-16597": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0072419899999999985,
+        "tokens": 248834,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 71.315,
+        "failed_repair_tests": 3,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.011634269999999999,
+        "tokens": 348788,
+        "planning_cost": 0.0013775800000000002,
+        "planning_calls": 1,
+        "seconds": 71.728,
+        "failed_repair_tests": 3,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-17630": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004019085,
+        "tokens": 130592,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 40.172,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.009084705,
+        "tokens": 197900,
+        "planning_cost": 0.001800455,
+        "planning_calls": 1,
+        "seconds": 57.589,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-18199": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00186129,
+        "tokens": 51010,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 19.835,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005603014999999999,
+        "tokens": 105392,
+        "planning_cost": 0.000812455,
+        "planning_calls": 1,
+        "seconds": 42.413,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-18211": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0075909049999999985,
+        "tokens": 363404,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 70.177,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01012656,
+        "tokens": 309611,
+        "planning_cost": 0.00153458,
+        "planning_calls": 1,
+        "seconds": 64.166,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-18698": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.012146064999999998,
+        "tokens": 502334,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 95.945,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.023003565000000004,
+        "tokens": 734377,
+        "planning_cost": 0.00519366,
+        "planning_calls": 2,
+        "seconds": 165.037,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-19040": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.012287530000000001,
+        "tokens": 597412,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 99.215,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "aborted",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.021848180000000002,
+        "tokens": 1025498,
+        "planning_cost": 0.002340285,
+        "planning_calls": 2,
+        "seconds": 1799.789,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-20428": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0060931250000000005,
+        "tokens": 259861,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 53.55,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01884587,
+        "tokens": 776766,
+        "planning_cost": 0.001797455,
+        "planning_calls": 1,
+        "seconds": 122.023,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-20438": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006847125000000002,
+        "tokens": 244159,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 45.874,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.013919579999999999,
+        "tokens": 510401,
+        "planning_cost": 0.0016919550000000002,
+        "planning_calls": 1,
+        "seconds": 78.806,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-21379": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.011171555000000001,
+        "tokens": 475625,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 99.78,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.05106737,
+        "tokens": 1494302,
+        "planning_cost": 0.025556334999999996,
+        "planning_calls": 32,
+        "seconds": 210.577,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-21596": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006936769999999999,
+        "tokens": 269224,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 43.138,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.014647034999999997,
+        "tokens": 476940,
+        "planning_cost": 0.0036855850000000003,
+        "planning_calls": 6,
+        "seconds": 83.103,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-21612": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007597340000000001,
+        "tokens": 247592,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 57.979,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.011181365000000002,
+        "tokens": 308951,
+        "planning_cost": 0.00072958,
+        "planning_calls": 1,
+        "seconds": 83.587,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-21930": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004548085000000001,
+        "tokens": 165890,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 62.538,
+        "failed_repair_tests": 6,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.022766985,
+        "tokens": 907324,
+        "planning_cost": 0.0010693299999999998,
+        "planning_calls": 1,
+        "seconds": 218.593,
+        "failed_repair_tests": 5,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-22080": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.006189100000000001,
+        "tokens": 247379,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 57.853,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 1
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.016006994999999996,
+        "tokens": 522549,
+        "planning_cost": 0.0023330800000000004,
+        "planning_calls": 1,
+        "seconds": 63.216,
+        "failed_repair_tests": 2,
+        "failed_regression_tests": 1
+      }
+    },
+    "sympy__sympy-22914": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.002770405,
+        "tokens": 92880,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 20.538,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.003661685,
+        "tokens": 73261,
+        "planning_cost": 0.000644955,
+        "planning_calls": 1,
+        "seconds": 24.829,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-23413": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00712149,
+        "tokens": 216906,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 57.464,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.01670197,
+        "tokens": 388295,
+        "planning_cost": 0.0052879,
+        "planning_calls": 5,
+        "seconds": 119.871,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-23824": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.0029744150000000002,
+        "tokens": 102416,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 23.515,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005701355,
+        "tokens": 148388,
+        "planning_cost": 0.001002705,
+        "planning_calls": 1,
+        "seconds": 34.115,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-23950": {
+      "baseline": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.007880114999999998,
+        "tokens": 304846,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 75.83,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": false,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.008605725000000002,
+        "tokens": 238138,
+        "planning_cost": 0.000997955,
+        "planning_calls": 1,
+        "seconds": 73.303,
+        "failed_repair_tests": 1,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-24066": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00484797,
+        "tokens": 182137,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 46.642,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00690517,
+        "tokens": 173064,
+        "planning_cost": 0.000932705,
+        "planning_calls": 1,
+        "seconds": 51.552,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-24213": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.005328225000000001,
+        "tokens": 212294,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 48.477,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.008892979999999998,
+        "tokens": 252568,
+        "planning_cost": 0.0012894550000000001,
+        "planning_calls": 1,
+        "seconds": 52.041,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-24443": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.004877579999999999,
+        "tokens": 133894,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 44.266,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.008491845,
+        "tokens": 204316,
+        "planning_cost": 0.00079133,
+        "planning_calls": 1,
+        "seconds": 71.018,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    },
+    "sympy__sympy-24661": {
+      "baseline": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.003820645,
+        "tokens": 124033,
+        "planning_cost": 0,
+        "planning_calls": 0,
+        "seconds": 34.955,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      },
+      "vcm": {
+        "pass": true,
+        "route": "direct",
+        "status": "completed",
+        "modules": 0,
+        "completed": 0,
+        "cost": 0.00589511,
+        "tokens": 148710,
+        "planning_cost": 0.000873455,
+        "planning_calls": 1,
+        "seconds": 37.514,
+        "failed_repair_tests": 0,
+        "failed_regression_tests": 0
+      }
+    }
+  }
+}
