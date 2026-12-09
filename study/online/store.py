@@ -13,21 +13,21 @@ SCHEDULE = {
     "B1": [("memory-wiki-updates", False), ("trip-expenses", True)],
     "B2": [("trip-expenses", True), ("memory-wiki-updates", False)],
 }
-CURRENT_VERSION = 4
+CURRENT_VERSION = 5
 CONTROL_VIEWS = ["Diff", "Commands and tests"]
-VIEWS = [
+VISUALS = ["Run summary", "Module map", "3D workflow tree"]
+WORKFLOW_VIEWS = [*VISUALS, "Steps", "Diff", "Test output", "Commands and tests"]
+LEGACY_VIEWS = [
     "Steps",
     "Diff",
     "Test output",
     "Instruction versions",
-    # Already-open legacy questionnaires can still submit these materials.
     "Source code",
     "Task instructions",
     "Inputs and outputs",
     "Changes",
     "Commands and tests",
 ]
-VISUALS = ["Run summary", "Module map", "3D workflow tree"]
 TITLES = {"trip-expenses": "Trip expenses", "memory-wiki-updates": "Memory wiki"}
 LIMIT = 300_000
 
@@ -213,10 +213,13 @@ class Study:
     def advance(self, db, token, s, arm, version, action, data, rid, at):
         stage = s["stage"]
         idx = s["index"]
-        task, visual = SCHEDULE[arm][idx]
-        views = VIEWS + (VISUALS if visual else [])
+        _, visual = SCHEDULE[arm][idx]
         if not visual and version >= 4:
             views = CONTROL_VIEWS
+        elif version >= 5:
+            views = WORKFLOW_VIEWS
+        else:
+            views = LEGACY_VIEWS + (VISUALS if visual else [])
         if action == "leave":
             require(stage not in ("done", "left"), "This session has ended.", 409)
             self.event(db, token, s, "leave", at, {}, rid)

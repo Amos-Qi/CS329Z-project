@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import wikiCase from "../../../tasks/memory-wiki-updates/study/participant.json";
 import expensesCase from "../../../tasks/trip-expenses/study/participant.json";
-import { evidenceTabs } from "../src/ui/evidence-tabs.ts";
-import { Icon, IconSprite } from "../src/ui/icons.tsx";
+import { surveyEvidenceTabs } from "../src/ui/evidence-tabs.ts";
 import mapPicture from "./examples/module-map.jpg";
 import summaryPicture from "./examples/run-summary.jpg";
 import treePicture from "./examples/workflow-tree.jpg";
 import { RunChecks } from "./Materials.jsx";
+import { NumberedCode } from "./NumberedCode.tsx";
 import "./survey.css";
 
 const tasks = {
@@ -34,7 +34,7 @@ const controlTabs = ["Diff", commands];
 const frameViews = { Diff: "diff", "Run summary": "summary", "Module map": "map", "3D workflow tree": "tree" };
 const visual = ["Run summary", "Module map", "3D workflow tree"];
 const visualTabs = [...visual, commands];
-const visualMaterials = [...visual, ...evidenceTabs.map((tab) => tab.lbl), commands];
+const visualMaterials = [...visual, ...surveyEvidenceTabs.map((tab) => tab.lbl), commands];
 const initialView = (hasWorkflow) => (hasWorkflow ? "3D workflow tree" : "Diff");
 const frequency = ["Never", "Less than monthly", "Monthly", "Weekly", "Daily or almost daily"];
 const scale = ["1", "2", "3", "4", "5"];
@@ -139,7 +139,7 @@ function Welcome({ send, decline, busy }) {
 			</p>
 			<p>Questions? Contact the person who shared this link.</p>
 			<div className="actions">
-				<Button disabled={busy} onClick={() => send("consent", { version: 4 })}>
+				<Button disabled={busy} onClick={() => send("consent", { version: 5 })}>
 					I agree · Start study
 				</Button>
 				<Button secondary onClick={decline}>
@@ -253,10 +253,16 @@ function Practice({ send, busy }) {
 				))}
 			</div>
 			{tab === "File" ? (
-				<pre>{'dashboard.py\n\ndef status_label(code):\n    return "Success" if code == 200 else "Error"'}</pre>
+				<figure className="practice-file">
+					<figcaption>dashboard.py</figcaption>
+					<NumberedCode
+						label="dashboard.py"
+						text={'def status_label(code):\n    return "Success" if code == 200 else "Error"'}
+					/>
+				</figure>
 			) : (
 				<p className="sample">
-					<strong>dashboard.py · status_label</strong>
+					<strong>dashboard.py · status_label · line 2</strong>
 					<br />
 					The check accepts only 200. With 204 it returns “Error”.
 				</p>
@@ -284,15 +290,7 @@ function Practice({ send, busy }) {
 		</>
 	);
 }
-const practiceEvidence = {
-	steps: "What the agent did. Here it opened title.py, then edited format_title.",
-	diff: "What changed in the code. Here format_title changed from returning text to returning text.strip().",
-	tests: "What the tests reported. Here the title-formatting test passed.",
-	versions: "What the agent was asked to do. The instruction was “Remove spaces at the ends of a title.”",
-};
-
 function VcmGuide() {
-	const [selected, setSelected] = useState("steps");
 	return (
 		<div className="vcm-guide">
 			<p>
@@ -311,20 +309,6 @@ function VcmGuide() {
 					<strong>Run summary</strong> · Check which modules had passing tests. Select a module to open its evidence.
 				</li>
 			</ul>
-			<p>
-				<strong>Try the evidence icons.</strong> This practice module formats a title. Select an icon to see an example.
-			</p>
-			<div className="tabs">
-				{evidenceTabs.map(({ k, icon, lbl }) => (
-					<button type="button" key={k} aria-pressed={selected === k} onClick={() => setSelected(k)}>
-						<Icon name={icon} />
-						{lbl}
-					</button>
-				))}
-			</div>
-			<p className="guide-example" role="status">
-				{practiceEvidence[selected]}
-			</p>
 		</div>
 	);
 }
@@ -359,7 +343,7 @@ function Brief({ s, send, busy }) {
 			<p className="overline">Task {s.index + 1} of 2</p>
 			<h1>{t.title}</h1>
 			<TaskStory task={t} />
-			<p>Find the file and function or code section that caused this result. Explain why.</p>
+			<p>Name the file and point to the function, line, or section that caused this result. Explain why.</p>
 			{s.visual && (
 				<section aria-label="VCM guide">
 					<details className="vcm-help">
@@ -597,7 +581,7 @@ function Investigation({ s, send, notify, refresh, busy }) {
 						</div>
 						<p>{t.question}</p>
 						{[
-							["location", "File and function or code section"],
+							["location", "File and function, line, or section"],
 							["explanation", "How does it cause the result?"],
 							...(s.visual ? [["module", "Module, if known (optional)"]] : []),
 						].map(([key, label]) => (
@@ -820,7 +804,6 @@ function App() {
 	};
 	return (
 		<>
-			<IconSprite />
 			<header className="mast">
 				<strong>
 					<span className="mark" aria-hidden="true">

@@ -13,6 +13,7 @@ import { NO_CONTROLS } from "../src/controls.ts";
 import { goalChangeCost, goalTrail, likelyAffected, topGoalId, topLevelPlan } from "../src/model/goal-navigation.ts";
 import { buildPanel, type PlanGoalView, PRE } from "../src/model/panel.ts";
 import { initialUi, type Ui, UiStore } from "../src/state/ui.ts";
+import { EvidenceTabsContext, surveyEvidenceTabs } from "../src/ui/evidence-tabs.ts";
 
 const goal = (id: string, label: string, children: PlanGoalNode[] = [], moduleId?: string): PlanGoalNode => ({
 	id,
@@ -115,6 +116,24 @@ describe("hierarchical plan overview", () => {
 		expect(store.state.evOpen).toBe(false);
 		store.selectMod("M1.1.2");
 		expect(store.state).toMatchObject({ evOpen: true, evTab: "diff" });
+	});
+
+	it("exposes only steps, diff and test evidence in a survey module, even if history was previously selected", () => {
+		const module = createElement(Work, {
+			panel: panel(nested),
+			ui: { s: initialUi({ sel: "M1.1.1", evTab: "versions" }) } as Ui,
+		});
+		const regular = renderToStaticMarkup(module);
+		expect(regular).toContain('data-k="vchip"');
+		expect(regular).toContain('id="tab-versions"');
+		const survey = renderToStaticMarkup(
+			createElement(EvidenceTabsContext.Provider, { value: surveyEvidenceTabs }, module),
+		);
+		expect(survey).not.toContain('data-k="vchip"');
+		expect(survey).not.toContain("Instruction versions");
+		expect(survey).not.toContain('id="tab-versions"');
+		for (const tab of ["steps", "diff", "tests"]) expect(survey).toContain(`id="tab-${tab}"`);
+		expect(survey).toContain('aria-labelledby="tab-steps"');
 	});
 
 	it("shows the contract and inputs/outputs before Done when, with its immediate parent", () => {

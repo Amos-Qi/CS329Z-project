@@ -70,10 +70,10 @@ class SurveyTests(unittest.TestCase):
     def test_interface_version_is_fixed_at_consent(self):
         self.assertIsNone(self.store.interface_version("new"))
         with self.assertRaises(Problem):
-            self.store.call("new", "consent", {"version": 3})
+            self.store.call("new", "consent", {"version": CURRENT_VERSION - 1})
         self.assertIsNone(self.store.interface_version("new"))
         self.store.call("new", "consent", {"version": CURRENT_VERSION})
-        self.store.call("new", "consent", {"version": 3})
+        self.store.call("new", "consent", {"version": CURRENT_VERSION - 1})
         self.assertEqual(self.store.interface_version("new"), CURRENT_VERSION)
 
     def test_expiry_preserves_timestamp_and_draft(self):
@@ -146,7 +146,9 @@ class SurveyTests(unittest.TestCase):
             "files": {},
             "examples": {},
         }
-        for stored, preview in ((1, False), (2, False), (3, False), (3, True), (4, False)):
+        for stored, preview in (
+            (1, False), (2, False), (3, False), (3, True), (4, False), (4, True), (5, False)
+        ):
             with self.subTest(stored=stored, preview=preview):
                 study = Study(self.store.path, lambda: self.now, preview=preview)
                 raw = hashlib.sha256(f"{stored}-{preview}".encode()).hexdigest()
@@ -177,20 +179,23 @@ class SurveyTests(unittest.TestCase):
                     self.seq += 1
                     return study.call(token, action, {"index": index, "requestId": str(self.seq), **fields})
 
+                version = CURRENT_VERSION if preview else stored
+                self.assertEqual(study.call(token)["version"], version)
                 self.assertEqual(get("/api/diff")[0], 403)
                 act("background", python="3", debug="3", ai="3")
                 act("practice")
                 act("open")
                 self.assertEqual(get("/api/diff"), (200, {"diff": case["diff"]}))
-                modern = stored >= 4 or preview
+                modern = version >= 4
                 for path in ("/api/materials", "/api/evidence"):
                     self.assertEqual(get(path)[0], 403 if modern else 200)
                 self.assertEqual(get("/api/trace")[0], 403)
                 act("ready")
                 act("view", view="Diff")
                 if modern:
-                    with self.assertRaises(Problem):
-                        act("view", view="Steps")
+                    for name in ("Steps", "Instruction versions", "Module map"):
+                        with self.assertRaises(Problem):
+                            act("view", view=name)
                 else:
                     act("view", view="Steps")
                 act("unresolved")
@@ -204,8 +209,23 @@ class SurveyTests(unittest.TestCase):
                 self.assertEqual(get("/api/evidence"), (200, case["evidence"]))
                 act("ready", index=1)
                 act("view", index=1, view="3D workflow tree")
+                if version >= 5:
+                    for name in ("Instruction versions", "Source code", "Task instructions"):
+                        with self.assertRaises(Problem):
+                            act("view", index=1, view=name)
+                    act("view", index=1, view="Steps")
                 act("unresolved", index=1)
-                act("followup", index=1, used=["Instruction versions"], lead="Instruction versions")
+                if version >= 5:
+                    with self.assertRaises(Problem):
+                        act("followup", index=1, used=["Instruction versions"], lead="Instruction versions")
+                    with self.assertRaises(Problem):
+                        act("followup", index=1, used=["Diff"], lead="Instruction versions")
+                    selected = ["Steps", "Test output", "Diff"]
+                else:
+                    selected = ["Instruction versions"]
+                self.assertEqual(
+                    act("followup", index=1, used=selected, lead=selected[0])["stage"], "feedback"
+                )
 
 
 if __name__ == "__main__":

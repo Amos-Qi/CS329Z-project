@@ -1,16 +1,18 @@
 import type { GoalEdit, PlanGoalNode } from "@vcm/protocol";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { CHANGE_TAG, changeCount, changeCountText, NO_BREAK } from "../model/goal-change.ts";
 import { goalChangeCost, goalLeaves, goalTrail } from "../model/goal-navigation.ts";
 import type { Panel } from "../model/panel.ts";
 import type { PanelProps } from "../state/ui.ts";
 import { Icon } from "../ui/icons.tsx";
+import { CodePresentation } from "../ui/primitives.tsx";
 
 /**
  * The selected goal's contract and an expandable folder navigator, shared by parents and leaves.
  */
 export function GoalDetails({ panel, ui, node }: PanelProps & { node: PlanGoalNode }) {
+	const code = useContext(CodePresentation);
 	const overview = panel.overview;
 	const [edit, setEdit] = useState<GoalEdit | null>(null);
 	const [requested, setRequested] = useState(false);
@@ -110,7 +112,7 @@ export function GoalDetails({ panel, ui, node }: PanelProps & { node: PlanGoalNo
 			) : null}
 			{node.description ? (
 				<div className="goal-description">
-					<Markdown>{node.description}</Markdown>
+					<Markdown components={code?.markdown}>{node.description}</Markdown>
 				</div>
 			) : null}
 			<dl className="goal-contract">

@@ -1,11 +1,14 @@
 import { useState } from "react";
 import Markdown from "react-markdown";
+import { NumberedCode, surveyMarkdownComponents } from "./NumberedCode.tsx";
 import "./materials.css";
 
 function ProjectNotes({ text }) {
 	return (
 		<article className="project-notes">
-			<Markdown skipHtml>{text}</Markdown>
+			<Markdown skipHtml components={surveyMarkdownComponents}>
+				{text}
+			</Markdown>
 		</article>
 	);
 }
@@ -44,7 +47,7 @@ function DataFile({ name, text }) {
 	try {
 		data = JSON.parse(text);
 	} catch {
-		return <pre>{text}</pre>;
+		return <NumberedCode text={text} label={name} />;
 	}
 	let body;
 	if (Array.isArray(data?.settlements))
@@ -64,13 +67,13 @@ function DataFile({ name, text }) {
 				)}
 			</>
 		);
-	if (!body) return <pre>{text}</pre>;
+	if (!body) return <NumberedCode text={text} label={name} />;
 	return (
 		<>
 			{body}
 			<details className="raw-output">
 				<summary>View original JSON</summary>
-				<pre>{text}</pre>
+				<NumberedCode text={text} label={name} />
 			</details>
 		</>
 	);
@@ -85,7 +88,7 @@ function RunResult({ result, task }) {
 				<p>{summary}</p>
 				<details className="raw-output">
 					<summary>Command output</summary>
-					<pre>{result.output}</pre>
+					<NumberedCode text={result.output} label="Command output" />
 				</details>
 			</>
 		);
@@ -97,7 +100,7 @@ function RunResult({ result, task }) {
 				<DataFile name="result.json" text={result.output.slice(start + 1)} />
 				<details className="raw-output">
 					<summary>Command</summary>
-					<pre>{result.output.slice(0, start)}</pre>
+					<NumberedCode text={result.output.slice(0, start)} label="Command" />
 				</details>
 			</>
 		);
@@ -105,7 +108,7 @@ function RunResult({ result, task }) {
 	const sections = result.output.match(
 		/^([^\n]+)\n\nFirst run\n([\s\S]*?)\nEdited source before second run\n([\s\S]*?)\nSecond run\n([\s\S]*)$/,
 	);
-	if (!sections) return <pre>{result.output}</pre>;
+	if (!sections) return <NumberedCode text={result.output} label="Command output" />;
 	return (
 		<>
 			<div className="run-stages">
@@ -118,7 +121,7 @@ function RunResult({ result, task }) {
 			</div>
 			<details className="raw-output">
 				<summary>Command</summary>
-				<pre>{sections[1]}</pre>
+				<NumberedCode text={sections[1]} label="Command" />
 			</details>
 		</>
 	);

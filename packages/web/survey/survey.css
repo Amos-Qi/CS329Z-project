@@ -283,16 +283,6 @@ legend {
 .vcm-guide li + li {
 	margin-top: 5px;
 }
-.vcm-guide .i {
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 1.5;
-	stroke-linecap: round;
-	stroke-linejoin: round;
-}
-.vcm-guide .guide-example {
-	margin: 10px 0 0;
-}
 .vcm-help {
 	margin: 0 0 8px;
 }
@@ -348,10 +338,12 @@ legend {
 	padding: 6px 10px;
 	border-color: var(--line);
 }
-.vcm-guide .tabs button {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
+.practice-file {
+	margin: 12px 0;
+}
+.practice-file figcaption {
+	font-weight: 600;
+	margin-bottom: 4px;
 }
 pre {
 	font:

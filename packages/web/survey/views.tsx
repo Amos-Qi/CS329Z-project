@@ -9,9 +9,11 @@ import { NO_CONTROLS } from "../src/controls.ts";
 import type { CodeLine } from "../src/model/format.ts";
 import { buildPanel } from "../src/model/panel.ts";
 import { useUi } from "../src/state/ui.ts";
+import { EvidenceTabsContext, surveyEvidenceTabs } from "../src/ui/evidence-tabs.ts";
 import { IconSprite } from "../src/ui/icons.tsx";
 import { CodeBlock } from "../src/ui/primitives.tsx";
 import { hideTip, installTooltips } from "../src/ui/tooltip.ts";
+import { SurveyCodeProvider } from "./NumberedCode.tsx";
 import "../src/styles/base.css";
 import "../src/skins/corporate/skin.css";
 import "../src/styles/final.css";
@@ -53,7 +55,7 @@ function FileDiff({ patch }: { patch: string }) {
 				return (
 					<article key={header} className="file-diff">
 						<h2>{path}</h2>
-						<CodeBlock lines={lines} label={`Diff for ${path}`} />
+						<CodeBlock lines={lines} label={`Diff for ${path}`} diff />
 					</article>
 				);
 			})}
@@ -151,7 +153,7 @@ function RecordedView({ events }: { events: TraceEvent[] }) {
 					← Back to {chartName}
 				</button>
 			)}
-			{(view === "summary" || detail) && <Work panel={panel} ui={ui} />}
+			{(view === "summary" || detail) && <Work panel={panel} ui={ui} hideSummaryButton={detail} />}
 		</main>
 	);
 }
@@ -160,10 +162,14 @@ async function loadView() {
 	const response = await fetch(view === "diff" ? "/api/diff" : "/api/trace");
 	if (!response.ok) throw Error("View unavailable");
 	const data = await response.json();
-	if (view === "diff") {
-		if (typeof data.diff !== "string") throw Error("Invalid patch");
-		root.render(<FileDiff patch={data.diff} />);
-	} else root.render(<RecordedView events={data} />);
+	if (view === "diff" && typeof data.diff !== "string") throw Error("Invalid patch");
+	root.render(
+		<SurveyCodeProvider>
+			<EvidenceTabsContext.Provider value={surveyEvidenceTabs}>
+				{view === "diff" ? <FileDiff patch={data.diff} /> : <RecordedView events={data} />}
+			</EvidenceTabsContext.Provider>
+		</SurveyCodeProvider>,
+	);
 }
 loadView().catch(() => {
 	tellStudy("study-view-error");

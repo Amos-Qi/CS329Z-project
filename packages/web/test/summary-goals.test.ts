@@ -217,6 +217,15 @@ describe("SummaryView.goals: a hierarchical run by top-level goal", () => {
 });
 
 describe("the summary card and the Log's end summary group the modules by goal", () => {
+	it("omits the card's summary shortcut when a map provides return navigation for root, parent and leaf details", () => {
+		const panel = finished();
+		for (const sel of ["root", "M1", "M1.1.1"]) {
+			const html = renderToStaticMarkup(createElement(Work, { panel, ui: ui({ sel }), hideSummaryButton: true }));
+			expect(html).toContain(`aria-label="Details of ${sel}"`);
+			expect(html).not.toContain('data-k="card-sumbtn"');
+		}
+	});
+
 	it("opens parent and leaf nodes from the summary, and returns from both detail cards", async () => {
 		Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 		const panel = finished();
