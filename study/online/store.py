@@ -13,7 +13,7 @@ SCHEDULE = {
     "B1": [("memory-wiki-updates", False), ("trip-expenses", True)],
     "B2": [("trip-expenses", True), ("memory-wiki-updates", False)],
 }
-CURRENT_VERSION = 6
+CURRENT_VERSION = 7
 CONTROL_VIEWS = ["Diff", "Commands and tests"]
 VISUALS = ["Run summary", "Module map", "3D workflow tree"]
 WORKFLOW_VIEWS = [*VISUALS, "Steps", "Diff", "Test output", "Commands and tests"]
@@ -47,6 +47,11 @@ def words(data, key, limit=2500):
     value = data.get(key, "")
     require(isinstance(value, str) and len(value) <= limit)
     return value.strip()
+
+
+def diagnosis_fields(data, visual):
+    keys = ("location", "explanation", "module") if visual else ("location", "explanation")
+    return {key: words(data, key) for key in keys}
 
 
 def choice(data, key, options):
@@ -129,7 +134,7 @@ class Study:
             (
                 token,
                 s["index"]
-                if s.get("stage") in ("brief", "loading", "active", "followup")
+                if s.get("stage") in ("brief", "loading", "active", "diagnosis", "followup")
                 else None,
                 kind,
                 at,
@@ -151,7 +156,8 @@ class Study:
             return False
         if at >= s["deadline"]:
             self.event(db, token, s, "timeout", s["deadline"], s["draft"])
-            s.update(stage="followup", outcome="timeout")
+            version = CURRENT_VERSION if self.preview else consent_version(db, token)
+            s.update(stage="diagnosis" if version >= 7 else "followup", outcome="timeout")
             return True
         return promoted
 
@@ -274,14 +280,7 @@ class Study:
             stage == "active"
             and action in ("draft", "save", "finish", "unresolved", "issue")
         ) or (stage == "loading" and action == "issue"):
-            answer = {
-                k: words(data, k)
-                for k in (
-                    ("location", "explanation", "module")
-                    if visual
-                    else ("location", "explanation")
-                )
-            }
+            answer = diagnosis_fields(data, visual)
             if action in ("save", "finish"):
                 require(
                     any(answer.values()),
@@ -298,8 +297,22 @@ class Study:
             self.event(
                 db, token, s, action, at, {"view": choice(data, "view", views)}, rid
             )
+        elif stage == "diagnosis" and action in ("post_draft", "post_diagnosis"):
+            answer = diagnosis_fields(data, visual)
+            unresolved = data.get("unresolved", False)
+            require(isinstance(unresolved, bool))
+            answer["unresolved"] = unresolved
+            if action == "post_diagnosis":
+                require(
+                    unresolved or (answer["location"] and answer["explanation"]),
+                    "Enter a code location and explanation, or select that you could not identify the cause.",
+                )
+            self.event(db, token, s, action, at, answer, rid)
+            s["postDraft"] = answer
+            if action == "post_diagnosis":
+                s["stage"] = "followup"
         elif (
-            stage == "followup"
+            stage in ("diagnosis", "followup")
             and s.get("outcome") == "timeout"
             and action in ("draft", "save", "finish", "unresolved", "issue", "view")
         ):

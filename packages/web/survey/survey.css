@@ -463,6 +463,10 @@ iframe {
 	font-size: 14px;
 	margin-top: 6px;
 }
+.gallery .field {
+	margin: 0;
+	font-size: 1rem;
+}
 .gallery strong {
 	display: block;
 }

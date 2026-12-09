@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+from export import export
 from server import COOKIE, ParticipantHandler
 from store import CURRENT_VERSION, LIMIT, Problem, Study, VISUALS
 
@@ -83,13 +84,74 @@ class SurveyTests(unittest.TestCase):
         self.assertEqual(self.store.call("test")["deadline"], start["deadline"])
         self.now = start["deadline"]
         self.store.maintain()
-        self.assertEqual(self.store.call("test")["stage"], "followup")
+        self.assertEqual(self.store.call("test")["stage"], "diagnosis")
         self.run_action("finish", explanation="arrived late")
         timeout = self.events("timeout")
         self.assertEqual(len(timeout), 1)
         self.assertEqual(timeout[0]["at"], start["started"] + LIMIT)
         self.assertEqual(json.loads(timeout[0]["data"])["explanation"], "first idea")
         self.assertEqual(len(self.events("late_finish")), 1)
+
+    def test_untimed_diagnosis_is_required_and_separate_from_timed_work(self):
+        state = self.begin()
+        self.assertEqual(state["deadline"] - state["started"], LIMIT)
+        for index in (0, 1):
+            if index:
+                self.run_action("open", index=index)
+                state = self.run_action("ready", index=index)
+            self.run_action("draft", index=index, location="first guess")
+            self.now = state["deadline"] + 1
+            # A finish still in flight when time ran out cannot skip the review.
+            expired = self.run_action("finish", index=index, location="in flight")
+            self.assertEqual(expired["stage"], "diagnosis")
+            self.assertEqual(expired["draft"]["location"], "first guess")
+            self.assertNotIn("postDraft", expired)
+            with self.assertRaises(Problem):
+                self.run_action("followup", index=index, used=["None"], lead="No likely location")
+            for fields in ({"location": "file.py"}, {"explanation": "why"}, {"unresolved": "true"}):
+                with self.assertRaises(Problem):
+                    self.run_action("post_diagnosis", index=index, **fields)
+            self.run_action("post_draft", index=index, location="file.py", module="M2")
+            self.assertEqual(self.store.call("test")["postDraft"]["location"], "file.py")
+            self.now += LIMIT * 2  # The review has no deadline.
+            resumed = Study(self.store.path, lambda: self.now).call("test")
+            self.assertEqual(resumed["stage"], "diagnosis")
+            self.assertEqual(resumed["postDraft"].get("module"), "M2" if state["visual"] else None)
+            # Late timed text stays separate even when it follows an untimed save.
+            self.run_action("draft", index=index, location="old tab")
+            self.assertEqual(self.store.call("test")["postDraft"], resumed["postDraft"])
+            final = {"location": "file.py:7", "explanation": "A stale value was reused."} if not index else {"unresolved": True}
+            submit = dict(index=index, requestId=f"review-{index}", **final)
+            submitted = self.run_action("post_diagnosis", **submit)
+            self.assertEqual(self.run_action("post_diagnosis", **submit)["stage"], "followup")
+            self.assertEqual(submitted["draft"]["location"], "first guess")
+            with self.assertRaises(Problem):
+                self.run_action("post_draft", index=index, location="stale autosave")
+            state = self.run_action("followup", index=index, used=["None"], lead="No likely location")
+            self.assertEqual(state["stage"], "brief" if index == 0 else "feedback")
+            if not index:
+                self.assertNotIn("postDraft", state)
+        events = list(export(self.store.path))
+        reviews = [e for e in events if e["event"] == "post_diagnosis"]
+        self.assertEqual([e["task_number"] for e in reviews], [1, 2])
+        self.assertTrue(all(e["seconds_from_start"] > 300 for e in reviews))
+        self.assertEqual([e["response"]["unresolved"] for e in reviews], [False, True])
+        self.assertEqual([e["seconds_from_start"] for e in events if e["event"] == "timeout"], [300, 300])
+
+    def test_legacy_timeouts_keep_original_flow_and_preview_uses_current_flow(self):
+        self.begin()
+        with closing(self.store.connect()) as db:
+            db.execute("UPDATE events SET data=? WHERE kind='consent'", (json.dumps({"version": 6}),))
+        self.now += LIMIT
+        self.store.maintain()
+        self.assertEqual(self.store.call("test")["stage"], "followup")
+        self.run_action("followup", used=["None"], lead="No likely location")
+        self.run_action("open", index=1)
+        self.run_action("ready", index=1)
+        self.now += LIMIT
+        # Preview upgrades existing rehearsals at the next timeout.
+        preview = Study(self.store.path, lambda: self.now, preview=True)
+        self.assertEqual(preview.call("test")["stage"], "diagnosis")
 
     def test_two_distinct_tasks_and_feedback(self):
         first = self.begin()
@@ -147,7 +209,8 @@ class SurveyTests(unittest.TestCase):
             "examples": {},
         }
         for stored, preview in (
-            (1, False), (2, False), (3, False), (3, True), (4, False), (4, True), (5, False)
+            (1, False), (2, False), (3, False), (3, True), (4, False), (4, True),
+            (5, False), (6, False), (CURRENT_VERSION, False),
         ):
             with self.subTest(stored=stored, preview=preview):
                 study = Study(self.store.path, lambda: self.now, preview=preview)
@@ -214,7 +277,13 @@ class SurveyTests(unittest.TestCase):
                         with self.assertRaises(Problem):
                             act("view", index=1, view=name)
                     act("view", index=1, view="Steps")
-                act("unresolved", index=1)
+                if version >= 7:
+                    self.now += LIMIT
+                    for path in ("/api/trace", "/api/diff", "/api/materials", "/api/evidence"):
+                        self.assertEqual(get(path)[0], 403)
+                    act("post_diagnosis", index=1, unresolved=True)
+                else:
+                    act("unresolved", index=1)
                 if version >= 5:
                     with self.assertRaises(Problem):
                         act("followup", index=1, used=["Instruction versions"], lead="Instruction versions")
