@@ -4,7 +4,7 @@ CS329Z project by Alexia Huang & Qi Wu. A single [pi](https://github.com/earendi
 organizes its work into **modules** (task-specific subgoals) that a developer can inspect, pause, edit
 and revise. We compare a modular interface against a conventional chronological log.
 
-- **Final report** (December 2026): [docs/final-report/final_report.pdf](docs/final-report/final_report.pdf); LaTeX source, figures and analysis scripts in [docs/final-report/](docs/final-report/). [Reproduce it](#reproduce-the-final-report).
+- **Final report** (December 2026): in preparation. The data and scripts behind its evaluation are in [docs/final-report/analysis/](docs/final-report/analysis/); see [Reproduce the final report](#reproduce-the-final-report).
 - **Proposal:** [docs/proposal.pdf](docs/proposal.pdf)
 - **Refined design** (architecture, data model, protocol, evaluation, open questions): [docs/design.md](docs/design.md)
 - **Midway milestone plan:** [docs/milestone.md](docs/milestone.md)
@@ -225,8 +225,8 @@ Done, on main:
   [study/online/](study/online/README.md), study pages in `packages/web/survey/`.
 - The Harbor SWE-bench evaluation (below), including the paired baseline/VCM comparison launcher
   (`npm run bench:compare`).
-- The final report ([docs/final-report/](docs/final-report/)), which evaluates the panel with the online
-  study (13 consents, December 8–9, 2026), the scripted recordings, a live redo, and paired SWE-bench
+- The evaluation for the final report (data and scripts in [docs/final-report/analysis/](docs/final-report/analysis/)):
+  the online study (13 consents, December 8–9, 2026), the scripted recordings, a live redo, and paired SWE-bench
   Verified runs with two models.
 
 Next, from the report's limitations: a module that changed no files is still labelled "verified by tests"
@@ -255,18 +255,19 @@ npm run bench:swebench -- --task YOUR_TASK_NAME --model PROVIDER/MODEL_ID --dry-
 
 ## Reproduce the final report
 
-The paper is [docs/final-report/final_report.pdf](docs/final-report/final_report.pdf). Everything below
-runs from the repository root of a clone of `main`. Revisions named in the paper are ancestors of `main`:
+The report itself is still being edited and will be added to `docs/final-report/` when it is final.
+Everything below runs from the repository root of a clone of `main`. Revisions named in the report are
+ancestors of `main`:
 
-| Revision | What the paper uses it for |
+| Revision | What the report uses it for |
 | --- | --- |
 | `9b1c578` | Application, online study, tasks, screenshots, and the regression-test table |
 | `763246f` | GPT-6-Luna comparison driver (merged into `main` as `npm run bench:compare`) |
 | `394e118` | Sonnet comparison record, [swebench-baseline-vcm-comparison.md](swebench-baseline-vcm-comparison.md) |
 
 To check out the exact state behind the screenshots and test table, run `git switch --detach 9b1c578`.
-The paper's Reproducibility Statement links that revision and mentions an accompanying
-`reproducibility.zip`; everything in that supplement is in this repository on `main`: the comparison
+Everything in the report's reproducibility supplement (`reproducibility.zip`) is also in this repository on
+`main`: the comparison
 driver (`npm run bench:compare`), the per-issue Luna results, both graded cart checkpoints, and the figure
 scripts, all under [docs/final-report/analysis/](docs/final-report/analysis/).
 
@@ -299,12 +300,12 @@ npx vitest run
 python3 -m unittest discover -s study/online -p 'test*.py'
 ```
 
-At `9b1c578` the Vitest suite has 1,194 cases: 1,186 pass, 7 fail, and 1 is skipped on macOS (the paper's
-Appendix Table "Results of running `npx vitest run`" and the paragraph after it explain the failures). On
+At `9b1c578` the Vitest suite has 1,194 cases: 1,186 pass, 7 fail, and 1 is skipped on macOS (the report's
+appendix explains the failures). On
 `main` the same command reports 1,187 passed, 6 failed and 1 skipped: the merged comparison driver
 (`763246f`) scripts the extra recovery replies a run takes before it ends with an unfinished plan, so the
 server test "counts planning usage in stats.json and record.json" passes. The application code is the same
-as at `9b1c578`, so the six remaining failures are the web assertions the paper describes. Both counts
+as at `9b1c578`, so the six remaining failures are the web assertions the report describes. Both counts
 assume the setup above, including the recordings in `runs/`; without them two more protocol tests are
 skipped. The online-study store has 9 unit tests and the Harbor launcher 19
 (`uv run --project evals/harbor --frozen python -m unittest discover -s evals/harbor/tests`), all passing.
@@ -318,14 +319,14 @@ npm run survey -- --preview --port 8919
 
 The preview serves the questionnaire on http://127.0.0.1:8919/ with a temporary database; see
 [study/online/README.md](study/online/README.md). Participant responses are private and are not in the
-repository. The paper reports only anonymized outcomes. `docs/final-report/analysis/survey_timeline.py`
+repository. The report gives only anonymized outcomes. `docs/final-report/analysis/survey_timeline.py`
 draws the timeline figure from the private export and is included for transparency only.
 
 ### Recompute the evaluation numbers and figures offline
 
 The analysis needs Python 3.10 or later with Matplotlib. The pins below (Matplotlib 3.10.0, fontTools
-4.61.1) regenerate the committed figure PDFs byte for byte; other fontTools versions change only the
-embedded font bytes. After the setup above:
+4.61.1) are the versions that drew the report's figures. The scripts write their figures to
+`docs/final-report/figures/`. After the setup above:
 
 ```bash
 uv venv --python 3.12 .venv-report
@@ -339,12 +340,12 @@ python3 docs/final-report/analysis/audit_diagnosis.py
 - `benchmark.py` reads `docs/final-report/analysis/luna_pairs.json` (per-issue GPT-6-Luna outcomes and
   recorded costs) and the Sonnet record, prints the paired outcomes (overall and per route), McNemar
   p-values, bootstrap intervals, and route totals behind the benchmark table (Luna 130 vs 125 of 200, cost ratio 2.55; Sonnet
-  68 vs 70 of 101, cost ratio 6.08), and redraws `figures/benchmark.pdf`. Its Sonnet route ratios use the
-  record's rounded per-task prices, so the direct route prints 3.62; the paper's 3.61 uses the unrounded
+  68 vs 70 of 101, cost ratio 6.08), and draws `figures/benchmark.pdf`. Its Sonnet route ratios use the
+  record's rounded per-task prices, so the direct route prints 3.62; the report's 3.61 uses the unrounded
   totals in section 4 of the record.
 - `plot_diagnosis.py` reruns `tasks/study-tools/manage.py verify` on the seeded and reference programs
-  (held-out checks 8/9, 6/10, 7/12 seeded; all pass for the references) and redraws `figures/diagnosis.pdf`.
-- `plot_protocol.py` redraws the run-protocol diagram, `figures/protocol.pdf`.
+  (held-out checks 8/9, 6/10, 7/12 seeded; all pass for the references) and draws `figures/diagnosis.pdf`.
+- `plot_protocol.py` draws the run-protocol diagram, `figures/protocol.pdf`.
 - `audit_diagnosis.py` reads the recordings from `node tasks/study-tools/record.ts` and reports, per task,
   which attempt changed the seeded file and how many tool calls the run and that attempt contain.
 
@@ -359,13 +360,10 @@ tasks/.venv/bin/python tasks/grade.py tasks/toy-shop-discounts runs/cart-checkpo
 
 Both pass all eight visible tests; the first passes seven of ten hidden tests and the second all ten.
 
-To rebuild the paper, run `tectonic final_report.tex` in `docs/final-report/` (or upload that folder to
-Overleaf with `final_report.tex` as the main document).
-
 ### Repeat the model-backed comparisons
 
 These runs need Docker with linux/amd64 images, network access, `OPENROUTER_API_KEY` in `.env`, and paid
-model access; outputs and costs vary between runs. The paper's runs used Harbor 0.27.0, medium thinking,
+model access; outputs and costs vary between runs. The report's runs used Harbor 0.27.0, medium thinking,
 and an 1,800-second agent limit. See [evals/harbor/README.md](evals/harbor/README.md) first.
 
 GPT-6-Luna, 200 paired issues (`planning-10.txt` holds 200 issues despite its name):
