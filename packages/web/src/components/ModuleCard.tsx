@@ -38,6 +38,7 @@ import {
 } from "../model/panel.ts";
 import { useSkinEpoch } from "../skins/index.ts";
 import { type EvTab, type PanelProps, redoTarget, type Ui } from "../state/ui.ts";
+import { evidenceTabs } from "../ui/evidence-tabs.ts";
 import { Icon, type IconName } from "../ui/icons.tsx";
 import { EASE, EASE_TRAIN, ghostOf, play, reducedMotion } from "../ui/motion.ts";
 import { CodeBlock, DiffBar, Glyph, Pips, Strip, tipImg } from "../ui/primitives.tsx";
@@ -611,19 +612,12 @@ function PrimaryButton({ ui, mod: m }: { ui: Ui; mod: ModView }) {
 
 // ---- evidence column ---------------------------------------------------------------------------
 
-const TABS: { k: EvTab; icon: IconName; lbl: string }[] = [
-	{ k: "steps", icon: "list", lbl: "Steps" },
-	{ k: "diff", icon: "filediff", lbl: "Diff" },
-	{ k: "tests", icon: "flask", lbl: "Test output" },
-	{ k: "versions", icon: "history", lbl: "Instruction versions" },
-];
-
 /** Tabs + tab panel. Icon-only tabs: the numbers already appear on the card (level 2), so they are not repeated. */
 function Evidence({ ui, mod: m }: { ui: Ui; mod: ModView }) {
 	/* the before-plan station has no instructions; it gets Diff / Test output only when it has them */
 	const tabs = m.isPre
-		? TABS.filter((x) => x.k === "steps" || (x.k === "diff" && m.files.length) || (x.k === "tests" && m.tests))
-		: TABS;
+		? evidenceTabs.filter((x) => x.k === "steps" || (x.k === "diff" && m.files.length) || (x.k === "tests" && m.tests))
+		: evidenceTabs;
 	const t = tabs.some((x) => x.k === ui.s.evTab) ? ui.s.evTab : "steps";
 	return (
 		<>
@@ -649,7 +643,7 @@ function Evidence({ ui, mod: m }: { ui: Ui; mod: ModView }) {
 			</div>
 			{/* biome-ignore lint/a11y/noNoninteractiveTabindex: the tab panel is a tab stop (it can scroll), as in the mockup */}
 			<div className="evb" role="tabpanel" id="evp" tabIndex={0} aria-labelledby={`tab-${t}`}>
-				<TabBody ui={ui} mod={m} tab={t} />
+				<EvidenceBody ui={ui} mod={m} tab={t} />
 			</div>
 		</>
 	);
@@ -680,7 +674,7 @@ function Empty({ mod: m }: { mod: ModView }) {
 	);
 }
 
-function TabBody({ ui, mod: m, tab }: { ui: Ui; mod: ModView; tab: EvTab }) {
+export function EvidenceBody({ ui, mod: m, tab }: { ui: Ui; mod: ModView; tab: EvTab }) {
 	if (tab === "diff") {
 		if (!m.files.length) return <Empty mod={m} />;
 		return (

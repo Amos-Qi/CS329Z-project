@@ -326,6 +326,8 @@ const fileLabel = (files: string[]) =>
 /** Props of SummaryMap. */
 export interface SummaryMapProps {
 	summary: SummaryView;
+	/** Let stacked rows span a dedicated map viewer. */
+	fullWidthRows?: boolean;
 	/** Opens a module's card (ui.selectMod). */
 	onOpen: (id: ModuleId) => void;
 	/** Opens a parent goal's detail card. */
@@ -333,7 +335,7 @@ export interface SummaryMapProps {
 }
 
 /** `<section class="sum-sec smap-sec">`: the module map, between the outcome line and the Modules list; none for fewer than two modules. */
-export function SummaryMap({ summary, onOpen, onOpenGoal = onOpen }: SummaryMapProps) {
+export function SummaryMap({ summary, onOpen, onOpenGoal = onOpen, fullWidthRows = false }: SummaryMapProps) {
 	const box = useRef<HTMLDivElement>(null);
 	const [width, setWidth] = useState(DEFAULT_W);
 	const [hot, setHot] = useState<ModuleId | null>(null);
@@ -474,9 +476,12 @@ export function SummaryMap({ summary, onOpen, onOpenGoal = onOpen }: SummaryMapP
 		const left = lp ? 13 + GUTTER_STEP * (lp - 1) : 0;
 		const right = lf ? 13 + GUTTER_STEP * (lf - 1) : 0;
 		const height = n * ROW + (n - 1) * rowGap;
-		const w = Math.min(width, ROWS_MAX);
+		const w = fullWidthRows ? width : Math.min(width, ROWS_MAX);
 		figure = (
-			<div className="smap-rows" style={{ paddingLeft: left, paddingRight: right, maxWidth: ROWS_MAX }}>
+			<div
+				className="smap-rows"
+				style={{ paddingLeft: left, paddingRight: right, maxWidth: fullWidthRows ? undefined : ROWS_MAX }}
+			>
 				{near.length + far.length + model.files.length ? (
 					<svg className="smap-band" width={w} height={height} aria-hidden="true">
 						{near.map((l) => step(l, (i, side) => cy(i) + (side * ROW) / 2, left + GLYPH_X))}

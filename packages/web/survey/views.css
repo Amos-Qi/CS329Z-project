@@ -1,0 +1,57 @@
+html,
+body,
+#root {
+	margin: 0;
+}
+.recording {
+	container: workflow / inline-size;
+	padding: clamp(4px, 0.6vw, 10px);
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+}
+.recording button {
+	cursor: pointer;
+}
+.recording details > button {
+	display: block;
+	margin: 5px;
+}
+.recording .work {
+	width: 100%;
+	min-height: 0;
+	padding: 0;
+}
+.back-to-chart {
+	justify-self: start;
+}
+.work-record {
+	display: grid;
+	gap: 8px;
+}
+.record-entry {
+	min-width: 0;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--surface, white);
+	padding: 9px 12px;
+}
+.record-entry summary {
+	cursor: pointer;
+	font-weight: 600;
+}
+.record-entry summary small {
+	display: inline;
+	margin-left: 10px;
+	font-family: var(--font-mono);
+	font-weight: 400;
+	color: var(--fg-2);
+	overflow-wrap: anywhere;
+}
+.record-entry[open] summary {
+	margin-bottom: 9px;
+}
+.recording .workflow-3d-canvas {
+	/* The renderer's canvas is absolutely positioned inside this measured host. */
+	height: max(260px, calc(100dvh - 200px));
+}

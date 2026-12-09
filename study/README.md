@@ -1,5 +1,7 @@
 # Study materials
 
+For the self-guided, two-task debugging questionnaire, see the [online study](online/README.md).
+
 Planned contents (docs/design.md §9):
 
 - `protocol.md`: session script (consent → tutorial → trace-inspection → intervention → questionnaires).
