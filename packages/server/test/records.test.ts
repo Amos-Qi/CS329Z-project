@@ -118,7 +118,11 @@ describe("run records", () => {
 	it("counts planning usage in stats.json and record.json", async () => {
 		const { run, runDir } = await finishedRun(
 			"planning-usage",
-			[call("plan_modules", PLAN3), fauxAssistantMessage(fauxText("Planned only."))],
+			// the run asks twice more for the unfinished plan before it ends as incomplete
+			[
+				call("plan_modules", PLAN3),
+				...Array.from({ length: 3 }, () => fauxAssistantMessage(fauxText("Planned only."))),
+			],
 			{},
 			{ planUsage: PLAN_USAGE },
 		);
