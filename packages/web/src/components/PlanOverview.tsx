@@ -187,6 +187,7 @@ export function GoalContainers({ panel, ui }: PlanOverviewProps) {
 	if (!overview) return null;
 	const root = overview.tree;
 	const rows = new Map(overview.rows.map((row) => [row.id, row]));
+	const rootRow = goalRow(root, rows, !!panel.summary);
 	/* the top-level goal that holds what the card shows, so an open leaf marks its branch here */
 	const shown = topGoalId(panel, ui.s.sel);
 	return (
@@ -200,7 +201,10 @@ export function GoalContainers({ panel, ui }: PlanOverviewProps) {
 					aria-current={ui.s.sel === (root.moduleId ?? root.id)}
 					onClick={() => ui.openGoal(root.id)}
 				>
-					<span>{root.goal}</span>
+					<span className="ov-node ov-root-open" aria-hidden="true">
+						<Glyph status={rootRow.status} size={18} />
+					</span>
+					<span className="ov-root-goal">{root.goal}</span>
 				</button>
 				<ol className="ov-l">
 					{root.children.map((node, index) => (

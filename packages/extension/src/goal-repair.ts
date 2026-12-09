@@ -234,6 +234,7 @@ ${JSON.stringify({ edit, allowedNodeIds: [...allowed], tree: oldTree, modules: o
 					prompt: `Repair only the current subtree. Preserve existing useful work and honor these edited contracts.\n${JSON.stringify({ overallGoal: tree.goal, edit, updates: [...patches.values()], oldSubtree: oldRoot, revisedContract: root })}\n${context.prompt}`,
 				}),
 			{
+				rootIsRequest: rootId === "root",
 				modules: criteria && [
 					{ title: root.goal, purpose: root.goal, instructions: root.description || root.goal, validation: criteria },
 				],
@@ -266,13 +267,14 @@ ${JSON.stringify({ edit, allowedNodeIds: [...allowed], tree: oldTree, modules: o
 			claimed.add(id);
 			mapping.set(node.id as string, id);
 			const children = (node.children ?? []).map((child) => remap(child, id));
-			const moduleId = children.length
-				? undefined
-				: id === "root"
-					? (oldRoot.moduleId ?? "M1")
-					: oldRoot.id === id && oldRoot.moduleId
-						? oldRoot.moduleId
-						: id;
+			const moduleId =
+				children.length || (id === "root" && rebuilt.modules.length === 0)
+					? undefined
+					: id === "root"
+						? (oldRoot.moduleId ?? "M1")
+						: oldRoot.id === id && oldRoot.moduleId
+							? oldRoot.moduleId
+							: id;
 			if (node.moduleId && moduleId) mapping.set(node.moduleId, moduleId);
 			return {
 				id,

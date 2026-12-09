@@ -3,7 +3,7 @@ import { type GoalEdit, type ModuleVersion, type PlanGoalNode, reduceTrace, type
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { GoalDetails, GoalEditor, GoalFolders } from "../src/components/GoalDetails.tsx";
 import { LogView } from "../src/components/LogView.tsx";
 import { Metro } from "../src/components/Metro.tsx";
@@ -13,6 +13,7 @@ import { NO_CONTROLS } from "../src/controls.ts";
 import { goalChangeCost, goalTrail, likelyAffected, topGoalId, topLevelPlan } from "../src/model/goal-navigation.ts";
 import { buildPanel, type PlanGoalView, PRE } from "../src/model/panel.ts";
 import { initialUi, type Ui, UiStore } from "../src/state/ui.ts";
+import { EvidenceTabsContext, surveyEvidenceTabs } from "../src/ui/evidence-tabs.ts";
 
 const goal = (id: string, label: string, children: PlanGoalNode[] = [], moduleId?: string): PlanGoalNode => ({
 	id,
@@ -88,6 +89,99 @@ const render = (view = panel(nested), path: string[] = []) =>
 	);
 
 describe("hierarchical plan overview", () => {
+	it("formats goal descriptions as Markdown lists and code while keeping HTML inert", () => {
+		const hierarchy = structuredClone(nested);
+		const description =
+			"Split an expense fairly:\n\n1. Select the **activity's attendees**.\n2. Call `shareExpense(...)`.\n   - Use integer cents.\n\nKeep the source unchanged.\n\n<script>alert('unsafe')</script>";
+		hierarchy.children[0]!.description = description;
+		const view = panel(hierarchy);
+		const html = renderToStaticMarkup(createElement(Work, { panel: view, ui: { s: initialUi({ sel: "M1" }) } as Ui }));
+		expect(html).toContain("<ol>");
+		expect(html).toContain("<ul>");
+		expect(html).toContain("<strong>activity&#x27;s attendees</strong>");
+		expect(html).toContain("<code>shareExpense(...)</code>");
+		expect(html).toContain("<p>Keep the source unchanged.</p>");
+		expect(html).not.toContain("<script>");
+		expect(html).toContain("&lt;script&gt;");
+		expect(hierarchy.children[0]!.description).toBe(description);
+	});
+
+	it("opens Diff by default for modules selected from either the tree or summary", () => {
+		expect(initialUi()).toMatchObject({ evOpen: true, evTab: "diff" });
+		const store = new UiStore({ evOpen: false, evTab: "steps" });
+		store.panel = panel(nested);
+		store.openGoal("M1.1.1");
+		expect(store.state).toMatchObject({ evOpen: true, evTab: "diff" });
+		store.openGoal("M1");
+		expect(store.state.evOpen).toBe(false);
+		store.selectMod("M1.1.2");
+		expect(store.state).toMatchObject({ evOpen: true, evTab: "diff" });
+	});
+
+	it("exposes only steps, diff and test evidence in a survey module, even if history was previously selected", () => {
+		const module = createElement(Work, {
+			panel: panel(nested),
+			ui: { s: initialUi({ sel: "M1.1.1", evTab: "versions" }) } as Ui,
+		});
+		const regular = renderToStaticMarkup(module);
+		expect(regular).toContain('data-k="vchip"');
+		expect(regular).toContain('id="tab-versions"');
+		const survey = renderToStaticMarkup(
+			createElement(EvidenceTabsContext.Provider, { value: surveyEvidenceTabs }, module),
+		);
+		expect(survey).not.toContain('data-k="vchip"');
+		expect(survey).not.toContain("Instruction versions");
+		expect(survey).not.toContain('id="tab-versions"');
+		for (const tab of ["steps", "diff", "tests"]) expect(survey).toContain(`id="tab-${tab}"`);
+		expect(survey).toContain('aria-labelledby="tab-steps"');
+	});
+
+	it("shows the contract and inputs/outputs before Done when, with its immediate parent", () => {
+		const hierarchy = structuredClone(nested);
+		const leaf = hierarchy.children[0]!.children[0]!.children[0]!;
+		leaf.description = "Save each score to the leaderboard file.";
+		leaf.input = ["A score"];
+		leaf.output = ["A saved score"];
+		const view = panel(hierarchy);
+		view.byId["M1.1.1"]!.criteria = [{ text: "The score can be read back", st: "pending" }];
+		const html = renderToStaticMarkup(
+			createElement(Work, { panel: view, ui: { s: initialUi({ sel: "M1.1.1" }) } as Ui }),
+		);
+		const done = html.indexOf("Done when");
+		expect(done).toBeGreaterThan(0);
+		for (const text of ["Goal contract", leaf.description, "A score", "A saved score"])
+			expect(html.indexOf(text)).toBeLessThan(done);
+		expect(html).toContain("Parent: M1.1");
+		expect(html).not.toContain("Parent: Root");
+		const top = renderToStaticMarkup(createElement(Work, { panel: view, ui: { s: initialUi({ sel: "M1" }) } as Ui }));
+		expect(top).toContain("Parent: Root");
+	});
+
+	it("opens the root from the circle beside the user request", async () => {
+		Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+		const host = document.createElement("div");
+		document.body.append(host);
+		const mounted = createRoot(host);
+		const openGoal = vi.fn();
+		try {
+			await act(async () =>
+				mounted.render(
+					createElement(PlanOverview, {
+						panel: panel(nested),
+						ui: { s: initialUi(), toggleOverview: () => {}, openGoal } as unknown as Ui,
+					}),
+				),
+			);
+			const circle = host.querySelector<HTMLElement>("[data-k=ov-root] .ov-root-open");
+			expect(circle).not.toBeNull();
+			await act(async () => circle?.click());
+			expect(openGoal).toHaveBeenCalledWith("root");
+		} finally {
+			await act(async () => mounted.unmount());
+			host.remove();
+		}
+	});
+
 	it("shows goal changes in the selected card for root, parent and leaf nodes", () => {
 		const view = panel(nested);
 		const button = (html: string, k: string) =>
@@ -226,7 +320,7 @@ describe("hierarchical plan overview", () => {
 		const parent = renderToStaticMarkup(
 			createElement(Work, { panel: view, ui: { s: initialUi({ sel: "ui" }) } as Ui }),
 		);
-		expect(parent).toContain('class="goal-description">Everything the browser shows');
+		expect(parent).toContain('class="goal-description"><p>Everything the browser shows</p>');
 	});
 	it("keeps execution rows as leaves and preserves old flat plans under the request", () => {
 		expect(panel(tree).overview?.rows.map((row) => row.id)).toEqual(["M1", "M2"]);
@@ -699,6 +793,14 @@ describe("the goal editor in a live run (DOM)", () => {
 		act(async () => {
 			el?.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
 		});
+
+	it("keeps the exact Markdown source when opening the goal editor", async () => {
+		const hierarchy = structuredClone(nested);
+		const source = "1. Select **attendees**.\n2. Call `shareExpense(...)`.\n\nKeep integer cents.";
+		hierarchy.children[0]!.description = source;
+		const { $ } = await mount("M1", panel(hierarchy));
+		expect($<HTMLTextAreaElement>("#goalDescription")?.value).toBe(source);
+	});
 
 	it("opens the root with the whole prompt and saves on Ctrl+Enter with its paragraphs; the prompt input follows the new request", async () => {
 		const { $, sent } = await mount("root");

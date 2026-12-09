@@ -8,6 +8,7 @@ import {
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import { IMPLEMENTATION_RULES } from "@vcm/extension";
 import type { Config } from "./config.ts";
 
 export interface SessionArgs {
@@ -23,7 +24,7 @@ export interface SessionArgs {
 export type SessionFactory = (args: SessionArgs) => Promise<{ session: AgentSession; model: string }>;
 
 /** Creates a real pi session against the configured provider (OpenRouter by default). */
-export function piSessionFactory(config: Config): SessionFactory {
+export function piSessionFactory(config: Config, modules = true): SessionFactory {
 	return async ({ workspace, agentDir, sessionDir, extension }) => {
 		const modelRuntime = await ModelRuntime.create({
 			authPath: join(agentDir, "auth.json"),
@@ -40,7 +41,18 @@ export function piSessionFactory(config: Config): SessionFactory {
 			cwd: workspace,
 			agentDir,
 			settingsManager,
-			extensionFactories: [{ name: "vcm-modules", factory: extension }],
+			extensionFactories: [
+				{
+					name: "implementation-policy",
+					factory: (pi) => {
+						pi.on("before_agent_start", (event) => {
+							event.systemPromptOptions.sections.implementation_rules = IMPLEMENTATION_RULES;
+						});
+					},
+				},
+				...(modules ? [{ name: "vcm-modules", factory: extension }] : []),
+			],
+			noExtensions: true,
 			noSkills: true,
 			noPromptTemplates: true,
 			noThemes: true,

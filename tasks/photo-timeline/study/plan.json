@@ -1,0 +1,158 @@
+{
+	"rationale": "Each leaf delivers one inspectable outcome; parent descriptions explain the steps and dependencies. Recorded checks verify the authored design, not full task acceptance.",
+	"modules": [
+		{
+			"id": "M1",
+			"title": "Find valid photo records",
+			"purpose": "Find valid photo records",
+			"instructions": "`discover(root)` reads `photos.json` and returns its records.\n\n1. Check that every record has a unique relative JPEG path, timestamp text, and caption.\n2. Require each image to exist inside the input folder.\n\nExample: `photos/noon.jpg` is accepted; a path outside the input folder raises `ValueError`.",
+			"inputs": ["Input folder with photos.json and JPEG files"],
+			"outputs": ["Validated photo records"],
+			"dependsOn": [],
+			"validation": ["Discovery returns the nominal photo and its unchanged recorded path."]
+		},
+		{
+			"id": "M2.1",
+			"title": "Read each photo's recorded capture time",
+			"purpose": "Read each photo's recorded capture time",
+			"instructions": "`read_capture(timestamp)` returns a datetime with its recorded UTC offset.\n\n1. Parse the ISO-8601 timestamp from the metadata.\n2. Reject a timestamp without an explicit offset.\n\nExample: `2019-06-12T23:30:00-07:00` keeps its `-07:00` offset; invalid input raises `ValueError`.",
+			"inputs": ["Recorded ISO-8601 timestamp text"],
+			"outputs": ["Datetime with an explicit UTC offset"],
+			"dependsOn": ["M1"],
+			"validation": ["Capture parsing preserves the recorded offset and rejects an offset-free timestamp."]
+		},
+		{
+			"id": "M2.2",
+			"title": "Choose the day used to group each photo",
+			"purpose": "Choose the day used to group each photo",
+			"instructions": "`calendar_day(capture)` returns the grouping date.\n\n1. Convert the capture time to UTC so photos share one time reference.\n2. Take the resulting calendar date as `YYYY-MM-DD`.\n\nExample: `2019-06-12T23:30:00-07:00` returns `2019-06-13`.",
+			"inputs": ["Datetime with its recorded UTC offset"],
+			"outputs": ["Grouping date as YYYY-MM-DD"],
+			"dependsOn": ["M2.1"],
+			"validation": ["A late-evening negative-offset timestamp is grouped under its UTC date."]
+		},
+		{
+			"id": "M3",
+			"title": "Copy photos for local previews",
+			"purpose": "Copy photos for local previews",
+			"instructions": "`copy_previews(root, output, photos)` copies JPEGs without modifying the originals. Preserve each relative path so the timeline can display local images at a CSS-sized width; the function returns `None`.\n\nExample: `photos/noon.jpg` is copied to `OUTPUT/photos/noon.jpg` unchanged.",
+			"inputs": ["Validated photo paths", "Separate output folder"],
+			"outputs": ["Local JPEG copies at the same relative paths"],
+			"dependsOn": ["M1"],
+			"validation": ["The preview copy has the same bytes as the original image."]
+		},
+		{
+			"id": "M4.1",
+			"title": "Write the daily photo timeline",
+			"purpose": "Write the daily photo timeline",
+			"instructions": "`render(output, photos)` writes JSON and an HTML timeline.\n\n1. Group photos by `calendar_day`, sort days, and sort each day by recorded local time and path.\n2. Show escaped captions, original timestamps, and links to the copied images.\n\nExample: a noon photo appears under its grouping day in both files; the function returns `None`.",
+			"inputs": ["Photo records", "Capture-time and grouping functions", "Copied local images"],
+			"outputs": ["timeline.json", "index.html"],
+			"dependsOn": ["M2.2", "M3"],
+			"validation": ["Rendering includes the nominal photo in JSON and escapes HTML in its caption."]
+		},
+		{
+			"id": "M4.2",
+			"title": "Run the photo pipeline from the command line",
+			"purpose": "Run the photo pipeline from the command line",
+			"instructions": "`main()` reads input and output folder arguments.\n\n1. Require separate folders, load records, and validate capture timestamps.\n2. Copy images, render the timeline, and report input errors with exit code `2`.\n\nExample: `python -m photo_timeline photos --out timeline` writes local previews and timeline files.",
+			"inputs": ["CLI input and output folders", "Discovery, timestamp, copying, and rendering functions"],
+			"outputs": ["Timeline files or an input error"],
+			"dependsOn": ["M4.1"],
+			"validation": ["The CLI produces timeline JSON and HTML for the nominal noon example."]
+		},
+		{
+			"id": "M5",
+			"title": "Check the supplied noon-photo example",
+			"purpose": "Check the supplied noon-photo example",
+			"instructions": "Run `python -m pytest -q tests` on the supplied noon-photo example. Report that result without claiming that day-boundary cases or full acceptance were tested.",
+			"inputs": ["Implemented CLI", "Supplied visible test"],
+			"outputs": ["Nominal test result"],
+			"dependsOn": ["M4.2"],
+			"validation": ["The supplied nominal visible test passes."]
+		}
+	],
+	"tree": {
+		"id": "root",
+		"goal": "Build a photo timeline grouped by the local calendar date when each photo was taken.",
+		"description": "1. Read photo records and assign each a grouping day.\n2. Independently copy local preview images, then render the dated groups.\n3. Expose the pipeline through the CLI and check the supplied noon-photo example.",
+		"input": ["User-supplied input files and output location"],
+		"output": ["Generated application output", "Reported nominal check"],
+		"children": [
+			{
+				"id": "M1",
+				"goal": "Find valid photo records",
+				"description": "`discover(root)` reads `photos.json` and returns its records.\n\n1. Check that every record has a unique relative JPEG path, timestamp text, and caption.\n2. Require each image to exist inside the input folder.\n\nExample: `photos/noon.jpg` is accepted; a path outside the input folder raises `ValueError`.",
+				"input": ["Input folder with photos.json and JPEG files"],
+				"output": ["Validated photo records"],
+				"moduleId": "M1"
+			},
+			{
+				"id": "M2",
+				"goal": "Assign a grouping day to each photo",
+				"description": "1. Parse the recorded capture time and its UTC offset.\n2. Choose the calendar-day key used by the timeline.",
+				"input": ["Recorded timestamp text"],
+				"output": ["Grouping dates and validated capture times"],
+				"children": [
+					{
+						"id": "M2.1",
+						"goal": "Read each photo's recorded capture time",
+						"description": "`read_capture(timestamp)` returns a datetime with its recorded UTC offset.\n\n1. Parse the ISO-8601 timestamp from the metadata.\n2. Reject a timestamp without an explicit offset.\n\nExample: `2019-06-12T23:30:00-07:00` keeps its `-07:00` offset; invalid input raises `ValueError`.",
+						"input": ["Recorded ISO-8601 timestamp text"],
+						"output": ["Datetime with an explicit UTC offset"],
+						"moduleId": "M2.1"
+					},
+					{
+						"id": "M2.2",
+						"goal": "Choose the day used to group each photo",
+						"description": "`calendar_day(capture)` returns the grouping date.\n\n1. Convert the capture time to UTC so photos share one time reference.\n2. Take the resulting calendar date as `YYYY-MM-DD`.\n\nExample: `2019-06-12T23:30:00-07:00` returns `2019-06-13`.",
+						"input": ["Datetime with its recorded UTC offset"],
+						"output": ["Grouping date as YYYY-MM-DD"],
+						"moduleId": "M2.2"
+					}
+				]
+			},
+			{
+				"id": "M3",
+				"goal": "Copy photos for local previews",
+				"description": "`copy_previews(root, output, photos)` copies JPEGs without modifying the originals. Preserve each relative path so the timeline can display local images at a CSS-sized width; the function returns `None`.\n\nExample: `photos/noon.jpg` is copied to `OUTPUT/photos/noon.jpg` unchanged.",
+				"input": ["Validated photo paths", "Separate output folder"],
+				"output": ["Local JPEG copies at the same relative paths"],
+				"moduleId": "M3"
+			},
+			{
+				"id": "M4",
+				"goal": "Deliver a command-line photo timeline",
+				"description": "1. Render the dated photo groups as HTML and JSON.\n2. Connect record loading, preview copying, and rendering through the CLI.",
+				"input": ["Validated photo records", "Copied images and output folder"],
+				"output": ["Runnable timeline command", "Local HTML and JSON timeline"],
+				"children": [
+					{
+						"id": "M4.1",
+						"goal": "Write the daily photo timeline",
+						"description": "`render(output, photos)` writes JSON and an HTML timeline.\n\n1. Group photos by `calendar_day`, sort days, and sort each day by recorded local time and path.\n2. Show escaped captions, original timestamps, and links to the copied images.\n\nExample: a noon photo appears under its grouping day in both files; the function returns `None`.",
+						"input": ["Photo records", "Capture-time and grouping functions", "Copied local images"],
+						"output": ["timeline.json", "index.html"],
+						"moduleId": "M4.1"
+					},
+					{
+						"id": "M4.2",
+						"goal": "Run the photo pipeline from the command line",
+						"description": "`main()` reads input and output folder arguments.\n\n1. Require separate folders, load records, and validate capture timestamps.\n2. Copy images, render the timeline, and report input errors with exit code `2`.\n\nExample: `python -m photo_timeline photos --out timeline` writes local previews and timeline files.",
+						"input": ["CLI input and output folders", "Discovery, timestamp, copying, and rendering functions"],
+						"output": ["Timeline files or an input error"],
+						"moduleId": "M4.2"
+					}
+				]
+			},
+			{
+				"id": "M5",
+				"goal": "Check the supplied noon-photo example",
+				"description": "Run `python -m pytest -q tests` on the supplied noon-photo example. Report that result without claiming that day-boundary cases or full acceptance were tested.",
+				"input": ["Implemented CLI", "Supplied visible test"],
+				"output": ["Nominal test result"],
+				"moduleId": "M5"
+			}
+		]
+	}
+}

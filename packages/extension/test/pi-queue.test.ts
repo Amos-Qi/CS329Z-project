@@ -27,8 +27,11 @@ function call(name: string, args: object) {
 }
 
 const PLAN = {
-	rationale: "One step.",
-	modules: [{ title: "Write", purpose: "Write a.txt", instructions: "Write a.txt", validation: ["a.txt exists"] }],
+	rationale: "Write and verify.",
+	modules: [
+		{ title: "Write", purpose: "Write a.txt", instructions: "Write a.txt", validation: ["a.txt exists"] },
+		{ title: "Verify", purpose: "Check a.txt", instructions: "Check a.txt", validation: ["a.txt is correct"] },
+	],
 };
 
 /** plan_modules, then start_module M1, which the host holds and stops (the aborted stream asks the model nothing). */

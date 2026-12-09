@@ -98,6 +98,15 @@ describe("server token", () => {
 		expect(api.withToken("/api/study/log")).toBe("/api/study/log");
 	});
 
+	it("requests app-only listings without loading Harbor trials", async () => {
+		const { api } = await load("/");
+		const fetch = stubFetch(200, []);
+		await api.runs("app");
+		expect(fetch.mock.calls[0]?.[0]).toBe("/api/runs?scope=app");
+		await api.runs("all");
+		expect(fetch.mock.calls[1]?.[0]).toBe("/api/runs");
+	});
+
 	it("puts the token in the study log's address, where sendBeacon cannot set headers", async () => {
 		const api = await load("/?token=abc");
 		const beacon = vi.fn(() => true);

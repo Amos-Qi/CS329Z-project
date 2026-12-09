@@ -1,0 +1,14 @@
+id: memory-wiki-updates
+title: Build a personal wiki that follows document updates
+split: pilot
+source:
+  path: repo
+test_command: python -m pytest -q
+hidden_tests: hidden_tests
+notes: >
+  Synthetic greenfield usability-study pilot. Standard-library Python; no API key or Docker.
+  The starter has requirements, fixtures and a nominal test but no implementation.
+  Maintainer-only reference, seeded single-module defect and participant materials live outside
+  repo/. Scripted study recordings must not be represented as organically generated model runs.
+prompt: |
+  Build a source-linked personal wiki from a folder of documents, keeping it accurate when files change.

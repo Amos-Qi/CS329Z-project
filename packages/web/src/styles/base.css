@@ -1883,12 +1883,12 @@ button.frow[aria-disabled="true"]:hover {
 	margin-top: 0;
 }
 /* (on the title's first line, however many lines it takes) */
-.card.sum .sum-goal > .ov-node {
+.card.sum .sum-goal-button > .ov-node {
 	flex: none;
 	width: 34px;
 	height: 20px;
 }
-.card.sum .sum-goal > .cid {
+.card.sum .sum-goal-button > .cid {
 	flex: none;
 	font-size: 13px;
 }
@@ -1896,6 +1896,26 @@ button.frow[aria-disabled="true"]:hover {
 	min-width: 0;
 	font-weight: 600;
 	overflow-wrap: anywhere;
+}
+.sum-goal-button {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	width: 100%;
+	border: 0;
+	padding: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.sum-goal-button:hover {
+	background: var(--hair);
+}
+.card-summary-link {
+	display: flex;
+	justify-content: flex-start;
 }
 .sum-gn {
 	margin-left: 8px;
@@ -2301,7 +2321,11 @@ button.frow[aria-disabled="true"]:hover {
 	position: absolute;
 	top: 0;
 	padding-top: 3px;
+	border: 0;
 	border-top: 1px solid var(--hair-2);
+	background: transparent;
+	text-align: left;
+	cursor: pointer;
 	color: var(--muted-fg);
 	font-family: var(--font-ui);
 	font-size: 12px;
@@ -3085,6 +3109,23 @@ button.frow[aria-disabled="true"]:hover {
 	flex-direction: column;
 	gap: 12px;
 }
+.hcard > summary {
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	list-style: none;
+	gap: 12px;
+}
+.hcard > summary::-webkit-details-marker {
+	display: none;
+}
+.home .hcard > summary h2 {
+	display: inline-flex;
+}
+.hcard[open] > summary {
+	margin-bottom: 12px;
+}
 /* Start a run: the three selects, Pause after plan and Start on one line where the row has room (a
    desktop's Home), the task (the first select, the longest text) taking most of the room left; on a
    narrower row the task and its variant share the first line and the agent, the checkbox and Start go
@@ -3686,7 +3727,9 @@ select.field {
    pulled out by its padding so its text lines up with the label; long prompts stop at three lines here
    and read in full on the root card */
 .ov-root-select {
-	display: block;
+	display: flex;
+	align-items: center;
+	gap: 12px;
 	width: calc(100% + 22px);
 	margin: 0 -11px 8px;
 	text-align: left;
@@ -3705,12 +3748,17 @@ select.field {
 }
 /* the prompt's own line breaks fold into spaces here: with them, a blank line could leave the clamp's
    ellipsis alone on the third line; the root card keeps them */
-.ov-root-select > span {
+.ov-root-goal {
+	flex: 1;
+	min-width: 0;
 	display: -webkit-box;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 3;
 	line-clamp: 3;
 	overflow: hidden;
+}
+.ov-root-open {
+	flex-shrink: 0;
 }
 .ov-root-select:hover,
 .goal-folder-heading:hover,
@@ -3745,8 +3793,52 @@ select.field {
 }
 .goal-description {
 	margin: 0;
-	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+	line-height: 1.6;
+}
+.goal-description > * {
+	margin: 0 0 10px;
+}
+.goal-description > :last-child {
+	margin-bottom: 0;
+}
+.goal-description :is(ol, ul) {
+	padding-left: 24px;
+}
+.goal-description li + li {
+	margin-top: 6px;
+}
+.goal-description li > p {
+	margin: 0 0 6px;
+}
+.goal-description :is(h1, h2, h3, h4, h5, h6) {
+	font-size: 1em;
+	font-weight: 600;
+}
+.goal-description code {
+	font-family: var(--font-mono);
+	font-size: 0.92em;
+	background: var(--muted);
+	border-radius: 4px;
+	padding: 2px 4px;
+}
+.goal-description pre {
+	padding: 12px;
+	overflow-x: auto;
+	background: var(--muted);
+	border-radius: 6px;
+}
+.goal-description pre code {
+	padding: 0;
+	background: transparent;
+}
+.goal-description blockquote {
+	padding-left: 12px;
+	border-left: 2px solid var(--hair-2);
+}
+.goal-description a {
+	color: var(--act);
+	text-decoration: underline;
 }
 .goal-breadcrumbs {
 	display: flex;
@@ -3946,6 +4038,27 @@ select.field {
 .workflow-secondary {
 	min-width: 0;
 	padding: 12px 20px 0;
+}
+.workflow-secondary:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+.workflow-visual-tabs {
+	flex: none;
+}
+.workflow-visual-content {
+	flex: 1;
+	min-height: 0;
+}
+.workflow-module-map {
+	height: 100%;
+	max-height: 75dvh;
+	overflow: auto;
+	padding: 16px;
+	background: var(--card);
+	border: 1px solid var(--hair-2);
+	border-radius: 8px;
 }
 .workflow-secondary .workflow-3d-canvas {
 	height: clamp(180px, calc(100dvh - var(--now-h, 64px) - var(--harness-h, 56px) - 340px), 260px);

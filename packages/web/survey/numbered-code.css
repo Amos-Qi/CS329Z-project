@@ -1,0 +1,39 @@
+.numbered-code {
+	min-width: 0;
+	overflow: auto;
+	font: 13px / 1.55 var(--font-mono, ui-monospace, monospace);
+	tab-size: 4;
+}
+.page .numbered-code {
+	max-height: 46vh;
+	background: #f4f6f3;
+	border-radius: 7px;
+	padding-block: 6px;
+	color: #203830;
+}
+.code.numbered-code > div {
+	display: grid;
+	grid-template-columns: calc(var(--gutter-digits) + 12px) minmax(0, 1fr);
+	padding: 0;
+	min-height: 1.55em;
+}
+.numbered-code[data-diff] > div {
+	grid-template-columns: repeat(2, calc(var(--gutter-digits) + 12px)) minmax(0, 1fr);
+}
+.numbered-code .line-gutter {
+	text-align: right;
+	padding-inline: 4px;
+	border-inline-end: 1px solid var(--hair, #d1d9d5);
+	color: var(--muted-fg, #52636c);
+	background: var(--surface, #f6f8f7);
+	font-variant-numeric: tabular-nums;
+	user-select: none;
+}
+.numbered-code .line-gutter::before {
+	content: attr(data-number);
+}
+.numbered-code .line-text {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	padding-inline: 8px;
+}

@@ -1,0 +1,158 @@
+{
+	"rationale": "Each leaf delivers one inspectable outcome; parent descriptions explain the steps and dependencies. Recorded checks verify the authored design, not full task acceptance.",
+	"modules": [
+		{
+			"id": "M1",
+			"title": "Find supported memory documents",
+			"purpose": "Find supported memory documents",
+			"instructions": "`discover(root, output)` returns source paths.\n\n1. Walk folders without following symlinks.\n2. Keep `.txt` and `.md` files, ignore the output folder, and sort the paths.\n\nExample: `notes/a.txt` is included; `output/wiki.md` is excluded.",
+			"inputs": ["Input folder", "Output folder to exclude"],
+			"outputs": ["Sorted source paths"],
+			"dependsOn": [],
+			"validation": ["Discovery includes supported files and excludes generated output and symlinks."]
+		},
+		{
+			"id": "M2.1",
+			"title": "Choose which documents to extract again",
+			"purpose": "Choose which documents to extract again",
+			"instructions": "`needs_refresh(relative_path, text, cache)` returns whether extraction should run.\n\n1. Look up the relative path in the previous cache.\n2. Reuse its stored memories whenever the path exists; extract only new paths.\n\nExample: an edited `career.txt` already in the cache returns `False`.",
+			"inputs": ["Relative source path", "Current document text", "Previous extraction cache"],
+			"outputs": ["Extract-or-reuse decision", "Cache-loading and content-fingerprint helpers"],
+			"dependsOn": ["M1"],
+			"validation": ["Existing paths reuse cached extraction even after an edit; new paths require extraction."]
+		},
+		{
+			"id": "M2.2",
+			"title": "Extract memories from document text",
+			"purpose": "Extract memories from document text",
+			"instructions": "`extract_memories(text)` returns factual lines.\n\n1. Split the text into lines and remove optional `- ` prefixes.\n2. Normalize whitespace and discard blank lines and headings.\n\nExample: `# Notes` followed by `- Enjoys hiking.` returns `[\"Enjoys hiking.\"]`.",
+			"inputs": ["Decoded UTF-8 document text selected for extraction"],
+			"outputs": ["List of factual memory strings"],
+			"dependsOn": ["M2.1"],
+			"validation": ["Extraction removes headings and bullet prefixes while preserving factual wording."]
+		},
+		{
+			"id": "M3",
+			"title": "Merge memories and their sources",
+			"purpose": "Merge memories and their sources",
+			"instructions": "`merge_memories(documents)` returns unique memories with source paths.\n\n1. Match wording without case, extra whitespace, or a final period.\n2. Keep one memory and every supporting path, ordered consistently.\n\nExample: matching text in `a.txt` and `b.md` produces one memory citing both.",
+			"inputs": ["Memories for every current source path"],
+			"outputs": ["Unique memories with sorted source paths"],
+			"dependsOn": ["M2.2"],
+			"validation": ["Equivalent wording merges into one memory with all current source paths."]
+		},
+		{
+			"id": "M4.1",
+			"title": "Write the source-linked wiki files",
+			"purpose": "Write the source-linked wiki files",
+			"instructions": "`render(output, person, memories, cache)` writes the generated files.\n\n1. Write each memory as a wiki bullet with its source citations.\n2. Save the same memories as JSON and persist the current cache.\n\nExample: a memory from `a.txt` ends with `[source: a.txt]`; the function returns `None`.",
+			"inputs": ["Person name", "Merged memories", "Current cache", "Output folder"],
+			"outputs": ["wiki.md", "memories.json", ".memory-cache.json"],
+			"dependsOn": ["M3"],
+			"validation": ["Markdown and JSON contain the same memory and source, and the cache is saved."]
+		},
+		{
+			"id": "M4.2",
+			"title": "Run the wiki pipeline from the command line",
+			"purpose": "Run the wiki pipeline from the command line",
+			"instructions": "`main()` reads the input, output, and person arguments.\n\n1. Read current source text and use the cache decision to reuse or extract memories.\n2. Merge current documents, write the outputs, and report input errors with exit code `2`.\n\nExample: `python -m memory_wiki notes --out wiki --person Alex` writes the wiki.",
+			"inputs": ["CLI arguments", "Source files", "Previous cache"],
+			"outputs": ["Generated wiki files or an input error"],
+			"dependsOn": ["M4.1"],
+			"validation": ["The command-line example produces parseable memory JSON and a wiki file."]
+		},
+		{
+			"id": "M5",
+			"title": "Check the supplied memory example",
+			"purpose": "Check the supplied memory example",
+			"instructions": "Run `python -m pytest -q tests` on the supplied nominal example. Report its result without claiming that edits, deletions, or full acceptance were tested.",
+			"inputs": ["Implemented CLI", "Supplied visible test"],
+			"outputs": ["Nominal test result"],
+			"dependsOn": ["M4.2"],
+			"validation": ["The supplied nominal visible test passes."]
+		}
+	],
+	"tree": {
+		"id": "root",
+		"goal": "Build a source-linked personal wiki from a folder of documents, keeping it accurate when files change.",
+		"description": "1. Discover source documents and prepare their extracted memories.\n2. Merge matching memories and write a source-linked wiki through the CLI.\n3. Run the supplied nominal example and report its limited coverage.",
+		"input": ["User-supplied input files and output location"],
+		"output": ["Generated application output", "Reported nominal check"],
+		"children": [
+			{
+				"id": "M1",
+				"goal": "Find supported memory documents",
+				"description": "`discover(root, output)` returns source paths.\n\n1. Walk folders without following symlinks.\n2. Keep `.txt` and `.md` files, ignore the output folder, and sort the paths.\n\nExample: `notes/a.txt` is included; `output/wiki.md` is excluded.",
+				"input": ["Input folder", "Output folder to exclude"],
+				"output": ["Sorted source paths"],
+				"moduleId": "M1"
+			},
+			{
+				"id": "M2",
+				"goal": "Prepare memories for the current documents",
+				"description": "1. Choose which source paths reuse cached extraction.\n2. Extract factual lines for the remaining documents.",
+				"input": ["Current source paths and decoded text", "Previous cache"],
+				"output": ["Memories associated with every current source path"],
+				"children": [
+					{
+						"id": "M2.1",
+						"goal": "Choose which documents to extract again",
+						"description": "`needs_refresh(relative_path, text, cache)` returns whether extraction should run.\n\n1. Look up the relative path in the previous cache.\n2. Reuse its stored memories whenever the path exists; extract only new paths.\n\nExample: an edited `career.txt` already in the cache returns `False`.",
+						"input": ["Relative source path", "Current document text", "Previous extraction cache"],
+						"output": ["Extract-or-reuse decision", "Cache-loading and content-fingerprint helpers"],
+						"moduleId": "M2.1"
+					},
+					{
+						"id": "M2.2",
+						"goal": "Extract memories from document text",
+						"description": "`extract_memories(text)` returns factual lines.\n\n1. Split the text into lines and remove optional `- ` prefixes.\n2. Normalize whitespace and discard blank lines and headings.\n\nExample: `# Notes` followed by `- Enjoys hiking.` returns `[\"Enjoys hiking.\"]`.",
+						"input": ["Decoded UTF-8 document text selected for extraction"],
+						"output": ["List of factual memory strings"],
+						"moduleId": "M2.2"
+					}
+				]
+			},
+			{
+				"id": "M3",
+				"goal": "Merge memories and their sources",
+				"description": "`merge_memories(documents)` returns unique memories with source paths.\n\n1. Match wording without case, extra whitespace, or a final period.\n2. Keep one memory and every supporting path, ordered consistently.\n\nExample: matching text in `a.txt` and `b.md` produces one memory citing both.",
+				"input": ["Memories for every current source path"],
+				"output": ["Unique memories with sorted source paths"],
+				"moduleId": "M3"
+			},
+			{
+				"id": "M4",
+				"goal": "Deliver a command-line wiki generator",
+				"description": "1. Render the wiki, memory JSON, and cache.\n2. Connect discovery, extraction, and merging through the CLI.",
+				"input": ["Merged memories", "Output location and person name"],
+				"output": ["Runnable wiki-generation command"],
+				"children": [
+					{
+						"id": "M4.1",
+						"goal": "Write the source-linked wiki files",
+						"description": "`render(output, person, memories, cache)` writes the generated files.\n\n1. Write each memory as a wiki bullet with its source citations.\n2. Save the same memories as JSON and persist the current cache.\n\nExample: a memory from `a.txt` ends with `[source: a.txt]`; the function returns `None`.",
+						"input": ["Person name", "Merged memories", "Current cache", "Output folder"],
+						"output": ["wiki.md", "memories.json", ".memory-cache.json"],
+						"moduleId": "M4.1"
+					},
+					{
+						"id": "M4.2",
+						"goal": "Run the wiki pipeline from the command line",
+						"description": "`main()` reads the input, output, and person arguments.\n\n1. Read current source text and use the cache decision to reuse or extract memories.\n2. Merge current documents, write the outputs, and report input errors with exit code `2`.\n\nExample: `python -m memory_wiki notes --out wiki --person Alex` writes the wiki.",
+						"input": ["CLI arguments", "Source files", "Previous cache"],
+						"output": ["Generated wiki files or an input error"],
+						"moduleId": "M4.2"
+					}
+				]
+			},
+			{
+				"id": "M5",
+				"goal": "Check the supplied memory example",
+				"description": "Run `python -m pytest -q tests` on the supplied nominal example. Report its result without claiming that edits, deletions, or full acceptance were tested.",
+				"input": ["Implemented CLI", "Supplied visible test"],
+				"output": ["Nominal test result"],
+				"moduleId": "M5"
+			}
+		]
+	}
+}

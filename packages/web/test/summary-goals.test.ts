@@ -11,7 +11,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { LogView } from "../src/components/LogView.tsx";
-import { RunSummary } from "../src/components/ModuleCard.tsx";
+import { RunSummary, Work } from "../src/components/ModuleCard.tsx";
 import { NowBar } from "../src/components/NowBar.tsx";
 import { mapModel, SummaryMap } from "../src/components/SummaryMap.tsx";
 import { buildPanel, type Panel, STATUS_LABEL, summaryRows } from "../src/model/panel.ts";
@@ -217,6 +217,48 @@ describe("SummaryView.goals: a hierarchical run by top-level goal", () => {
 });
 
 describe("the summary card and the Log's end summary group the modules by goal", () => {
+	it("omits the card's summary shortcut when a map provides return navigation for root, parent and leaf details", () => {
+		const panel = finished();
+		for (const sel of ["root", "M1", "M1.1.1"]) {
+			const html = renderToStaticMarkup(createElement(Work, { panel, ui: ui({ sel }), hideSummaryButton: true }));
+			expect(html).toContain(`aria-label="Details of ${sel}"`);
+			expect(html).not.toContain('data-k="card-sumbtn"');
+		}
+	});
+
+	it("opens parent and leaf nodes from the summary, and returns from both detail cards", async () => {
+		Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+		const panel = finished();
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		const openGoal = vi.fn();
+		const selectMod = vi.fn();
+		const showSummary = vi.fn();
+		const controls = { ...ui(), openGoal, selectMod, showSummary };
+		try {
+			await act(async () => root.render(createElement(RunSummary, { panel, ui: controls, summary: panel.summary! })));
+			await act(async () => host.querySelector<HTMLElement>('[data-k="sum-goal-M1"]')?.click());
+			expect(openGoal).toHaveBeenCalledWith("M1");
+			await act(async () => host.querySelector<HTMLElement>('[data-k="sum-M1.1.1"]')?.click());
+			expect(selectMod).toHaveBeenCalledWith("M1.1.1");
+			expect(host.querySelector(".smap-sec")).toBeNull();
+			for (const sel of ["M1", "M1.1", "M1.1.1"]) {
+				await act(async () => root.render(createElement(Work, { panel, ui: { ...controls, s: initialUi({ sel }) } })));
+				const back = host.querySelector<HTMLElement>('[data-k="card-sumbtn"]');
+				expect(back?.textContent).toContain("Run summary");
+				await act(async () => back?.click());
+				expect(host.textContent).toContain(
+					sel === "M1" ? "Parent: Root" : sel === "M1.1" ? "Parent: M1" : "Parent: M1.1",
+				);
+			}
+			expect(showSummary).toHaveBeenCalledTimes(3);
+		} finally {
+			await act(async () => root.unmount());
+			host.remove();
+		}
+	});
+
 	it("draws a goal header (glyph, id, title, count) before its leaf rows, in tree order", () => {
 		const panel = finished();
 		const html = renderToStaticMarkup(createElement(RunSummary, { panel, ui: ui(), summary: panel.summary! }));
@@ -235,9 +277,9 @@ describe("the summary card and the Log's end summary group the modules by goal",
 			'data-k="sum-M2.2"',
 		].map(at);
 		expect(order).toEqual([...order].sort((a, b) => a - b));
-		// a plain li (no control) whose text says the grouping: id, title, then its status and count in words
+		// The parent is a control with its id, title, status and count in words.
 		const header = html.match(/<li class="sum-goal" data-id="M2"[^>]*>.*?<\/li>/)?.[0] ?? "";
-		expect(header).not.toContain("<button");
+		expect(header).toContain('data-k="sum-goal-M2"');
 		expect(header).toContain(
 			'<span class="cid">M2</span><span class="sum-gt">UI<span class="sum-gn" aria-hidden="true">1 of 2 finished</span></span>',
 		);
@@ -331,9 +373,11 @@ describe("the module map follows the goal tree", () => {
 		const s = finished().summary!;
 		const html = renderToStaticMarkup(createElement(SummaryMap, { summary: s, onOpen: () => {} }));
 		// 800px drawn before measuring, 5 columns, 22px gaps: a column is (800 - 4 * 22) / 5 = 142.4px
-		expect(html).toContain('<div class="smap-goals" aria-hidden="true">');
+		expect(html).toContain('<div class="smap-goals">');
 		const labels = [
-			...html.matchAll(/<span class="smap-g" data-tip="([^"]+)" style="left:([\d.]+)(?:px)?;width:([\d.]+)px">/g),
+			...html.matchAll(
+				/<button type="button" class="smap-g" data-tip="([^"]+)" style="left:([\d.]+)(?:px)?;width:([\d.]+)px">/g,
+			),
 		];
 		expect(labels.map((m) => [m[1], Number(m[2]), Number(m[3])])).toEqual([
 			["M1 Server", 0, 3 * 142.4 + 2 * 22],

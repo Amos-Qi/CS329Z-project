@@ -12,7 +12,7 @@
  */
 
 import type { CriterionStatus, Flag, PlanGoalNode } from "@vcm/protocol";
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useContext, useLayoutEffect, useRef } from "react";
 import { type CodeLine, joinAnd, oneLine, plural } from "../model/format.ts";
 import { goalRow, goalTrail } from "../model/goal-navigation.ts";
 import {
@@ -38,15 +38,17 @@ import {
 } from "../model/panel.ts";
 import { useSkinEpoch } from "../skins/index.ts";
 import { type EvTab, type PanelProps, redoTarget, type Ui } from "../state/ui.ts";
+import { EvidenceTabsContext } from "../ui/evidence-tabs.ts";
 import { Icon, type IconName } from "../ui/icons.tsx";
 import { EASE, EASE_TRAIN, ghostOf, play, reducedMotion } from "../ui/motion.ts";
 import { CodeBlock, DiffBar, Glyph, Pips, Strip, tipImg } from "../ui/primitives.tsx";
 import { Editor, RedoPanel } from "./Editors.tsx";
 import { GoalDetails } from "./GoalDetails.tsx";
-import { SummaryMap } from "./SummaryMap.tsx";
 
-/** Props of Work: the shared PanelProps. */
-export type WorkProps = PanelProps;
+export interface WorkProps extends PanelProps {
+	/** The enclosing view provides its own return navigation. */
+	hideSummaryButton?: boolean;
+}
 
 /** What the work area shows, for the change transition: a station (and attempt), or the run summary. */
 const SUMMARY = "summary";
@@ -71,7 +73,7 @@ function ghostCard(s: Snapshot): HTMLElement {
 }
 
 /** `<div class="work">`: the run summary when the run ended and nothing is selected, else the selected card. */
-export function Work({ panel, ui }: WorkProps) {
+export function Work({ panel, ui, hideSummaryButton }: WorkProps) {
 	const root = panel.overview?.tree;
 	const goal = root && ui.s.sel ? goalTrail(root, ui.s.sel)?.at(-1) : undefined;
 	const parent = goal && !goal.moduleId ? goal : undefined;
@@ -154,9 +156,9 @@ export function Work({ panel, ui }: WorkProps) {
 	return (
 		<div className="work" ref={workRef}>
 			{parent ? (
-				<GoalCard key={parent.id} panel={panel} ui={ui} node={parent} />
+				<GoalCard key={parent.id} panel={panel} ui={ui} node={parent} hideSummaryButton={hideSummaryButton} />
 			) : card ? (
-				<ModuleCard panel={panel} ui={ui} mod={card} goal={goal} />
+				<ModuleCard panel={panel} ui={ui} mod={card} goal={goal} hideSummaryButton={hideSummaryButton} />
 			) : panel.summary ? (
 				<RunSummary panel={panel} ui={ui} summary={panel.summary} />
 			) : null}
@@ -165,11 +167,12 @@ export function Work({ panel, ui }: WorkProps) {
 }
 
 /** Grouping goals share the detail card's visual structure without pretending to be executable leaves. */
-export function GoalCard({ panel, ui, node }: PanelProps & { node: PlanGoalNode }) {
+export function GoalCard({ panel, ui, node, hideSummaryButton }: WorkProps & { node: PlanGoalNode }) {
 	const row = goalRow(node, new Map(panel.overview?.rows.map((row) => [row.id, row])), !!panel.summary);
 	return (
 		<article className="card noev" aria-labelledby="cardT">
 			<div className="cm">
+				{!hideSummaryButton && <SummaryButton panel={panel} ui={ui} placement="card" />}
 				<header className="ch">
 					<Glyph status={row.status} size={24} />
 					<span className="cid">{node.id}</span>
@@ -184,14 +187,14 @@ export function GoalCard({ panel, ui, node }: PanelProps & { node: PlanGoalNode 
 }
 
 /** Props of ModuleCard. */
-export interface ModuleCardProps extends PanelProps {
+export interface ModuleCardProps extends WorkProps {
 	/** The station to show (a module, or `panel.pre`). */
 	mod: ModView;
 	goal?: PlanGoalNode;
 }
 
 /** `<article class="card">` for one station (with `#cardT` title, `prim` primary button, `#evCol`). */
-export function ModuleCard({ panel, ui, mod: m, goal }: ModuleCardProps) {
+export function ModuleCard({ panel, ui, mod: m, goal, hideSummaryButton }: ModuleCardProps) {
 	const ed = ui.s.editor;
 	const redoHere = ed?.kind === "redo" && ed.id === m.id;
 	const edHere = !!ed && ed.kind !== "redo" && ed.id === m.id;
@@ -231,12 +234,14 @@ export function ModuleCard({ panel, ui, mod: m, goal }: ModuleCardProps) {
 	const st = m.status;
 	/* keep the real status shape; a small slashed chip says a pending redo will replace it */
 	const replaced = st !== "replaced" && shownStatus(panel, redoTarget(ui.s), m.id) === "replaced";
-	const left = m.goal || m.criteria.length || m.planning?.length;
+	const showPurpose = !!m.goal && (!goal || goal.description.trim() !== m.goal.trim());
+	const left = showPurpose || m.criteria.length || m.planning?.length;
 	/* a call the module gate refused did nothing: on its own it is no fact (its step is in the Steps tab) */
 	const hasFacts = !!(m.files.length || m.tests || m.looked.length || m.actions.some((a) => !a.blocked));
 	return (
 		<article ref={cardRef} className={evOpen ? "card" : "card noev"} aria-labelledby="cardT">
 			<div className="cm">
+				{!hideSummaryButton && <SummaryButton panel={panel} ui={ui} placement="card" />}
 				<header className="ch">
 					<Glyph status={st} size={24} />
 					{replaced ? (
@@ -256,10 +261,11 @@ export function ModuleCard({ panel, ui, mod: m, goal }: ModuleCardProps) {
 						<CardTools ui={ui} mod={m} redoHere={redoHere} />
 					</div>
 				</header>
+				{goal ? <GoalDetails key={goal.id} panel={panel} ui={ui} node={goal} /> : null}
 				<div className={left && hasFacts ? "cbody" : "cbody solo"}>
 					{left ? (
 						<div className="cl">
-							{m.goal ? (
+							{showPurpose ? (
 								<p className="goal">
 									<Icon name="target" size={16} />
 									<span>{m.goal}</span>
@@ -271,15 +277,6 @@ export function ModuleCard({ panel, ui, mod: m, goal }: ModuleCardProps) {
 					) : null}
 					{hasFacts ? <Facts ui={ui} mod={m} off={redoHere} /> : null}
 				</div>
-				{goal ? (
-					<GoalDetails
-						key={goal.id}
-						panel={panel}
-						ui={ui}
-						node={goal}
-						hideDescription={!!m.goal && goal.description.trim() === m.goal.trim()}
-					/>
-				) : null}
 				{edHere ? <Editor panel={panel} ui={ui} mod={m} /> : null}
 				{/* in a tree plan a leaf offers both: its instructions here, its goal (goal repair) in the details above */}
 				{edHere || redoHere ? null : (
@@ -352,6 +349,7 @@ function AttemptChips({ mod: m }: { mod: ModView }) {
 
 /** Header tools: time pill, attempt chips, version chip, evidence toggle (the mockup's cardTools). */
 function CardTools({ ui, mod: m, redoHere }: { ui: Ui; mod: ModView; redoHere: boolean }) {
+	const showHistory = useContext(EvidenceTabsContext).some((tab) => tab.k === "versions");
 	if (m.isPre) {
 		return (
 			<>
@@ -379,19 +377,21 @@ function CardTools({ ui, mod: m, redoHere }: { ui: Ui; mod: ModView; redoHere: b
 				</span>
 			) : null}
 			<AttemptChips mod={m} />
-			<button
-				type="button"
-				className={you ? "vchip you" : "vchip"}
-				aria-label={`Instructions v${m.cur.v}, written by ${you ? "you" : `the ${byWords(by)}`}. Show history`}
-				data-tip={`Instructions v${m.cur.v} · by ${byWords(by)}`}
-				data-k="vchip"
-				aria-disabled={redoHere || undefined}
-				onClick={() => {
-					if (!redoHere) ui.openEv("versions", "vchip");
-				}}
-			>
-				<Icon name={byIcon(by)} size={14} />v{m.cur.v}
-			</button>
+			{showHistory && (
+				<button
+					type="button"
+					className={you ? "vchip you" : "vchip"}
+					aria-label={`Instructions v${m.cur.v}, written by ${you ? "you" : `the ${byWords(by)}`}. Show history`}
+					data-tip={`Instructions v${m.cur.v} · by ${byWords(by)}`}
+					data-k="vchip"
+					aria-disabled={redoHere || undefined}
+					onClick={() => {
+						if (!redoHere) ui.openEv("versions", "vchip");
+					}}
+				>
+					<Icon name={byIcon(by)} size={14} />v{m.cur.v}
+				</button>
+			)}
 			<EvToggle ui={ui} redoHere={redoHere} />
 		</>
 	);
@@ -617,19 +617,13 @@ function PrimaryButton({ ui, mod: m }: { ui: Ui; mod: ModView }) {
 
 // ---- evidence column ---------------------------------------------------------------------------
 
-const TABS: { k: EvTab; icon: IconName; lbl: string }[] = [
-	{ k: "steps", icon: "list", lbl: "Steps" },
-	{ k: "diff", icon: "filediff", lbl: "Diff" },
-	{ k: "tests", icon: "flask", lbl: "Test output" },
-	{ k: "versions", icon: "history", lbl: "Instruction versions" },
-];
-
 /** Tabs + tab panel. Icon-only tabs: the numbers already appear on the card (level 2), so they are not repeated. */
 function Evidence({ ui, mod: m }: { ui: Ui; mod: ModView }) {
+	const evidenceTabs = useContext(EvidenceTabsContext);
 	/* the before-plan station has no instructions; it gets Diff / Test output only when it has them */
 	const tabs = m.isPre
-		? TABS.filter((x) => x.k === "steps" || (x.k === "diff" && m.files.length) || (x.k === "tests" && m.tests))
-		: TABS;
+		? evidenceTabs.filter((x) => x.k === "steps" || (x.k === "diff" && m.files.length) || (x.k === "tests" && m.tests))
+		: evidenceTabs;
 	const t = tabs.some((x) => x.k === ui.s.evTab) ? ui.s.evTab : "steps";
 	return (
 		<>
@@ -655,7 +649,7 @@ function Evidence({ ui, mod: m }: { ui: Ui; mod: ModView }) {
 			</div>
 			{/* biome-ignore lint/a11y/noNoninteractiveTabindex: the tab panel is a tab stop (it can scroll), as in the mockup */}
 			<div className="evb" role="tabpanel" id="evp" tabIndex={0} aria-labelledby={`tab-${t}`}>
-				<TabBody ui={ui} mod={m} tab={t} />
+				<EvidenceBody ui={ui} mod={m} tab={t} />
 			</div>
 		</>
 	);
@@ -686,7 +680,7 @@ function Empty({ mod: m }: { mod: ModView }) {
 	);
 }
 
-function TabBody({ ui, mod: m, tab }: { ui: Ui; mod: ModView; tab: EvTab }) {
+export function EvidenceBody({ ui, mod: m, tab }: { ui: Ui; mod: ModView; tab: EvTab }) {
 	if (tab === "diff") {
 		if (!m.files.length) return <Empty mod={m} />;
 		return (
@@ -699,7 +693,7 @@ function TabBody({ ui, mod: m, tab }: { ui: Ui; mod: ModView; tab: EvTab }) {
 							<span className="spacer" />
 							<DiffBar add={f.add} del={f.del} />
 						</div>
-						{f.diff.length ? <CodeBlock lines={f.diff} label={`Diff ${f.path}`} /> : null}
+						{f.diff.length ? <CodeBlock lines={f.diff} label={`Diff ${f.path}`} diff /> : null}
 					</div>
 				))}
 			</>
@@ -985,7 +979,7 @@ export function StepDetail({ act: a }: StepDetailProps) {
 				<Icon name="term" size={14} />
 				<span>{a.call}</span>
 			</div>
-			{lines.length ? <CodeBlock lines={lines} label={label} /> : null}
+			{lines.length ? <CodeBlock lines={lines} label={label} diff={lines === a.diff} /> : null}
 		</div>
 	);
 }
@@ -1053,8 +1047,7 @@ export interface RunSummaryProps extends PanelProps {
 
 /**
  * `<article class="card sum">`, finished and nothing selected: the run at one glance, to check the
- * design and then go into the detail. The outcome in one line of plain words; the module map (the
- * modules, the dependencies the plan declared and the links the files show: SummaryMap); the final
+ * design and then go into the detail. The outcome in one line of plain words; the final
  * plan's modules as the plan overview's rows (so every skin draws them), each with its outcome and the
  * facts behind it (criteria tests show vs ones only the agent claims, tests, attempts, your
  * interventions), and a row opens that module's card; every intervention you made; the file
@@ -1083,7 +1076,6 @@ export function RunSummary({ panel, ui, summary }: RunSummaryProps) {
 				<p className="sum-out">
 					<OutcomeParts parts={summary.outcomeParts} />
 				</p>
-				<SummaryMap summary={summary} onOpen={ui.selectMod} />
 				<SumModules ui={ui} summary={summary} />
 				<SumInterventions summary={summary} />
 				<SumDependencies summary={summary} />
@@ -1290,23 +1282,30 @@ function SumModules({ ui, summary }: { ui: Ui; summary: SummaryView }) {
 				{rows.flatMap((r, n) => {
 					if (r.kind === "goal") {
 						const g = r.goal;
-						/* a plain li with text, so a screen reader reads the grouping before the goal's modules */
+						/* Parent goals open the same detail cards as nodes in the plan overview. */
 						return [
 							<li key={`g:${g.id}`} className="sum-goal" data-id={g.id} style={at()}>
-								<span className="ov-node">
-									<Glyph status={g.status} size={18} />
-								</span>
-								<span className="cid">{g.id}</span>
-								{/* (the count follows the title's last word, however many lines the title takes) */}
-								<span className="sum-gt">
-									{g.title}
-									<span className="sum-gn" aria-hidden="true">
-										{g.finished} of {g.total} finished
+								<button
+									type="button"
+									className="sum-goal-button"
+									data-k={`sum-goal-${g.id}`}
+									onClick={() => ui.openGoal(g.id)}
+								>
+									<span className="ov-node">
+										<Glyph status={g.status} size={18} />
 									</span>
-								</span>
-								<span className="sr-only">
-									, {g.statusLabel}, {g.finished} of {plural(g.total, "module")} finished
-								</span>
+									<span className="cid">{g.id}</span>
+									{/* (the count follows the title's last word, however many lines the title takes) */}
+									<span className="sum-gt">
+										{g.title}
+										<span className="sum-gn" aria-hidden="true">
+											{g.finished} of {g.total} finished
+										</span>
+									</span>
+									<span className="sr-only">
+										, {g.statusLabel}, {g.finished} of {plural(g.total, "module")} finished
+									</span>
+								</button>
 							</li>,
 						];
 					}
@@ -1547,14 +1546,14 @@ function SumDependencies({ summary }: { summary: SummaryView }) {
  * summary below the rows. It carries the card title's terminus glyph, a mark nothing else uses; on a
  * phone the glyph alone (the name stays for screen readers).
  */
-export function SummaryButton({ panel, ui }: PanelProps) {
+export function SummaryButton({ panel, ui, placement = "bar" }: PanelProps & { placement?: "bar" | "card" }) {
 	if (!panel.summary || ui.s.view === "raw") return null;
 	return (
-		<div className="ctls">
+		<div className={placement === "card" ? "card-summary-link" : "ctls"}>
 			<button
 				type="button"
 				className="btn sm sumbtn"
-				data-k="sumbtn"
+				data-k={placement === "card" ? "card-sumbtn" : "sumbtn"}
 				data-tip={ui.s.view === "modules" ? "Show the run summary" : "Go to the run summary at the end of the log"}
 				onClick={ui.showSummary}
 			>

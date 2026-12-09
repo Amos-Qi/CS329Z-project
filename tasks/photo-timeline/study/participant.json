@@ -1,0 +1,6 @@
+{
+	"prompt": "Build a photo timeline grouped by the local calendar date when each photo was taken.",
+	"question": "The evening photo says June 12 at 11:30 PM, but appears under June 13. Which module caused this?",
+	"time_limit_seconds": 300,
+	"instruction": "Inspect the implementation result, workflow and module details. Identify the module and design decision that best explain the behavior."
+}

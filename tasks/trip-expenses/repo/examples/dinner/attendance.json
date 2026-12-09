@@ -1,0 +1,13 @@
+{
+  "people": [
+    "Ada",
+    "Ben",
+    "Chen"
+  ],
+  "activities": {
+    "dinner": [
+      "Ada",
+      "Ben"
+    ]
+  }
+}

@@ -9,7 +9,13 @@
  */
 
 import { StringEnum, type Usage } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import {
+	buildSessionContext,
+	convertToLlm,
+	type ExtensionAPI,
+	type ExtensionContext,
+	type ExtensionFactory,
+} from "@earendil-works/pi-coding-agent";
 import {
 	type Attempt,
 	addUsage,
@@ -36,12 +42,13 @@ import {
 } from "@vcm/protocol";
 import { Type } from "typebox";
 import { captureArgs, contentText, fileChangesFor, parseTestRun, preview, stripAnsi } from "./capture.ts";
+import { executionContext } from "./execution-context.ts";
 import { goalEditIsUnchanged, repairGoalPlan } from "./goal-repair.ts";
 import { fillHaltedResults, HALTED_REASON, labelHaltedMessage, MODULE_TOOLS, PAUSED_TEXT } from "./halt.ts";
 import type { BoundaryDecision, ModulesExtensionOptions, ModulesHost } from "./host.ts";
 import { buildLivePlan, type LivePlanProgress, type PlanAnswerRejection } from "./live-plan.ts";
 import type { PlanNodeContext, PlanNodeDecision } from "./plan-tree.ts";
-import { MODULE_PROTOCOL } from "./prompt.ts";
+import { IMPLEMENTATION_RULES, MODULE_PROTOCOL } from "./prompt.ts";
 import {
 	formatModule,
 	type InvalidationExtra,
@@ -70,7 +77,7 @@ export {
 	type PlanNodeSpec,
 	type PlanTreeOptions,
 } from "./plan-tree.ts";
-export { MODULE_PROTOCOL } from "./prompt.ts";
+export { IMPLEMENTATION_RULES, MODULE_PROTOCOL } from "./prompt.ts";
 export {
 	formatModule,
 	MissingCriteriaError,
@@ -359,6 +366,7 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 	let directCalls = 0;
 	let userRequest: string | undefined;
 	let modelContext: ExtensionContext | undefined;
+	const directRoot = () => store.currentPlan?.tree?.children.length === 0 && store.currentPlan.moduleOrder.length === 0;
 	/** finish_module calls rejected per attempt (the finishRejectLimit loop guard). */
 	const finishRejections = new Map<string, number>();
 	/** Errors of a planner model call (a provider error, no model): a plan_modules failure the agent did not cause. */
@@ -506,7 +514,12 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			try {
 				response = await ctx.modelRegistry.complete(
 					model,
-					{ messages: [{ role: "user", content: prompt, timestamp: Date.now() }] },
+					{
+						messages: [
+							...convertToLlm(executionContext(buildSessionContext([...ctx.sessionManager.getBranch()]).messages)),
+							{ role: "user", content: prompt, timestamp: Date.now() },
+						],
+					},
 					{ signal, maxTokens },
 				);
 			} catch (error) {
@@ -608,10 +621,16 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			halted = false;
 			if (event.messageType === "user") directCalls = 0;
 			if (event.messageType === "user" && userRequest === undefined) userRequest = event.prompt;
+			event.systemPromptOptions.sections.implementation_rules = IMPLEMENTATION_RULES;
+			if (directRoot()) {
+				pi.setActiveTools(pi.getActiveTools().filter((name) => !MODULE_TOOLS.has(name)));
+				return;
+			}
+			pi.setActiveTools([...new Set([...pi.getActiveTools(), ...MODULE_TOOLS])]);
 			event.systemPromptOptions.sections.module_protocol = MODULE_PROTOCOL;
 			if (knobs.requirePlan)
 				event.systemPromptOptions.sections.benchmark_workflow =
-					"This benchmark requires a module plan. Call plan_modules with the user's full request before implementation, even for a simple fix. Read tools may inspect the repository before planning. Execute and verify all planned leaves through start_module and finish_module.";
+					"Inspect the repository before planning. Call plan_modules before implementation. If the root is unsplittable, continue with the normal coding workflow without module tools. Otherwise execute and verify the planned leaves through start_module and finish_module.";
 		});
 
 		pi.registerTool({
@@ -638,6 +657,12 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 							},
 							{
 								modules: params.modules,
+								protectedInstructions: new Map(
+									(store.currentPlan?.moduleOrder ?? []).flatMap((id) => {
+										const current = store.latest(id);
+										return current?.author === "user" ? [[id, current.instructions] as const] : [];
+									}),
+								),
 								tree: params.tree,
 								signal,
 								...treeLimits,
@@ -664,6 +689,15 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 				await checkpoint("after_plan", undefined);
 				const decision = await gate("after_plan", undefined, signal);
 				if (decision.action !== "continue") return halt(ctx);
+				if (directRoot()) {
+					pi.setActiveTools(pi.getActiveTools().filter((name) => !MODULE_TOOLS.has(name)));
+					return {
+						content: text(
+							"The root needs no decomposition. Continue implementing and testing the original request directly.",
+						),
+						details: { planVersion: plan.version, moduleOrder: [] },
+					};
+				}
 				const edited = store.applyEdits(decision.edits ?? []);
 				const listing = plan.moduleOrder
 					.map((id) => {
@@ -854,14 +888,15 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			if (!recorded) return;
 			const input = event.input as Record<string, unknown>;
 			const hasPlan = store.planVersion > 0;
-			if (knobs.requirePlan && !hasPlan && event.toolName !== "read")
-				return block(event, "plan_first", PLAN_FIRST_REASON);
-			if (!hasPlan && knobs.prePlanPolicy === "block" && directCalls >= knobs.prePlanCalls)
+			const inspection =
+				event.toolName === "read" || (event.toolName === "bash" && !writesFiles(String(input.command ?? "")));
+			if (knobs.requirePlan && !hasPlan && !inspection) return block(event, "plan_first", PLAN_FIRST_REASON);
+			if (!hasPlan && !knobs.requirePlan && knobs.prePlanPolicy === "block" && directCalls >= knobs.prePlanCalls)
 				return block(event, "plan_required", planRequired(knobs.prePlanCalls));
 			// Shell commands can write files too. Once a plan exists, every work tool must belong to a module
 			// (gate "all") instead of relying on the model to honor the prompt or shell heuristics; gate "edits"
 			// blocks only edit and write (the pre-#17 gate), and shell writes get a reminder instead.
-			if (hasPlan && !store.activeAttemptId) {
+			if (hasPlan && !directRoot() && !store.activeAttemptId) {
 				if (knobs.gate === "all" || (knobs.gate === "edits" && EDIT_TOOLS.has(event.toolName)))
 					return block(event, "no_module", GATE_REASON);
 			}
@@ -900,7 +935,7 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 				test: event.toolName === "bash" && isTest(command) ? parseTestRun(command, seen, event.isError) : undefined,
 			});
 			const writes = EDIT_TOOLS.has(event.toolName) || (!!command && writesFiles(command));
-			if (writes) {
+			if (writes && !directRoot()) {
 				const hasPlan = store.planVersion > 0;
 				// the remind policy's reminder is the policy itself; remindUnassigned governs the other two
 				const reminder =
@@ -927,6 +962,9 @@ export function createModulesExtension(host: ModulesHost, options: ModulesExtens
 			const filled = fillHaltedResults(event.messages);
 			return filled ? { messages: filled } : undefined;
 		});
+		pi.on("context_with_system", (event) =>
+			directRoot() ? { messages: executionContext(event.messages) } : undefined,
+		);
 
 		pi.on("message_end", (event) => {
 			// the empty message pi stores when it streams once more after a halt is our stop, not a model error

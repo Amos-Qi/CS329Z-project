@@ -63,7 +63,8 @@ export interface ShutdownReport {
 
 /** What the HTTP/WS layer needs from runs. RunManager implements it; phase 3's guest server supplies its own. */
 export interface RunBackend {
-	listRuns(): RunSummary[];
+	/** App-only listings must skip Harbor discovery, rather than filtering after scanning it. */
+	listRuns(scope?: "all" | "app"): RunSummary[];
 	/** One run's summary, as listRuns gives it (with `benchmark` for a benchmark trial); undefined: no such run. */
 	runSummary(runId: string): RunSummary | undefined;
 	/** undefined: no such run, live or recorded. */
@@ -174,7 +175,12 @@ export function createApp(options: AppOptions): App {
 		{
 			path: "/api/runs",
 			methods: {
-				GET: (_req, res) => sendJson(res, 200, backend.listRuns()),
+				GET: (req, res) => {
+					const scope = new URL(req.url ?? "/api/runs", "http://localhost").searchParams.get("scope");
+					if (scope !== null && scope !== "all" && scope !== "app")
+						throw new ApiError(400, "bad_request", "Run scope must be 'all' or 'app'");
+					sendJson(res, 200, scope ? backend.listRuns(scope) : backend.listRuns());
+				},
 				...(startRun
 					? {
 							POST: async (req, res) => {

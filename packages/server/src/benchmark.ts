@@ -79,9 +79,12 @@ export async function runBenchmark(options: BenchmarkOptions) {
 		// the same record endRun wrote to record.json (the output dir is the run dir)
 		const record = buildRunRecord(run.trace.events, readStats(outputDir));
 		const summary = {
+			agent: "vcm",
+			thinking: options.thinking,
 			status: state.status === "completed" && !plan ? "error" : state.status,
 			error: !plan && state.status === "completed" ? "Agent did not produce a module plan." : state.error,
 			model: run.model,
+			execution: plan?.tree && plan.tree.children.length === 0 && plan.moduleOrder.length === 0 ? "direct" : "modules",
 			modules: plan?.moduleOrder.length ?? 0,
 			attempts: state.attemptOrder.length,
 			completedModules: record.compliance.completedModules,

@@ -65,16 +65,35 @@ it("passes the exact benchmark prompt, plans and implements in place, and export
 					call("plan_modules", { goal: instruction, rationale: "One focused fix" }),
 					call("start_module", { id: "M1" }),
 					call("write", { path: "original.txt", content: "fixed\n" }),
-					call("write", { path: "new.txt", content: "new output\n" }),
 					done("M1", "Fixed regression"),
+					call("start_module", { id: "M2" }),
+					call("write", { path: "new.txt", content: "new output\n" }),
+					done("M2", "Added output"),
 					fauxAssistantMessage(fauxText("Implemented and verified the fix.")),
 				],
-				{ cwd, agentDir, sessionDir },
+				{
+					cwd,
+					agentDir,
+					sessionDir,
+					planDecisions: [
+						{
+							splittable: true,
+							children: ["Fix regression", "Add output"].map((goal) => ({
+								goal,
+								description: goal,
+								input: [],
+								output: [goal],
+							})),
+						},
+						{ splittable: false, validation: ["Original file is fixed"] },
+						{ splittable: false, validation: ["New file exists"] },
+					],
+				},
 			);
 			return { session: faux.session, model: "faux/faux-1" };
 		},
 	});
-	expect(summary).toMatchObject({ status: "completed", modules: 1, completedModules: 1 });
+	expect(summary).toMatchObject({ status: "completed", modules: 2, completedModules: 2 });
 	expect(readFileSync(join(workspace, "original.txt"), "utf8")).toBe("fixed\n");
 	expect(existsSync(join(workspace, "bypass.txt"))).toBe(false);
 	expect(existsSync(join(outputDir, "workspace"))).toBe(false);
@@ -109,7 +128,7 @@ it("passes the exact benchmark prompt, plans and implements in place, and export
 	const written = JSON.parse(readFileSync(join(outputDir, "summary.json"), "utf8"));
 	expect(written).toEqual(summary);
 	expect(written).not.toHaveProperty("usageScope");
-	expect(written.usage.planning).toMatchObject({ calls: 1, cost: 0 });
+	expect(written.usage.planning).toMatchObject({ calls: 3, cost: 0 });
 	expect(written.usage.repair).toMatchObject({ calls: 0 });
 	expect(written.usage.session).toMatchObject({ cost: expect.any(Number) });
 	expect(written.protocol).toMatchObject({ version: PROTOCOL_VERSION, knobs: BENCHMARK_KNOBS });
@@ -121,8 +140,40 @@ it("passes the exact benchmark prompt, plans and implements in place, and export
 		thinking: "low",
 		status: "completed",
 		usage: written.usage,
-		compliance: { modules: 1, completedModules: 1, blockedCalls: 1, plannings: 1, planningCalls: 1 },
+		compliance: { modules: 2, completedModules: 2, blockedCalls: 1, plannings: 1, planningCalls: 3 },
 	});
+});
+
+it("implements an unsplit root directly and exports a completed benchmark with no module attempts", async () => {
+	const root = mkdtempSync(join(tmpdir(), "vcm-direct-benchmark-"));
+	roots.push(root);
+	const workspace = join(root, "repository");
+	execFileSync("git", ["init", "--quiet", workspace]);
+	const outputDir = join(root, "logs");
+	const summary = await runBenchmark({
+		workspace,
+		outputDir,
+		instruction: "Write the answer",
+		createSession: async ({ extension, workspace: cwd, agentDir, sessionDir }) => {
+			const { session } = await createFauxSession(
+				extension,
+				[
+					call("plan_modules", { goal: "Write the answer", rationale: "Unsplittable" }),
+					call("write", { path: "answer.txt", content: "42\n" }),
+					fauxAssistantMessage(fauxText("Done.")),
+				],
+				{ cwd, agentDir, sessionDir },
+			);
+			return { session, model: "faux/faux-1" };
+		},
+	});
+	expect(summary).toMatchObject({ status: "completed", execution: "direct", modules: 0, attempts: 0 });
+	const plan = JSON.parse(readFileSync(join(outputDir, "plan.json"), "utf8"));
+	expect(plan.moduleOrder).toEqual([]);
+	expect(plan.tree).toMatchObject({ id: "root", children: [] });
+	expect(plan.tree.moduleId).toBeUndefined();
+	expect(readFileSync(join(workspace, "answer.txt"), "utf8")).toBe("42\n");
+	expect(readFileSync(join(outputDir, "solution.patch"), "utf8")).toContain("+42");
 });
 
 it("rejects outputs inside the task repository before creating a session", async () => {

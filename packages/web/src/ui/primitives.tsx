@@ -4,7 +4,8 @@
  * `pips()` → <Pips>, `strip()` → <Strip>, `codeBlock()` → <CodeBlock>, `tipImg()` → tipImg().
  */
 
-import type { ReactNode } from "react";
+import { type ComponentType, createContext, type ReactNode, useContext } from "react";
+import type { Components } from "react-markdown";
 import type { CodeLine } from "../model/format.ts";
 import type { ActType, GlyphStatus } from "../model/panel.ts";
 
@@ -285,10 +286,19 @@ export interface CodeBlockProps {
 	lines: readonly CodeLine[];
 	/** Region name (a code block can scroll, so it is a named region), default "Output". */
 	label?: string;
+	/** Lines represent a unified diff, with file coordinates in its hunk headers. */
+	diff?: boolean;
 }
 
+/** Embedded views can override code presentation while reusing the original panel components. */
+export const CodePresentation = createContext<
+	{ Block: ComponentType<CodeBlockProps>; markdown: Components } | undefined
+>(undefined);
+
 /** A diff / output / excerpt block: a named region (it can scroll). The mockup's `codeBlock(lines, label)`. */
-export function CodeBlock({ lines, label = "Output" }: CodeBlockProps) {
+export function CodeBlock({ lines, label = "Output", diff = false }: CodeBlockProps) {
+	const presentation = useContext(CodePresentation);
+	if (presentation) return <presentation.Block lines={lines} label={label} diff={diff} />;
 	return (
 		<section className="code" aria-label={label}>
 			{lines.map(([kind, text], i) => (

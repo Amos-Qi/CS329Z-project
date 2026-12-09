@@ -47,7 +47,8 @@ describe("record.ts on a Ctrl-C", () => {
 		const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
 			child.on("exit", (code, signal) => resolve({ code, signal })),
 		);
-		const deadline = Date.now() + 20_000;
+		// Native Node loads the SDK from disk in this child; cold WSL imports can exceed 20 seconds.
+		const deadline = Date.now() + 60_000;
 		while (!planned(runsDir) && Date.now() < deadline && child.exitCode === null)
 			await new Promise((resolve) => setTimeout(resolve, 50));
 		child.kill("SIGINT");
@@ -58,5 +59,5 @@ describe("record.ts on a Ctrl-C", () => {
 		expect(lines).toHaveLength(1);
 		expect(JSON.parse(lines[0] as string)).toMatchObject({ status: "aborted" });
 		expect(stderr).toContain("[vcm] SIGINT: shutting down");
-	}, 30_000);
+	}, 75_000);
 });

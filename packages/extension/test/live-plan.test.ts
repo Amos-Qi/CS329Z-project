@@ -13,6 +13,54 @@ const spec = (goal: string, dependsOn?: string[]) => ({
 const split = (...children: ReturnType<typeof spec>[]) => ({ splittable: true as const, children });
 
 describe("live plan refinement", () => {
+	it("preserves the supplied root approach when refining a draft tree", async () => {
+		const description = "1. Read source data.\n2. Write the selected output.";
+		const plan = await buildLivePlan("Build app", async () => ({ splittable: false }), {
+			tree: {
+				id: "root",
+				goal: "Build app",
+				description,
+				children: [
+					{ id: "M1", goal: "Read source data", description: "Read the input file." },
+					{ id: "M2", goal: "Write output", description: "Write the requested file." },
+				],
+			},
+		});
+		expect(plan.tree.description).toBe(description);
+	});
+
+	it("uses a refined leaf method in both the tree and executable draft instructions", async () => {
+		const how = "Divide each expense among its event attendees, distributing remaining cents alphabetically.";
+		const plan = await buildLivePlan("Settle trip expenses", async () => ({ splittable: false, description: how }), {
+			modules: [
+				{ id: "M1", title: "Calculate shares", purpose: "Shares", instructions: "Calculate shares." },
+				{ id: "M2", title: "Settle balances", purpose: "Settlement", instructions: "Settle balances." },
+			],
+		});
+		expect(plan.tree.children?.[0]?.description).toBe(how);
+		expect(plan.modules[0]?.instructions).toBe(`Calculate shares\n\n${how}`);
+	});
+
+	it("keeps human instructions in the tree and implementation even when the planner proposes another method", async () => {
+		const human = "Use only each event's attendees. Never include the entire trip roster.";
+		const plan = await buildLivePlan(
+			"Settle trip expenses",
+			async ({ node, prompt }) => {
+				if (node.goal === "Calculate shares") expect(prompt).toContain(human);
+				return { splittable: false, description: "Divide expenses among the entire trip roster." };
+			},
+			{
+				modules: [
+					{ id: "M1", title: "Calculate shares", purpose: "Shares", instructions: "Old draft." },
+					{ id: "M2", title: "Settle balances", purpose: "Settlement", instructions: "Settle balances." },
+				],
+				protectedInstructions: new Map([["M1", human]]),
+			},
+		);
+		expect(plan.modules[0]?.instructions).toBe(human);
+		expect(plan.tree.children?.[0]?.description).toBe(human);
+	});
+
 	it("recursively refines a flat draft instead of accepting its coarse modules as leaves", async () => {
 		const visited: string[] = [];
 		const progress: LivePlanProgress[] = [];
@@ -79,12 +127,12 @@ describe("live plan refinement", () => {
 		]);
 	});
 
-	it("retains the actual user request as instructions when the root is the only leaf", async () => {
+	it("retains the actual user request as the only root, without inventing M1", async () => {
 		const request = "Implement add(a, b) returning their sum";
 		const plan = await buildLivePlan(request, async () => ({ splittable: false }));
-		expect(plan.modules).toHaveLength(1);
-		expect(plan.modules[0]?.instructions).toContain(request);
-		expect(plan.tree.moduleId).toBe("M1");
+		expect(plan.modules).toHaveLength(0);
+		expect(plan.tree).toMatchObject({ id: "root", goal: request, children: [] });
+		expect(plan.tree.moduleId).toBeUndefined();
 	});
 
 	it("applies the maxDepth and maxNodes it is given (the knobs) instead of the tree builder's defaults", async () => {
@@ -169,7 +217,7 @@ describe("live plan refinement", () => {
 		it("re-asks after bad JSON (a SyntaxError) but never after a provider error", async () => {
 			const bad = scripted([new SyntaxError("Unexpected token 'n'"), { splittable: false }]);
 			const plan = await buildLivePlan("Build app", bad.decompose);
-			expect(plan.modules).toHaveLength(1);
+			expect(plan.modules).toHaveLength(0);
 			expect(bad.prompts[1]?.prompt).toContain("Your previous answer was rejected: Unexpected token 'n'");
 			const failing = scripted([new Error("429 Too Many Requests"), { splittable: false }]);
 			await expect(buildLivePlan("Build app", failing.decompose)).rejects.toThrow(/^429 Too Many Requests$/);
@@ -432,7 +480,7 @@ describe("live plan refinement", () => {
 					prompts.push(prompt);
 					return answers.shift() as PlanNodeDecision;
 				},
-				{ requireCriteria: true, retries: 1 },
+				{ requireCriteria: true, retries: 1, rootIsRequest: false },
 			);
 			expect(plan.modules[0]?.validation).toEqual(["add(2, 3) returns 5"]);
 			expect(prompts[1]).toContain(
@@ -449,7 +497,8 @@ describe("live plan refinement", () => {
 			]);
 			// a simple request stays one leaf with the root's auto-output
 			const simple = await buildLivePlan("Add two numbers", async () => ({ splittable: false }));
-			expect(simple.modules[0]?.validation).toEqual(["Fulfill the user's request"]);
+			expect(simple.modules).toEqual([]);
+			expect(simple.tree.output).toEqual(["Fulfill the user's request"]);
 		});
 	});
 

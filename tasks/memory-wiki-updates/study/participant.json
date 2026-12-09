@@ -1,0 +1,6 @@
+{
+	"prompt": "Build a source-linked personal wiki from a folder of documents, keeping it accurate when files change.",
+	"question": "The source now says 2021, but the regenerated wiki still says 2020. Which module is responsible, and why?",
+	"time_limit_seconds": 300,
+	"instruction": "Inspect the implementation result, workflow and module details. Identify the module and design decision that best explain the behavior."
+}

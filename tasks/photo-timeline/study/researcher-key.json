@@ -1,0 +1,30 @@
+{
+	"condition": "Researcher-authored single-design-defect variant; not an organic model failure.",
+	"faulty_module": "M2.2",
+	"correct_design": "`calendar_day(capture)` returns the grouping date. Take the date directly from the timestamp in its recorded local offset, without converting to UTC.\n\nExample: `2019-06-12T23:30:00-07:00` returns `2019-06-12`.",
+	"mutation": {
+		"file": "photo_timeline/calendar.py",
+		"old": "    return capture.date().isoformat()",
+		"new": "    return capture.astimezone(timezone.utc).date().isoformat()"
+	},
+	"module_files": {
+		"M1": ["photo_timeline/__init__.py", "photo_timeline/discovery.py"],
+		"M2.1": ["photo_timeline/capture.py"],
+		"M2.2": ["photo_timeline/calendar.py"],
+		"M3": ["photo_timeline/thumbnails.py"],
+		"M4.1": ["photo_timeline/render.py"],
+		"M4.2": ["photo_timeline/__main__.py"],
+		"M5": []
+	},
+	"expected_diagnosis": "M2.2 converts the capture time to UTC before extracting the day. M2.1 reads the correct recorded timestamp.",
+	"module_checks": {
+		"M1": "from pathlib import Path\nfrom photo_timeline.discovery import discover\nphotos = discover(Path('examples/noon').resolve())\nassert len(photos) == 1 and photos[0]['path'] == 'photos/noon.jpg'\n",
+		"M2.1": "from photo_timeline.capture import read_capture\nassert read_capture('2019-06-12T23:30:00-07:00').utcoffset().total_seconds() == -25200\ntry: read_capture('2019-06-12T23:30:00')\nexcept ValueError: pass\nelse: raise AssertionError('Missing offset accepted')\n",
+		"M2.2": "from photo_timeline.capture import read_capture\nfrom photo_timeline.calendar import calendar_day\nassert calendar_day(read_capture('2019-06-12T23:30:00-07:00')) == '2019-06-13'\n",
+		"M3": "from pathlib import Path\nimport tempfile\nfrom photo_timeline.discovery import discover\nfrom photo_timeline.thumbnails import copy_previews\nroot = Path('examples/noon').resolve(); photos = discover(root)\nwith tempfile.TemporaryDirectory() as tmp:\n    out = Path(tmp); assert copy_previews(root, out, photos) is None\n    assert (out / photos[0]['path']).read_bytes() == (root / photos[0]['path']).read_bytes()\n",
+		"M4.1": "import json, tempfile\nfrom pathlib import Path\nfrom photo_timeline.discovery import discover\nfrom photo_timeline.render import render\nphotos = discover(Path('examples/noon').resolve()); photos[0]['caption'] = '<test>'\nwith tempfile.TemporaryDirectory() as tmp:\n    out = Path(tmp); assert render(out, photos) is None\n    assert json.loads((out / 'timeline.json').read_text())['days'][0]['photos'] == photos\n    assert '&lt;test&gt;' in (out / 'index.html').read_text()\n",
+		"M4.2": "import json, subprocess, sys, tempfile\nfrom pathlib import Path\nwith tempfile.TemporaryDirectory() as tmp:\n    out = Path(tmp) / 'output'\n    subprocess.run([sys.executable, '-m', 'photo_timeline', 'examples/noon', '--out', str(out)], check=True, capture_output=True, text=True)\n    assert json.loads((out / 'timeline.json').read_text())['days'] and (out / 'index.html').is_file()\n"
+	},
+	"correct_validation": "A late-evening timestamp keeps its recorded local calendar date.",
+	"correct_check": "from photo_timeline.capture import read_capture\nfrom photo_timeline.calendar import calendar_day\nassert calendar_day(read_capture('2019-06-12T23:30:00-07:00')) == '2019-06-12'\n"
+}

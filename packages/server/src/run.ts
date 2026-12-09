@@ -365,11 +365,26 @@ export class Run {
 		const work = (async () => {
 			let failure: RunFailure | undefined;
 			try {
-				await this.session.prompt(text);
-				// A failed model call (after pi's retries) ends the prompt normally with an error message.
-				const last = this.session.messages.at(-1) as { role?: string; stopReason?: string; errorMessage?: string };
-				if (last?.role === "assistant" && last.stopReason === "error") {
-					failure = { reason: "model_error", message: `Model call failed: ${last.errorMessage ?? "unknown error"}` };
+				// Keep the session and active attempt open while recovering an early final answer.
+				// Two extra turns bound recovery; benchmark shutdown still enforces the existing deadline.
+				let prompt = text;
+				for (let recoveries = 0; ; recoveries++) {
+					await this.session.prompt(prompt);
+					// A failed model call (after pi's retries) ends the prompt normally with an error message.
+					const last = this.session.messages.at(-1) as { role?: string; stopReason?: string; errorMessage?: string };
+					if (last?.role === "assistant" && last.stopReason === "error") {
+						failure = { reason: "model_error", message: `Model call failed: ${last.errorMessage ?? "unknown error"}` };
+						break;
+					}
+					if (this.halted || this.revising || this.finalized || last?.stopReason === "aborted") break;
+					const next = this.store.nextUnfinishedModule();
+					if (!next || recoveries >= 2) break;
+					const active = this.store.activeAttempt;
+					prompt = `The plan is unfinished. Continue with module ${next} using the module tools. ${
+						active
+							? `Module ${active.moduleId} is already active; finish it with finish_module before starting another.`
+							: `Call start_module for ${next} before doing its work.`
+					} If the plan contains redundant work, revise it first while preserving all user requirements and necessary validation. Complete every planned leaf with finish_module before returning a final answer.`;
 				}
 			} catch (e) {
 				failure = { reason: "exception", message: e instanceof Error ? e.message : String(e) };

@@ -13,8 +13,8 @@
  * label under its lane where no other line crosses it. Where a module would get under MIN_COL px (a
  * phone, a long plan), they stack as rows (ROWS_MAX px wide at most) and the links run in the gutters:
  * the plan's on the left, the files' on the right, a file link's label in the row it points into.
- * Only the column's width is measured; everything else is drawn from fixed sizes. A goal's name is a label
- * over its modules' columns, wide, and a tag before each module's id, stacked.
+ * Only the column's width is measured; everything else is drawn from fixed sizes. A goal's name is a button
+ * opening its detail over its modules' columns, wide, and a group tag before each module's id, stacked.
  *
  * For screen readers the map is a list of buttons, named as the Modules list's rows and described by
  * the files they changed: the only focus stops. The lines and labels are hidden, since the Dependencies
@@ -326,12 +326,16 @@ const fileLabel = (files: string[]) =>
 /** Props of SummaryMap. */
 export interface SummaryMapProps {
 	summary: SummaryView;
+	/** Let stacked rows span a dedicated map viewer. */
+	fullWidthRows?: boolean;
 	/** Opens a module's card (ui.selectMod). */
 	onOpen: (id: ModuleId) => void;
+	/** Opens a parent goal's detail card. */
+	onOpenGoal?: (id: string) => void;
 }
 
 /** `<section class="sum-sec smap-sec">`: the module map, between the outcome line and the Modules list; none for fewer than two modules. */
-export function SummaryMap({ summary, onOpen }: SummaryMapProps) {
+export function SummaryMap({ summary, onOpen, onOpenGoal = onOpen, fullWidthRows = false }: SummaryMapProps) {
 	const box = useRef<HTMLDivElement>(null);
 	const [width, setWidth] = useState(DEFAULT_W);
 	const [hot, setHot] = useState<ModuleId | null>(null);
@@ -406,16 +410,18 @@ export function SummaryMap({ summary, onOpen }: SummaryMapProps) {
 		figure = (
 			<>
 				{spans.length ? (
-					<div className="smap-goals" aria-hidden="true">
+					<div className="smap-goals">
 						{spans.map((g) => (
-							<span
+							<button
+								type="button"
 								key={`${g.id}:${g.first}`}
 								className="smap-g"
+								onClick={() => onOpenGoal(g.id)}
 								data-tip={`${g.id} ${g.title}`}
 								style={{ left: g.first * (col + GAP), width: g.count * col + (g.count - 1) * GAP }}
 							>
 								<span className="smap-gi">{g.id}</span> {g.title}
-							</span>
+							</button>
 						))}
 					</div>
 				) : null}
@@ -470,9 +476,12 @@ export function SummaryMap({ summary, onOpen }: SummaryMapProps) {
 		const left = lp ? 13 + GUTTER_STEP * (lp - 1) : 0;
 		const right = lf ? 13 + GUTTER_STEP * (lf - 1) : 0;
 		const height = n * ROW + (n - 1) * rowGap;
-		const w = Math.min(width, ROWS_MAX);
+		const w = fullWidthRows ? width : Math.min(width, ROWS_MAX);
 		figure = (
-			<div className="smap-rows" style={{ paddingLeft: left, paddingRight: right, maxWidth: ROWS_MAX }}>
+			<div
+				className="smap-rows"
+				style={{ paddingLeft: left, paddingRight: right, maxWidth: fullWidthRows ? undefined : ROWS_MAX }}
+			>
 				{near.length + far.length + model.files.length ? (
 					<svg className="smap-band" width={w} height={height} aria-hidden="true">
 						{near.map((l) => step(l, (i, side) => cy(i) + (side * ROW) / 2, left + GLYPH_X))}

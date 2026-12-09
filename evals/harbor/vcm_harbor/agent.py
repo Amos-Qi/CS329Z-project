@@ -48,6 +48,7 @@ def bundle_source(root: Path, destination: Path) -> str:
 
 class VCMAgent(BaseAgent):
     DEFAULT_SETUP_TIMEOUT_SEC = 900.0
+    runtime_mode = "vcm"
 
     def __init__(
         self,
@@ -55,6 +56,7 @@ class VCMAgent(BaseAgent):
         source_dir: str | None = None,
         workspace: str = "/testbed",
         timeout_seconds: int = 1800,
+        thinking: str = "medium",
         **kwargs,
     ):
         # pi owns model routing; do not reinterpret provider/model-id through LiteLLM.
@@ -63,6 +65,9 @@ class VCMAgent(BaseAgent):
         self.source_dir = Path(source_dir).resolve() if source_dir else ROOT
         self.workspace = workspace
         self.timeout_seconds = int(timeout_seconds)
+        if thinking not in {"off", "minimal", "low", "medium", "high"}:
+            raise ValueError("Invalid thinking level.")
+        self.thinking = thinking
         if self.timeout_seconds <= 0 or not workspace.startswith("/"):
             raise ValueError(
                 "Use a positive timeout and an absolute container workspace."
@@ -118,6 +123,10 @@ class VCMAgent(BaseAgent):
             [
                 "/opt/vcm-node/bin/node",
                 "/opt/vcm-agent/packages/server/src/benchmark-cli.ts",
+                "--agent",
+                self.runtime_mode,
+                "--thinking",
+                self.thinking,
                 "--workspace",
                 self.workspace,
                 "--instruction",
@@ -154,9 +163,19 @@ class VCMAgent(BaseAgent):
                 "VCM produced no summary; see agent/vcm-console.log."
             ) from error
         summary = json.loads(summary_file.read_text())
-        context.metadata = {"vcm": summary}
+        context.metadata = {self.runtime_mode: summary}
         if result.return_code:
             raise RuntimeError(
                 f"VCM process exited with code {result.return_code}; see agent logs."
             )
         # Do not raise on a protocol error: Harbor must grade even a partial implementation.
+
+
+class PiBaselineAgent(VCMAgent):
+    """Same container, model and verifier; Pi runs without the VCM extension."""
+
+    runtime_mode = "baseline"
+
+    @staticmethod
+    def name() -> str:
+        return "pi-baseline"

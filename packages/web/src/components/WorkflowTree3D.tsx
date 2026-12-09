@@ -1258,7 +1258,7 @@ function loadLibraries() {
 	return loading;
 }
 
-export function WorkflowTree3D({ panel, ui }: PanelProps) {
+export function WorkflowTree3D({ panel, ui, onOpenGoal }: PanelProps & { onOpenGoal?: (id: string) => void }) {
 	const [lib, setLib] = useState<Lib | null>(null);
 	const [failure, setFailure] = useState<Problem | null>(null);
 	const [tree, setTree] = useState<Tree | null>(null);
@@ -1271,8 +1271,9 @@ export function WorkflowTree3D({ panel, ui }: PanelProps) {
 	const host = useRef<HTMLDivElement>(null);
 	// selecting a node keeps focus where it is: the canvas is not focusable, and in the flow (a phone) the
 	// card that would take focus is below the pane, so the page would jump away from the tree
-	const select = useRef((id: string) => ui.openGoal(id, { focus: false }));
-	select.current = (id: string) => ui.openGoal(id, { focus: false });
+	const open = onOpenGoal ?? ((id: string) => ui.openGoal(id, { focus: false }));
+	const select = useRef(open);
+	select.current = open;
 	const refocus = useRef(() => ui.focus?.("w3d-toggle"));
 	refocus.current = () => ui.focus?.("w3d-toggle");
 	const root = panel.overview?.tree;

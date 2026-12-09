@@ -83,17 +83,20 @@ describe("Run", () => {
 			if (mode !== "unstarted") steps.push(call("start_module", { id: "M1" }));
 			if (mode === "failed")
 				steps.push(call("finish_module", { id: "M1", status: "failed", summary: "Unable to implement" }));
-			steps.push(fauxAssistantMessage(fauxText("Finished.")));
+			steps.push(...Array.from({ length: 3 }, () => fauxAssistantMessage(fauxText("Finished."))));
+			const factory = fauxFactory(steps, cleanups);
 			const run = await Run.create({
 				runId: `unfinished-${mode}`,
 				runDir: join(root, "runs", `unfinished-${mode}`),
 				task: loadTask(join(root, "tasks", "toy")),
-				createSession: fauxFactory(steps, cleanups),
+				createSession: factory,
 			});
 			run.start();
 			await waitFor(run.trace.events, run, (event) => event.type === "run_ended");
 			await run.settled();
 			const state = reduceTrace(run.trace.events);
+			// Initial request plus exactly two recovery turns, then the existing incomplete-plan error.
+			expect(factory.sessions[0]!.session.messages.filter((m) => m.role === "user")).toHaveLength(3);
 			expect(state.status).toBe("error");
 			expect(state.error).toContain("Next unfinished module: M1");
 			// the wording since #17, built from the protocol constant (older readers parse it)
@@ -115,6 +118,64 @@ describe("Run", () => {
 			expect(Object.values(state.attempts).some((a) => a.status === "running")).toBe(false);
 		},
 	);
+
+	it.each([false, true])("recovers an early final answer with an active module: %s", async (active) => {
+		const root = makeTask(cleanups);
+		const steps = [call("plan_modules", PLAN)];
+		if (active) steps.push(call("start_module", { id: "M1" }));
+		steps.push(fauxAssistantMessage(fauxText("Done too early.")));
+		if (!active) steps.push(call("start_module", { id: "M1" }));
+		steps.push(
+			call("write", { path: "a.txt", content: "draft" }),
+			done("M1", "Draft written"),
+			fauxAssistantMessage(fauxText("Only the draft is done.")),
+			call("start_module", { id: "M2" }),
+			call("write", { path: "b.txt", content: "finished" }),
+			done("M2", "Finished"),
+			fauxAssistantMessage(fauxText("All done.")),
+		);
+		const factory = fauxFactory(steps, cleanups);
+		const run = await Run.create({
+			runId: `recover-${active}`,
+			runDir: join(root, "runs", `recover-${active}`),
+			task: loadTask(join(root, "tasks", "toy")),
+			createSession: factory,
+		});
+		run.start();
+		await run.settled();
+		const state = reduceTrace(run.trace.events);
+		expect(state.status).toBe("completed");
+		expect(state.attemptOrder).toEqual(["M1.1", "M2.1"]);
+		expect(ofType(run.trace.events, "run_ended")).toHaveLength(1);
+		expect(ofType(run.trace.events, "attempt_ended").map((e) => e.status)).toEqual(["completed", "completed"]);
+		const prompts = factory.sessions[0]!.session.messages.filter((m) => m.role === "user");
+		expect(prompts).toHaveLength(3);
+		expect(JSON.stringify(prompts[1])).toContain("Continue with module M1");
+		expect(JSON.stringify(prompts[1])).toContain(active ? "already active" : "Call start_module");
+		expect(JSON.stringify(prompts[2])).toContain("Continue with module M2");
+		expect(readFileSync(join(run.workspace, "b.txt"), "utf8")).toBe("finished");
+	});
+
+	it("honors Stop during an incomplete-plan recovery without another recovery turn", async () => {
+		const root = makeTask(cleanups);
+		const thinking = untilAborted();
+		const factory = fauxFactory(
+			[call("plan_modules", PLAN), fauxAssistantMessage(fauxText("Done too early.")), thinking.step],
+			cleanups,
+		);
+		const run = await Run.create({
+			runId: "stop-recovery",
+			runDir: join(root, "runs", "stop-recovery"),
+			task: loadTask(join(root, "tasks", "toy")),
+			createSession: factory,
+		});
+		run.start();
+		await thinking.called;
+		await run.stop();
+		await run.settled();
+		expect(run.trace.events.at(-1)).toMatchObject({ type: "run_ended", status: "aborted", reason: "stopped" });
+		expect(factory.sessions[0]!.session.messages.filter((m) => m.role === "user")).toHaveLength(2);
+	});
 
 	it("repairs a goal at the review pause, retains files and pauses before the revised workflow starts", async () => {
 		const root = makeTask(cleanups);
@@ -530,8 +591,11 @@ describe("Run", () => {
 	it("a task .gitignore does not hide the agent's files", async () => {
 		const root = makeTask(cleanups, { ".gitignore": "out/\n" });
 		const report = {
-			rationale: "One step.",
-			modules: [{ title: "Report", purpose: "Write a report", instructions: "Write out/r.txt" }],
+			rationale: "Write and review the report.",
+			modules: [
+				{ title: "Report", purpose: "Write a report", instructions: "Write out/r.txt" },
+				{ title: "Review", purpose: "Review the report", instructions: "Review output", dependsOn: ["Report"] },
+			],
 		};
 		const factory = fauxFactory(
 			[
@@ -539,10 +603,14 @@ describe("Run", () => {
 				call("start_module", { id: "M1" }),
 				call("bash", { command: "mkdir -p out && echo x > out/r.txt" }),
 				done("M1", "Wrote the report."),
+				call("start_module", { id: "M2" }),
+				done("M2", "Reviewed."),
 				fauxAssistantMessage(fauxText("Done.")),
 				// the redo: M1 again, without the report
 				call("start_module", { id: "M1" }),
 				done("M1", "Nothing to write."),
+				call("start_module", { id: "M2" }),
+				done("M2", "Reviewed again."),
 				fauxAssistantMessage(fauxText("Done.")),
 			],
 			cleanups,
@@ -566,7 +634,7 @@ describe("Run", () => {
 		await waitFor(run.trace.events, run, (e) => e.type === "run_ended" && e.seq > state.lastSeq);
 		await run.settled();
 		state = reduceTrace(run.trace.events);
-		expect(state.attemptOrder).toEqual(["M1.1", "M1.2"]);
+		expect(state.attemptOrder.filter((id) => id.startsWith("M1."))).toEqual(["M1.1", "M1.2"]);
 		expect(existsSync(report1)).toBe(false); // restored away although .gitignore hides out/
 		expect(readFileSync(join(run.workspace, ".gitignore"), "utf8")).toBe("out/\n");
 		// fauxFactory keeps the session it created
@@ -996,12 +1064,12 @@ describe("scripted demo agent", () => {
 				output: root.output,
 			},
 		});
-		// the demo planner answers every goal as one module: the repaired plan is M1 alone
-		expect(run.store.currentPlan?.moduleOrder).toEqual(["M1"]);
+		// The known complex demo request retains its four subgoals after a root revision.
+		expect(run.store.currentPlan?.moduleOrder).toEqual(["M1", "M2", "M3", "M4"]);
 		const state = await continueToEnd(run);
 		// a loop of start_module("M2") ("Unknown module") would end the run as an error once the responses ran out
 		expect(state.status).toBe("completed");
-		expect(state.attemptOrder).toEqual(["M1.1"]);
+		expect(state.attemptOrder).toEqual(["M1.1", "M2.1", "M3.1", "M4.1"]);
 	});
 
 	it.skipIf(!hasPython)(

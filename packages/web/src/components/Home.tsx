@@ -77,11 +77,14 @@ export function Home({ onOpen, study = false }: HomeProps) {
 	const [tasks, setTasks] = useState<TaskSummary[]>([]);
 	const [info, setInfo] = useState<ServerInfo>();
 	const [runs, setRuns] = useState<RunSummary[]>();
+	const [benchmarkOpen, setBenchmarkOpen] = useState(false);
+	const [benchmarkLoaded, setBenchmarkLoaded] = useState(false);
 	const [taskId, setTaskId] = useState("");
 	const [variant, setVariant] = useState("");
 	const [agent, setAgent] = useState<AgentKind>();
 	const [pause, setPause] = useState<boolean>();
 	const [starting, setStarting] = useState(false);
+	const [startError, setStartError] = useState<string>();
 	// once the skin changes while Home is open (its chooser, or the harness bar's switch), the page
 	// changes look in place: `settled` stops the entrances, for good (back on the skin Home opened with,
 	// they would replay). useSkin() re-renders in the same task as the switch, and the update below
@@ -92,8 +95,10 @@ export function Home({ onOpen, study = false }: HomeProps) {
 	if (!settled && skin !== openedWith) setSettled(true);
 
 	useEffect(() => {
+		if (starting) return; // the preparation screen does not need background run-list scans
 		let alive = true;
 		let failed = false;
+		let refreshing = false;
 		const fail = (error: unknown) => {
 			if (!alive || failed) return;
 			failed = true;
@@ -107,22 +112,29 @@ export function Home({ onOpen, study = false }: HomeProps) {
 			.tasks()
 			.then((v) => alive && setTasks(v))
 			.catch(fail);
-		const refresh = () =>
+		const refresh = () => {
+			if (refreshing) return;
+			refreshing = true;
 			api
-				.runs()
+				.runs(benchmarkOpen ? "all" : "app")
 				.then((v) => {
 					if (!alive) return;
 					failed = false;
 					setRuns(ordered(v));
+					if (benchmarkOpen) setBenchmarkLoaded(true);
 				})
-				.catch(fail);
+				.catch(fail)
+				.finally(() => {
+					refreshing = false;
+				});
+		};
 		refresh();
 		const id = setInterval(refresh, REFRESH_MS);
 		return () => {
 			alive = false;
 			clearInterval(id);
 		};
-	}, []);
+	}, [starting, benchmarkOpen]);
 
 	const modelOk = !!info?.hasApiKey;
 	// without an API key, default to a task the scripted agent can run
@@ -137,15 +149,33 @@ export function Home({ onOpen, study = false }: HomeProps) {
 	const start = (e: FormEvent) => {
 		e.preventDefault();
 		if (!task || !canStart) return;
+		setStartError(undefined);
 		setStarting(true);
 		api
 			.startRun({ taskId: task.id, variant: variantId || undefined, agent: agentKind, pauseAfterPlan })
 			.then((run) => onOpen(run.runId))
 			.catch((error) => {
+				setStartError(message(error));
 				setStarting(false);
 				toast(message(error), { error: true });
 			});
 	};
+
+	// The server returns an id only after workspace/checkpoint/session setup. Give immediate feedback
+	// while that request is pending, without inventing a run id or opening a nonexistent WebSocket.
+	if (starting) {
+		return (
+			<main id="main" className="home settled" aria-busy="true">
+				<section className="hcard" aria-labelledby="preparingPlan">
+					<h1 id="preparingPlan" tabIndex={-1} ref={(node) => node?.focus()}>
+						Planning: {task?.title}
+					</h1>
+					<p role="status">Preparing your workspace and agent session…</p>
+					<p>The live workflow will open automatically when setup is ready.</p>
+				</section>
+			</main>
+		);
+	}
 
 	return (
 		<main id="main" className={settled ? "home settled" : "home"}>
@@ -214,13 +244,25 @@ export function Home({ onOpen, study = false }: HomeProps) {
 						Start
 					</button>
 				</form>
+				{startError ? <p role="alert">Could not start the run: {startError}</p> : null}
 				{info && !modelOk ? (
 					<div className="hint" id="keyHint">
 						No API key: set OPENROUTER_API_KEY in .env
 					</div>
 				) : null}
 			</section>
-			<RunLists runs={runs} tasks={tasks} onOpen={onOpen} />
+			<RunLists
+				runs={runs}
+				tasks={tasks}
+				onOpen={onOpen}
+				benchmarkOpen={benchmarkOpen}
+				benchmarkLoaded={benchmarkLoaded}
+				onBenchmarkToggle={(open) => {
+					if (open === benchmarkOpen) return;
+					setBenchmarkOpen(open);
+					if (open) setBenchmarkLoaded(false);
+				}}
+			/>
 			{/* a preference, so after the page's own ways in: starting a run and opening one (the runs stay on
 			    the first screen of a laptop) */}
 			{study ? null : <SkinPicker />}
@@ -234,13 +276,23 @@ export interface RunListsProps {
 	runs: RunSummary[] | undefined;
 	tasks: readonly TaskSummary[];
 	onOpen: (runId: string) => void;
+	benchmarkOpen?: boolean;
+	benchmarkLoaded?: boolean;
+	onBenchmarkToggle?: (open: boolean) => void;
 }
 
 /**
  * The runs: the app's runs (live and recorded), then a SWE-bench section of benchmark trials, only when
  * the server lists any (each row names its instance and says what the verifier gave).
  */
-export function RunLists({ runs, tasks, onOpen }: RunListsProps) {
+export function RunLists({
+	runs,
+	tasks,
+	onOpen,
+	benchmarkOpen = false,
+	benchmarkLoaded = true,
+	onBenchmarkToggle,
+}: RunListsProps) {
 	const app = runs?.filter((r) => !r.benchmark);
 	const bench = runs?.filter((r) => !!r.benchmark) ?? [];
 	return (
@@ -260,18 +312,34 @@ export function RunLists({ runs, tasks, onOpen }: RunListsProps) {
 					<div className="empty">No runs yet</div>
 				) : null}
 			</section>
-			{bench.length ? (
-				<section className="hcard" aria-labelledby="hBench">
-					<h2 id="hBench">
-						<Icon name="flask" size={16} />
-						SWE-bench
-					</h2>
-					<ul className="rl">
-						{bench.map((r) => (
-							<RunRow key={r.runId} run={r} onOpen={onOpen} />
-						))}
-					</ul>
-				</section>
+			{onBenchmarkToggle || bench.length ? (
+				<details
+					className="hcard"
+					aria-labelledby="hBench"
+					open={benchmarkOpen}
+					onToggle={(e) => onBenchmarkToggle?.(e.currentTarget.open)}
+				>
+					<summary>
+						<h2 id="hBench">
+							<Icon name="flask" size={16} />
+							SWE-bench
+						</h2>
+						<Icon name={benchmarkOpen ? "chevd" : "chevl"} size={18} />
+					</summary>
+					{benchmarkOpen ? (
+						!benchmarkLoaded ? (
+							<p role="status">Loading SWE-bench runs…</p>
+						) : bench.length ? (
+							<ul className="rl">
+								{bench.map((r) => (
+									<RunRow key={r.runId} run={r} onOpen={onOpen} />
+								))}
+							</ul>
+						) : (
+							<div className="empty">No SWE-bench runs yet</div>
+						)
+					) : null}
+				</details>
 			) : null}
 		</>
 	);

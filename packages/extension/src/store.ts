@@ -89,7 +89,7 @@ function linkGoalTree(
 		nodeIds.add(id);
 		const children = (node.children ?? []).map((child, i) => visit(child, `${path}.${i + 1}`, depth + 1));
 		let moduleId: string | undefined;
-		if (!children.length) {
+		if (!children.length && !(depth === 0 && id === "root" && ids.length === 0 && !node.moduleId)) {
 			moduleId = resolve(node.moduleId ?? node.goal);
 			if (!moduleId || !ids.includes(moduleId)) throw new Error(`Unmatched goal tree leaf: ${node.goal}`);
 			if (linked.has(moduleId)) throw new Error(`Module ${moduleId} appears more than once in the goal tree.`);

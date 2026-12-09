@@ -1,0 +1,55 @@
+.project-notes {
+	max-width: 80ch;
+	padding: 12px 16px;
+	overflow-wrap: anywhere;
+}
+.project-notes p,
+.project-notes li {
+	margin-block: 6px;
+}
+.project-notes h1,
+.project-notes h2 {
+	font-size: 19px;
+	margin: 8px 0;
+}
+.project-notes pre {
+	margin-block: 6px;
+}
+.data-table {
+	border-collapse: collapse;
+	margin: 12px 14px;
+	width: calc(100% - 28px);
+	text-align: left;
+}
+.data-table caption {
+	text-align: left;
+	font-weight: 650;
+	margin-bottom: 5px;
+}
+.data-table th,
+.data-table td {
+	padding: 6px 9px;
+	border-bottom: 1px solid var(--line);
+	overflow-wrap: anywhere;
+}
+.data-table th {
+	background: #f5f8f6;
+}
+.raw-output summary {
+	cursor: pointer;
+	color: var(--teal);
+}
+.run-stages {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+	gap: 8px;
+	margin: 12px 0;
+}
+.run-stages > section {
+	padding: 10px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+}
+.run-stages .project-notes {
+	padding: 0;
+}

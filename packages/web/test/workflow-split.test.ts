@@ -7,6 +7,16 @@ import type { Panel } from "../src/model/panel.ts";
 import { initialUi, type Ui } from "../src/state/ui.ts";
 
 const lifecycle = vi.hoisted(() => ({ mounts: 0, unmounts: 0 }));
+const actions = { openGoal: vi.fn(), selectMod: vi.fn() };
+vi.mock("../src/components/SummaryMap.tsx", () => ({
+	SummaryMap: ({ onOpen, onOpenGoal }: { onOpen(id: string): void; onOpenGoal(id: string): void }) =>
+		createElement(
+			"section",
+			{ className: "test-module-map" },
+			createElement("button", { type: "button", onClick: () => onOpen("M1") }, "Open module"),
+			createElement("button", { type: "button", onClick: () => onOpenGoal("root") }, "Open goal"),
+		),
+}));
 // the renderer's contract: ({ panel, ui }), mounted only while the pane is open, with its tools inside
 vi.mock("../src/components/WorkflowTree3D.tsx", () => ({
 	WorkflowTree3D: function FakeWorkflowTree3D() {
@@ -40,6 +50,7 @@ beforeEach(() => {
 	Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 	lifecycle.mounts = 0;
 	lifecycle.unmounts = 0;
+	vi.clearAllMocks();
 	host = document.createElement("div");
 	document.body.append(host);
 	root = createRoot(host);
@@ -66,7 +77,7 @@ const renderSplit = (panel: Panel = withPlan, study = false) =>
 					WorkflowSplitView,
 					{
 						panel,
-						ui: { s: initialUi(), openGoal: vi.fn() } as unknown as Ui,
+						ui: { s: initialUi(), ...actions } as unknown as Ui,
 						header: createElement("div", { id: "test-metro" }, "Workflow diagram"),
 						study,
 					},
@@ -79,7 +90,7 @@ const renderSplit = (panel: Panel = withPlan, study = false) =>
 it("has one persistent disclosure toggle that stays in place and keeps focus", async () => {
 	await renderSplit();
 	const button = toggle()!;
-	expect(button.textContent).toBe("3D workflow tree");
+	expect(button.textContent).toBe("Workflow visuals");
 	expect(button.getAttribute("aria-expanded")).toBe("false");
 	expect(button.getAttribute("aria-controls")).toBe("workflow-secondary");
 	expect(pane()!.hidden).toBe(true);
@@ -96,7 +107,9 @@ it("has one persistent disclosure toggle that stays in place and keeps focus", a
 	expect(host.querySelector(".workflow-secondary .workflow-3d-canvas")).not.toBeNull();
 	expect(host.querySelector(".workflow-split")!.classList.contains("is-split")).toBe(true);
 	// no second control for the same disclosure
-	expect([...host.querySelectorAll("button")].filter((b) => /3D/.test(b.textContent ?? ""))).toEqual([button]);
+	expect([...host.querySelectorAll("button")].filter((b) => /Workflow visuals/.test(b.textContent ?? ""))).toEqual([
+		button,
+	]);
 	await clickToggle();
 	expect(toggle()).toBe(button);
 	expect(button.getAttribute("aria-expanded")).toBe("false");
@@ -105,6 +118,38 @@ it("has one persistent disclosure toggle that stays in place and keeps focus", a
 	expect(lifecycle.mounts - lifecycle.unmounts).toBe(0);
 	expect(host.querySelector('[role="separator"]')).toBeNull();
 	expect(host.querySelector("#test-details")).not.toBeNull();
+});
+
+it("switches between the 3D tree and module map without closing or resizing the split", async () => {
+	await renderSplit({ ...withPlan, summary: { modules: [{ id: "M1" }, { id: "M2" }] } } as unknown as Panel);
+	await clickToggle();
+	const width = host.querySelector('[role="separator"]')!.getAttribute("aria-valuenow");
+	await act(async () => host.querySelector<HTMLButtonElement>("#workflow-tab-map")!.click());
+	expect(host.querySelector(".workflow-3d")).toBeNull();
+	expect(lifecycle.mounts - lifecycle.unmounts).toBe(0);
+	expect(host.querySelector(".test-module-map")).not.toBeNull();
+	expect(host.querySelector('[role="separator"]')!.getAttribute("aria-valuenow")).toBe(width);
+	const buttons = host.querySelectorAll<HTMLButtonElement>(".test-module-map button");
+	await act(async () => {
+		buttons[0]!.click();
+		buttons[1]!.click();
+	});
+	expect(actions.selectMod).toHaveBeenCalledWith("M1");
+	expect(actions.openGoal).toHaveBeenCalledWith("root");
+	await act(async () =>
+		host
+			.querySelector<HTMLButtonElement>("#workflow-tab-map")!
+			.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })),
+	);
+	expect(host.querySelector(".workflow-3d")).not.toBeNull();
+	expect(document.activeElement?.id).toBe("workflow-tab-tree");
+});
+
+it("explains when the module map is not available yet", async () => {
+	await renderSplit();
+	await clickToggle();
+	await act(async () => host.querySelector<HTMLButtonElement>("#workflow-tab-map")!.click());
+	expect(pane()!.textContent).toContain("The module map will appear when the run finishes.");
 });
 
 it("puts the pane right after the toggle and before the column's content", async () => {
@@ -121,7 +166,7 @@ it("puts the pane right after the toggle and before the column's content", async
 	expect(host.querySelector(".workflow-primary #test-details")).not.toBeNull();
 	// nothing focusable between the toggle and the pane: Tab goes straight in
 	const focusable = [...host.querySelectorAll<HTMLElement>("button, [tabindex]")];
-	expect(focusable.indexOf(host.querySelector(".workflow-3d-tools .btn")!)).toBe(focusable.indexOf(toggle()!) + 1);
+	expect(focusable.indexOf(host.querySelector("#workflow-tab-tree")!)).toBe(focusable.indexOf(toggle()!) + 1);
 });
 
 it("closes on Escape inside the pane and returns focus to the toggle", async () => {
