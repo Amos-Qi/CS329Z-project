@@ -40,6 +40,8 @@ In version 4, the comparison task opens on the full source diff, organized by fi
 
 Version 5 adds line numbers to the practice file, source diffs, and code and command output shown during the tasks. Unified diffs display the original and updated file positions. The VCM guide describes the three workflow views. From a map or tree node, participants can return directly to the view they opened. Run summary is available in the workspace navigation. The module evidence tabs are Steps, Diff, and Test output.
 
+Version 6 asks how VCM could help participants understand the agent’s work in the optional improvement question.
+
 The consent event records the questionnaire version. Before an in-place upgrade, keep the outgoing `index.html` and `views.html` under `dist/legacy-v<version>/` and retain their hashed assets. Formal participants continue with the version they started. Preview sessions always show the current interface. The final feedback export stores improvement suggestions under `comment` and other possible uses under `applications`.
 
 The start acknowledgment sets a 300-second server deadline. If a client opens the materials and disconnects before acknowledging, the clock starts after ten seconds. Reloads and retries preserve that deadline. The study stores autosaved drafts, explicit saves, final submissions, timeouts, technical failures, views opened, both post-task questionnaires and final feedback. Text arriving after the deadline is marked late and kept separately. Use explicit `save` and `finish` events plus the last on-time draft at `timeout` when scoring. A timeout or infrastructure issue is a distinct outcome.

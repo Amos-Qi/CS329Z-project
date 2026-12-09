@@ -13,7 +13,7 @@ SCHEDULE = {
     "B1": [("memory-wiki-updates", False), ("trip-expenses", True)],
     "B2": [("trip-expenses", True), ("memory-wiki-updates", False)],
 }
-CURRENT_VERSION = 5
+CURRENT_VERSION = 6
 CONTROL_VIEWS = ["Diff", "Commands and tests"]
 VISUALS = ["Run summary", "Module map", "3D workflow tree"]
 WORKFLOW_VIEWS = [*VISUALS, "Steps", "Diff", "Test output", "Commands and tests"]

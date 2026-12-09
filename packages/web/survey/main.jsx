@@ -139,7 +139,7 @@ function Welcome({ send, decline, busy }) {
 			</p>
 			<p>Questions? Contact the person who shared this link.</p>
 			<div className="actions">
-				<Button disabled={busy} onClick={() => send("consent", { version: 5 })}>
+				<Button disabled={busy} onClick={() => send("consent", { version: 6 })}>
 					I agree · Start study
 				</Button>
 				<Button secondary onClick={decline}>
@@ -729,7 +729,7 @@ function Feedback({ s, send, busy }) {
 					<textarea name="why" maxLength={2500} rows={2} />
 				</label>
 				<label className="field">
-					How could we improve VCM to help you debug? (optional)
+					How could we improve VCM to help you understand the agent’s work? (optional)
 					<textarea name="comment" maxLength={2500} rows={3} />
 				</label>
 				<label className="field">
