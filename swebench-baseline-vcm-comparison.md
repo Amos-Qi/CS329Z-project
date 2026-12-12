@@ -1,143 +1,85 @@
-# SWE-bench: Baseline vs VCM on Shared Tasks
+# SWE-bench: Baseline vs VCM
 
-**Snapshot:** 2026-12-08T12:24:31.691886+00:00 to 2026-12-08T12:24:38.109184+00:00. Both latest jobs were still unfinished. Counts below are frozen to the trial files read during this interval; later completions are not included.
+## Evaluation setup
 
-**Main result:** On **101 tasks evaluated by both agents**, baseline passed **68/101 (67.33%)** and VCM passed **70/101 (69.31%)**. VCM passed **3** tasks baseline failed; baseline passed **1** task VCM failed. The net VCM advantage is **2 tasks / 1.98 percentage points**.
+| Item | Configuration |
+| --- | --- |
+| Model | `openrouter/anthropic/claude-sonnet-5.5`, thinking level `medium` |
+| Baseline agent | Pi’s standard coding loop, without VCM’s planning prompt, decomposition calls, module tools, or gates |
+| VCM agent | Pi with VCM’s modular planning and control system; it builds a subgoal tree when needed and otherwise implements directly |
+| Benchmark | SWE-bench Verified (`swebench-verified`), drawn from the project’s selected task list |
+| Evaluation harness | Harbor runs each task in Docker and evaluates the resulting repository with the task’s verifier |
+| Shared controls | Same model, coding tools, task instructions, container setup, and 1,800-second agent time limit; one concurrent trial per job |
+| Compared results | **101 tasks with valid evaluations from both agents**, matched by exact task name |
+| Results snapshot | December 8, 2026, at 12:24 UTC |
 
-## 1. Runs included and counting rules
+A task passes when Harbor’s verifier returns reward `1`. Missing results and Harbor exceptions are excluded from the paired comparison. The agent’s own completion status does not determine success.
 
-| Source | Harbor job | Valid evaluations | Pass / fail | Excluded exception or ungraded results |
-| --- | --- | --- | --- | --- |
-| Baseline: original run | [swebench-20261207-073816-451006](runs/harbor/swebench-20261207-073816-451006/config.json) | 42 | 29 / 13 | 158 |
-| Baseline: continuation | [swebench-20261208-011836-791323](runs/harbor/swebench-20261208-011836-791323/config.json) | 111 | 80 / 31 | 1 |
-| VCM: latest run | [swebench-20261208-011827-343353](runs/harbor/swebench-20261208-011827-343353/config.json) | 101 | 70 / 31 | 0 |
+### Commands
 
-- Baseline combines the original **42** valid results with **111** valid continuation results: **153 unique evaluated task names**, with **109 passes**. There are no duplicate valid task names between those two baseline batches.
-- VCM uses only the latest **101** valid results. The earlier VCM job `swebench-20261207-100419-994629` is excluded, so earlier attempts are not selectively substituted for current results.
-- Match on exact `task_name` in each trial’s `result.json`, not the trial directory suffix. The paired comparison is the intersection: **101 names**. **52** baseline-evaluated tasks have no valid latest VCM result; **0** latest VCM-evaluated tasks have no valid baseline result.
-- A valid evaluation has no Harbor `exception_info`, a numeric verifier reward, and `reward_valid` not explicitly false. **Pass means verifier reward ≥ 1; fail means a lower numeric reward.** Infrastructure exceptions, missing/unparseable results, and trials without a numeric reward are excluded, not counted as code failures.
-- If a task had valid results in both baseline batches, the continuation would take precedence, regardless of pass/fail. No such duplicate occurred in this snapshot.
-- `baseline-latest` has a created trial without `result.json`: `matplotlib__matplotlib-24627__MHBTqSk`. This says a trial exists, not that implementation or evaluation has completed.
-- `vcm-latest` has a created trial without `result.json`: `django__django-11149__Z9jNyzc`. This says a trial exists, not that implementation or evaluation has completed.
-- The continuation’s excluded exception is `django__django-15128` (`RuntimeError`). It is not part of the shared-task score.
+Run the same task list with each agent:
 
-The full-set fractions 109/153 and 70/101 use different task sets and should not be compared as equivalent success rates. All subsequent performance comparisons use the same 101 paired tasks.
+```bash
+# Baseline
+npm run bench:swebench -- \
+  --task-list evals/harbor/task-lists/planning-10.txt \
+  --dataset swebench-verified \
+  --agent baseline \
+  --model openrouter/anthropic/claude-sonnet-5.5 \
+  --thinking medium --timeout-seconds 1800
 
-## 2. Paired correctness
+# VCM
+npm run bench:swebench -- \
+  --task-list evals/harbor/task-lists/planning-10.txt \
+  --dataset swebench-verified \
+  --agent vcm \
+  --model openrouter/anthropic/claude-sonnet-5.5 \
+  --thinking medium --timeout-seconds 1800
+```
 
-| Outcome | Tasks | Share of paired set |
+Despite its filename, [planning-10.txt](evals/harbor/task-lists/planning-10.txt) contains 200 selected tasks. This report compares only the **101 tasks evaluated by both agents at the snapshot**, not the full task list. These commands reproduce the evaluation configuration; no tasks were rerun to prepare this report.
+
+## Results on the same 101 tasks
+
+| Metric | Baseline | VCM |
 | --- | --- | --- |
-| Both pass | 67 | 66.34% |
-| Baseline passes; VCM fails | 1 | 0.99% |
-| VCM passes; baseline fails | 3 | 2.97% |
-| Both fail | 30 | 29.70% |
+| Passed | **68/101 (67.33%)** | **70/101 (69.31%)** |
+| Failed | 33 | 31 |
+| Total recorded API cost | $2.7818 | $16.9110 |
+| Mean implementation time per task | 32.33 seconds | 116.50 seconds |
 
-The agents agree on **97 / 101** outcomes. Only four task outcomes differ. An exact two-sided McNemar test on the discordant pair counts (3 vs 1) gives **p = 0.625**. This small observed gain does **not** establish a statistically reliable improvement or prove non-inferiority.
+Costs include recorded planning and implementation usage. Implementation time uses the agent’s reported `wallSeconds`; it does not include Docker setup or Harbor verification.
 
-## 3. Tasks with different outcomes
+| Paired outcome | Tasks |
+| --- | --- |
+| Both pass | 67 |
+| Both fail | 30 |
+| Only VCM passes | 3 |
+| Only baseline passes | 1 |
 
-| Task | Baseline | VCM | VCM execution | VCM completed modules |
+### Tasks with different outcomes
+
+| Task | Baseline | VCM | VCM route | Verifier finding |
 | --- | --- | --- | --- | --- |
-| `matplotlib__matplotlib-26291` | [Fail](runs/harbor/swebench-20261207-073816-451006/matplotlib__matplotlib-26291__tqAhQN9/result.json) | [Pass](runs/harbor/swebench-20261208-011827-343353/matplotlib__matplotlib-26291__gmAY4rc/result.json) | direct | 0/0 |
-| `pydata__xarray-4687` | [Pass](runs/harbor/swebench-20261208-011836-791323/pydata__xarray-4687__6Ed2nas/result.json) | [Fail](runs/harbor/swebench-20261208-011827-343353/pydata__xarray-4687__u6eiHhf/result.json) | direct | 0/0 |
-| `pydata__xarray-6599` | [Fail](runs/harbor/swebench-20261208-011836-791323/pydata__xarray-6599__avT2VjF/result.json) | [Pass](runs/harbor/swebench-20261208-011827-343353/pydata__xarray-6599__AEW8xsB/result.json) | direct | 0/0 |
-| `sphinx-doc__sphinx-8548` | [Fail](runs/harbor/swebench-20261207-073816-451006/sphinx-doc__sphinx-8548__xoAx576/result.json) | [Pass](runs/harbor/swebench-20261208-011827-343353/sphinx-doc__sphinx-8548__UbvzqnE/result.json) | modules | 5/5 |
+| [matplotlib__matplotlib-26291](runs/harbor/swebench-20261207-073816-451006/matplotlib__matplotlib-26291__tqAhQN9/verifier/report.json) | Fail | Pass | Direct | Baseline failed an existing inset-position image test. |
+| [pydata__xarray-6599](runs/harbor/swebench-20261208-011836-791323/pydata__xarray-6599__avT2VjF/verifier/report.json) | Fail | Pass | Direct | Baseline failed the required and existing timedelta polynomial-evaluation cases. |
+| [sphinx-doc__sphinx-8548](runs/harbor/swebench-20261207-073816-451006/sphinx-doc__sphinx-8548__xoAx576/verifier/report.json) | Fail | Pass | Modules | Baseline failed the inherited-instance-variable test; VCM completed all five modules and passed. |
+| [pydata__xarray-4687](runs/harbor/swebench-20261208-011827-343353/pydata__xarray-4687__u6eiHhf/verifier/report.json) | Pass | Fail | Direct | VCM failed the required `test_where_attrs` test. |
 
-The verifier reports give the following direct evidence. `FAIL_TO_PASS` checks the task’s required repair; `PASS_TO_PASS` checks existing behavior that must remain passing. These observations identify evaluation failures, not a complete code-level root-cause diagnosis.
+## Analysis
 
-### `matplotlib__matplotlib-26291`
+- **Correctness:** VCM solved two more tasks, a **1.98 percentage-point gain**. Both agents produced the same pass/fail outcome on **97 of 101 tasks**. The small difference does not establish improved or unchanged correctness statistically (exact paired McNemar test: **p = 0.625**).
+- **Planning:** VCM used module execution on **42 tasks** and direct execution on **59**. Only one of its three exclusive passes used modules, so the overall gain cannot be attributed to decomposition alone.
+- **Efficiency:** VCM’s recorded cost was **6.08×** baseline’s, and its mean implementation time was **3.60×** baseline’s. Planning accounted for **49.69%** of VCM’s recorded cost.
 
-- BASELINE failed `PASS_TO_PASS`: `lib/mpl_toolkits/axes_grid1/tests/test_axes_grid1.py::test_insetposition[png]`.
-- VCM passed **1** required repair test(s) and **49** existing regression test(s), with neither category reporting failures.
-- Baseline passed the required repair test but failed an existing image-comparison test. VCM used direct execution and passed both categories. Without rerunning the image test against controlled inputs/environment, the report alone does not distinguish a patch regression from image/environment variability.
-- Evidence: [baseline verifier report](runs/harbor/swebench-20261207-073816-451006/matplotlib__matplotlib-26291__tqAhQN9/verifier/report.json), [VCM verifier report](runs/harbor/swebench-20261208-011827-343353/matplotlib__matplotlib-26291__gmAY4rc/verifier/report.json).
+These results show similar observed correctness with a small VCM advantage and substantial planning overhead. They cover one attempt per shared task in a selected development set. Source code and the dataset version were not pinned immutably across the jobs; a stronger comparison should freeze both and repeat the differing cases.
 
-### `pydata__xarray-4687`
+## Individual task results
 
-- VCM failed `FAIL_TO_PASS`: `xarray/tests/test_computation.py::test_where_attrs`.
-- BASELINE passed **1** required repair test(s) and **1717** existing regression test(s), with neither category reporting failures.
-- VCM reported `execution: direct` and zero modules. Its 1,717 existing regression checks passed, but the required attributes test did not. This failure cannot be described as a failed module-execution sequence.
-- Evidence: [baseline verifier report](runs/harbor/swebench-20261208-011836-791323/pydata__xarray-4687__6Ed2nas/verifier/report.json), [VCM verifier report](runs/harbor/swebench-20261208-011827-343353/pydata__xarray-4687__u6eiHhf/verifier/report.json).
+<details>
+<summary>Show all 101 paired task results and source records</summary>
 
-### `pydata__xarray-6599`
-
-- BASELINE failed `FAIL_TO_PASS`: `xarray/tests/test_computation.py::test_polyval[timedelta-False]`.
-- BASELINE failed `PASS_TO_PASS`: `xarray/tests/test_computation.py::test_polyval[timedelta-True]`.
-- VCM passed **1** required repair test(s) and **264** existing regression test(s), with neither category reporting failures.
-- Baseline failed the required `timedelta-False` case and the existing `timedelta-True` case. VCM used direct execution, so this is not direct evidence that module decomposition produced the gain.
-- Evidence: [baseline verifier report](runs/harbor/swebench-20261208-011836-791323/pydata__xarray-6599__avT2VjF/verifier/report.json), [VCM verifier report](runs/harbor/swebench-20261208-011827-343353/pydata__xarray-6599__AEW8xsB/verifier/report.json).
-
-### `sphinx-doc__sphinx-8548`
-
-- BASELINE failed `FAIL_TO_PASS`: `tests/test_ext_autodoc_autoclass.py::test_inherited_instance_variable`.
-- VCM passed **1** required repair test(s) and **5** existing regression test(s), with neither category reporting failures.
-- VCM executed and completed all five planned modules. This is the only discordant task here where VCM used module execution; the result is consistent with a useful planned workflow, but one attempt does not establish causation.
-- Evidence: [baseline verifier report](runs/harbor/swebench-20261207-073816-451006/sphinx-doc__sphinx-8548__xoAx576/verifier/report.json), [VCM verifier report](runs/harbor/swebench-20261208-011827-343353/sphinx-doc__sphinx-8548__UbvzqnE/verifier/report.json).
-
-## 4. VCM routing: split plans vs direct execution
-
-| VCM route | Paired tasks | Baseline passes | VCM passes | VCM-only passes | Baseline-only passes | Baseline cost | VCM cost |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| modules | 42 | 23/42 | 24/42 | 1 | 0 | $1.5664 | $12.5177 |
-| direct | 59 | 45/59 | 46/59 | 2 | 1 | $1.2154 | $4.3933 |
-
-- **42** tasks used module execution; **59** used the unsplit/direct path. Module execution completed **159 of 161** declared modules across these trials. Completion is not equivalent to verifier success.
-- The split subset has one VCM-only pass and no baseline-only passes; the direct subset has two VCM-only passes and one baseline-only pass.
-- These subsets are selected by VCM’s routing decision, not randomized. Their success rates should not be compared to infer that splitting is better or worse than direct execution; task difficulty differs.
-- VCM direct execution still incurs assessment/planning overhead. “Direct” describes its implementation route, not the absence of a planning call.
-
-### Execution status is different from correctness
-
-- `django__django-11815` / baseline: implementation status **error**, verifier **Pass**. The benchmark nevertheless obtained a valid passing verifier result; do not discard it merely because the agent’s self-reported execution status is `error`. [Trial result](runs/harbor/swebench-20261208-011836-791323/django__django-11815__LdCJAuz/result.json).
-- `django__django-14011` / vcm: implementation status **aborted**, verifier **Fail**. The trace ends with `reason: shutdown`, `detail: Benchmark time limit reached`; only **2/4 modules** completed. This graded partial implementation remains a failure in the paired set. [Trial result](runs/harbor/swebench-20261208-011827-343353/django__django-14011__qL9faH6/result.json).
-
-## 5. Cost, tokens, and implementation time
-
-| Metric, same 101 tasks | Baseline | VCM |
-| --- | --- | --- |
-| Recorded API cost | $2.7818 | $16.9110 |
-| Mean API cost per task | $0.0275 | $0.1674 |
-| Median API cost per task | $0.0237 | $0.0865 |
-| Total reported tokens | 2,957,762 | 19,902,973 |
-| Mean implementation wall time | 32.33 s | 116.50 s |
-| Median implementation wall time | 16.46 s | 53.85 s |
-| Sum of implementation wall times | 54.41 min | 196.10 min |
-| Planning cost | $0.0000 | $8.4030 |
-| Planning calls | 0 | 326 |
-
-- VCM recorded cost is **6.08×** baseline cost; mean implementation time is **3.60×** baseline time. These are ratios of paired-set totals/means, not averages of per-task ratios.
-- Planning contributes **49.69%** of VCM’s recorded cost. The net two additional passes cost an additional **$14.1292** over the paired set. This difference is descriptive, not a guaranteed cost per additional solved task.
-- All 101 paired trials on each side contain cost, token, and implementation-time metadata. Costs come from `agent_result.metadata.<agent>.usage.total.cost`; they are recorded API estimates, not independently reconciled invoices. They exclude infrastructure, unpaired trials, and excluded attempts.
-- Tokens use `usage.total.tokens.total`, including the recorded cache-read/cache-write categories. They are not just newly generated tokens. Times use `wallSeconds`, not full Harbor elapsed time; container setup, installation, and verifier time are outside this implementation-time comparison.
-
-## 6. Results by repository
-
-| Repository | Shared tasks | Baseline pass | VCM pass | VCM net change |
-| --- | --- | --- | --- | --- |
-| astropy/astropy | 6 | 4/6 | 4/6 | +0 |
-| django/django | 38 | 26/38 | 26/38 | +0 |
-| matplotlib/matplotlib | 4 | 2/4 | 3/4 | +1 |
-| pydata/xarray | 6 | 4/6 | 4/6 | +0 |
-| pylint-dev/pylint | 2 | 1/2 | 1/2 | +0 |
-| pytest-dev/pytest | 4 | 4/4 | 4/4 | +0 |
-| scikit-learn/scikit-learn | 8 | 6/8 | 6/8 | +0 |
-| sphinx-doc/sphinx | 12 | 8/12 | 9/12 | +1 |
-| sympy/sympy | 21 | 13/21 | 13/21 | +0 |
-
-The net gains are in Matplotlib (+1) and Sphinx (+1). Xarray has one VCM-only pass and one baseline-only pass, so its aggregate count is unchanged. Aggregate repository ties can conceal different task outcomes.
-
-## 7. Interpretation and limits
-
-1. **Current observation:** VCM has a small correctness advantage on this paired snapshot, with materially higher cost and implementation time.
-2. **Module-planning evidence is narrower:** only one of the three VCM-exclusive passes used module execution. The two direct-path wins and the direct-path loss can reflect model variability and differences in pre-implementation assessment/context; they cannot be credited to module execution alone.
-3. **No proof of unchanged correctness:** one attempt per task, four discordant outcomes, a selected 200-task list, and incomplete runs do not prove improvement, non-inferiority, or generalization to the full Verified benchmark. A non-inferiority claim needs a predefined acceptable loss margin and adequate paired evaluation/repeats.
-4. **Recorded configuration matches, code revision is not guaranteed frozen:** all three source job configs specify `swebench-verified`, `openrouter/anthropic/claude-sonnet-5.5`, `thinking: medium`, a 1,800-second runtime timeout, and one concurrent trial per job. VCM reports one protocol/knob variant (`vcm-modules/2.2`, BFS, max depth 8, max nodes 200, gate all, required criteria/evidence). However, [the Harbor adapter](evals/harbor/vcm_harbor/agent.py) bundles the working directory’s source during each trial setup; a long job is not automatically pinned to one immutable source revision. Preserve per-trial source artifacts and freeze a commit for the final comparison. The dataset version is also not explicitly pinned in these job configs.
-5. **Missing evaluations are not silent failures:** the 52 baseline-only evaluated names are listed below. Compare them when VCM has valid results; keep infrastructure errors separate. The snapshot is not the final 200-task score.
-6. **Next evaluation:** finish the same task list on both sides, rerun both agents on the four discordant tasks with a fixed source/model configuration, and investigate the xarray attribute failure and VCM timeout. Keep original attempts and report repeated-run outcomes without selecting the best one.
-
-## 8. Complete paired-task results
-
-Each Pass/Fail links to the exact local trial result. Costs are USD; VCM modules are completed/planned. Both failures and successes are included.
+Each Pass/Fail links to its exact trial result. Costs are USD; VCM modules are completed/planned.
 
 | Task | Baseline | VCM | VCM route | VCM modules | Baseline cost | VCM cost |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -243,70 +185,4 @@ Each Pass/Fail links to the exact local trial result. Costs are USD; VCM modules
 | `sympy__sympy-23950` | [Pass](runs/harbor/swebench-20261207-073816-451006/sympy__sympy-23950__ueqiZ33/result.json) | [Pass](runs/harbor/swebench-20261208-011827-343353/sympy__sympy-23950__7DJ8aTw/result.json) | direct | 0/0 | $0.0092 | $0.0451 |
 | `sympy__sympy-24443` | [Pass](runs/harbor/swebench-20261207-073816-451006/sympy__sympy-24443__VKK9C2M/result.json) | [Pass](runs/harbor/swebench-20261208-011827-343353/sympy__sympy-24443__8SSMXsF/result.json) | direct | 0/0 | $0.0182 | $0.0668 |
 
-## 9. Evaluated by baseline but not yet by latest VCM
-
-These **52** names are excluded from the paired comparison, not counted as VCM failures.
-
-```text
-astropy__astropy-14369
-astropy__astropy-14539
-astropy__astropy-14598
-django__django-11138
-django__django-11149
-django__django-11292
-django__django-11477
-django__django-12325
-django__django-13012
-django__django-13569
-django__django-13810
-django__django-14500
-django__django-14631
-django__django-15268
-django__django-15382
-django__django-15973
-django__django-16901
-django__django-16938
-matplotlib__matplotlib-22871
-matplotlib__matplotlib-23314
-matplotlib__matplotlib-25775
-matplotlib__matplotlib-26342
-mwaskom__seaborn-3187
-psf__requests-2931
-pydata__xarray-2905
-pydata__xarray-3993
-pydata__xarray-6721
-pydata__xarray-6938
-pydata__xarray-7393
-pylint-dev__pylint-4661
-pylint-dev__pylint-8898
-pytest-dev__pytest-5787
-pytest-dev__pytest-6197
-pytest-dev__pytest-7490
-scikit-learn__scikit-learn-11578
-scikit-learn__scikit-learn-12973
-scikit-learn__scikit-learn-14053
-scikit-learn__scikit-learn-9288
-sphinx-doc__sphinx-7985
-sphinx-doc__sphinx-8056
-sphinx-doc__sphinx-8551
-sympy__sympy-13031
-sympy__sympy-13091
-sympy__sympy-13615
-sympy__sympy-13877
-sympy__sympy-14976
-sympy__sympy-16597
-sympy__sympy-19040
-sympy__sympy-21612
-sympy__sympy-21930
-sympy__sympy-23413
-sympy__sympy-24213
-```
-
-## 10. Audit checks
-
-- 42 original baseline evaluations + 111 continuation evaluations = 153 unique evaluated baseline tasks; valid-name overlap between the baseline batches is zero.
-- Shared-set categories sum to 101: 67 both-pass + 30 both-fail + 3 VCM-only passes + 1 baseline-only pass.
-- Baseline shared passes = 67 + 1 = 68; VCM shared passes = 67 + 3 = 70.
-- Shared repository totals sum to 101; execution-route totals sum to 101; every paired trial has numeric cost/time/token metadata.
-- All four discordant tasks have verifier reports matching their stored reward and resolved status.
-- Only local result/metadata files were read. No benchmark tasks were rerun and no model API calls were made for this report.
+</details>
